@@ -1,0 +1,73 @@
+# Secrets and local environment variables
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
+!.env.*.sample
+!.env.*.template
+*.pem
+*.key
+*.p12
+*.pfx
+/.aws/
+/.azure/
+
+# Python environments and generated caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+*.egg-info/
+.coverage
+.coverage.*
+htmlcov/
+
+# JavaScript dependencies and generated output (if added later)
+node_modules/
+.next/
+.nuxt/
+.svelte-kit/
+/.output/
+/dist/
+/build/
+/coverage/
+*.tsbuildinfo
+
+# Temporary files, logs, and tool caches
+/tmp/
+/temp/
+.cache/
+*.log
+*.tmp
+*.temp
+
+# Personal BMAD configuration and conversation memory
+*.user.toml
+.memlog.md
+
+# Personal editor and agent settings; keep shared agents and skills
+.claude/settings.local.json
+.vscode/*.local.json
+.idea/
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# Operating system metadata
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Keep shared project assets under version control:
+# _bmad/, .agents/, .claude/agents/, _bmad-output/, and output/pdf/.
+# Commit dependency manifests and lockfiles when the application is added.

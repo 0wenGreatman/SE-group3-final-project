@@ -1,0 +1,375 @@
+{
+  "page_id": "3f901a2a-0574-80f4-8504-ecc138550a81",
+  "command": "update_content",
+  "content_updates": [
+    {
+      "old_str": "<tr>\n<td>\nUser／Participant\n</td>\n<td>\n有效會員、某活動的參與者\n</td>\n<td>\n建立活動、申請報名、收藏、取消、投票、簽到及評論；不得自報自己管理的活動\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nUser／Participant\n</td>\n<td>\n有效會員／某活動參與者\n</td>\n<td>\n會員須完成 Email 驗證且未停權；註冊當日年滿18歲。同人可在不同活動任不同角色，同場主辦團隊不得報名；公開Profile不含私密註冊欄位。\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nOwner（現任）\n</td>\n<td>\n一場活動唯一現任主辦人\n</td>\n<td>\n具有共同主辦管理、主動截止、活動治理權；與 created\\_by 原始建立者分開\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nOwner（現任）\n</td>\n<td>\n一場活動唯一現任主辦人，與不可變的原始主辦人分開\n</td>\n<td>\n原始Owner依各FR授權操作；共同主辦接任後只新增管理共辦、再辦一次、取消活動三項Owner專屬權，保留原共辦權；不取得草稿刪除、提前截止、延後報名截止、發指定邀請或換碼等其他專屬權。\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nCo-organizer\n</td>\n<td>\n某活動授權共同主辦\n</td>\n<td>\n編輯允許欄位、審核、人工候補、公告、簽到；不能操作 Owner 專屬任命／提前截止\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nCo-organizer\n</td>\n<td>\n某活動授權共同主辦；現任Owner加共同主辦合計最多5人\n</td>\n<td>\n可依授權編輯、審核報名及報名取消申請、人工邀請、公告、簽到；不能取消整場活動、刪草稿或管理共辦。同場有效報名、已簽到或有效遞補／人工加入邀請者不得任命；任命不自動取消任何報名或邀請。\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nAdmin\n</td>\n<td>\n平台管理員\n</td>\n<td>\n停權／恢復、指派接任 Owner、下架及檢舉治理；等待任命期間既有 Co-organizer 操作不中斷\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nAdmin\n</td>\n<td>\n平台管理員\n</td>\n<td>\n停權Owner前先下架其全部未結束活動；下架期間共同主辦也不得繼續營運，不自動接任。僅因Owner停權下架、未到原結束時間且有有效既有共辦時，可同次指定新Owner並依原時間重新開啟；另具停權恢復、檢舉及治理權。\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-001\n</td>\n<td>\n註冊與登入\n</td>\n<td>\nGuest/User\n</td>\n<td>\n提供有效帳號資料或憑證\n</td>\n<td>\n建立會員／登入工作階段\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-001\n</td>\n<td>\n註冊與登入\n</td>\n<td>\nGuest/User\n</td>\n<td>\n提供真實姓名、唯一Email、密碼、性別及生日；註冊當日年滿18歲\n</td>\n<td>\n提供真實姓名、唯一 Email、密碼、男／女／其它性別及有效生日，註冊當日年滿 18 歲才可註冊；完成一次性 30 分鐘 Email 驗證且未停權後才可執行會員操作。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-002\n</td>\n<td>\n個人 Profile 維護\n</td>\n<td>\nUser\n</td>\n<td>\n本人已登入\n</td>\n<td>\n儲存更新的必要基本資料；主辦人共用此 Profile\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-002\n</td>\n<td>\n個人 Profile 維護\n</td>\n<td>\nUser\n</td>\n<td>\n本人已登入；依欄位修改權限操作\n</td>\n<td>\n本人可維護必填暱稱 1～30 字、選填自介最多 100 字、選填縣市及真實姓名；Email 經目前密碼與新信箱驗證成功才切換並通知舊信箱，性別／生日由 Admin 協助。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-003\n</td>\n<td>\n權限控管\n</td>\n<td>\n系統\n</td>\n<td>\n使用者請求受限操作\n</td>\n<td>\n依角色、活動關係、狀態及存取資格允許或拒絕\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-003\n</td>\n<td>\n權限控管\n</td>\n<td>\n系統\n</td>\n<td>\n使用者請求受限操作\n</td>\n<td>\n每次受限請求均依有效會員、活動角色、狀態及存取資格判斷，主辦團隊只能在所管理活動查看所有報名狀態者的真實姓名／Email／性別，不能取得他人生日。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-004\n</td>\n<td>\n停權及恢復\n</td>\n<td>\nAdmin\n</td>\n<td>\n管理員已登入且選定會員\n</td>\n<td>\n更新帳號可用狀態並限制停權者操作\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-004\n</td>\n<td>\n停權及恢復\n</td>\n<td>\nAdmin\n</td>\n<td>\nAdmin已登入並選定會員；若為Owner，須先確認其全部未結束活動均已下架\n</td>\n<td>\nAdmin 可停權或恢復帳號，停權者不得執行有效會員操作；Owner 停權前須通過其全部未結束活動均下架的檢查，完成後通知本人並留痕。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-005\n</td>\n<td>\n停權後關聯處置\n</td>\n<td>\n系統/Admin\n</td>\n<td>\n會員被停權\n</td>\n<td>\n未開始活動的有效報名／候補取消；可用時遞補；有共同主辦者續管，否則管理員評估下架\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-005\n</td>\n<td>\n停權後關聯處置\n</td>\n<td>\n系統/Admin\n</td>\n<td>\n完成停權；Owner名下未結束活動已先全數下架\n</td>\n<td>\n停權者在未開始活動的有效報名／候補須取消並按合法期限處理釋位，解停不恢復原報名，已結束活動及簽到評論歷史保留；其 Owner 活動另走先下架且不自動接任流程。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-007\n</td>\n<td>\n搜尋與條件篩選\n</td>\n<td>\nGuest/User\n</td>\n<td>\n存在公開活動\n</td>\n<td>\n依關鍵字、分類、日期及地區篩選結果；排除受限活動\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-007\n</td>\n<td>\n搜尋與條件篩選\n</td>\n<td>\nGuest/User\n</td>\n<td>\n存在公開活動\n</td>\n<td>\n依關鍵字、日期、地區、活動類型及分類篩選公開活動，分類允許複選且任一命中即可，同一活動只顯示一次並保留其他條件限制。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-009\n</td>\n<td>\n活動分類及類型顯示\n</td>\n<td>\nGuest/User\n</td>\n<td>\n活動已設定類型及分類\n</td>\n<td>\n列表與詳情顯示活動類型、分類\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-009\n</td>\n<td>\n活動分類及類型顯示\n</td>\n<td>\nGuest/User\n</td>\n<td>\n活動已設定類型及分類\n</td>\n<td>\n列表與詳情顯示活動類型及該活動全部 1～3 個分類，類型不改變建立、報名或管理規則。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-012\n</td>\n<td>\n活動草稿建立\n</td>\n<td>\nUser\n</td>\n<td>\n會員有效且登入\n</td>\n<td>\n產生包含名稱、介紹、地點、時間、類型、分類的新草稿\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-012\n</td>\n<td>\n活動草稿建立\n</td>\n<td>\nUser\n</td>\n<td>\n會員有效且登入\n</td>\n<td>\n有效會員可建立含名稱、介紹、地點、起迄時間、類型及 1～3 個分類的新活動草稿，時間以 Asia/Taipei 驗證且允許跨日。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-013\n</td>\n<td>\n設定存取與審核\n</td>\n<td>\nOwner\n</td>\n<td>\n擁有活動草稿\n</td>\n<td>\n選擇 Public／Private Room／Invitation-only 及 Auto／Manual\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-013\n</td>\n<td>\n設定存取與審核\n</td>\n<td>\nOwner\n</td>\n<td>\n擁有活動草稿\n</td>\n<td>\n草稿可選 Public／Private Room／Invitation-only 及 Auto／Manual，發布後兩項模式均鎖定，零報名及 Admin 復開不例外。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-014\n</td>\n<td>\n建立房間代碼\n</td>\n<td>\nOwner\n</td>\n<td>\n活動為 Private Room\n</td>\n<td>\n儲存主辦人設定的六位數字房間號碼並驗證有效性\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-014\n</td>\n<td>\n建立房間代碼\n</td>\n<td>\nOwner\n</td>\n<td>\nPrivate Room；設定六位數碼且全平台及歷史配置未使用\n</td>\n<td>\n私人活動建立者須設定六位數碼，與所有私人活動／調查及歷史配置全平台不重複，不合法或已配置碼不得儲存。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-015\n</td>\n<td>\n設定截止與名額\n</td>\n<td>\nOwner\n</td>\n<td>\n編輯草稿或允許修改的活動\n</td>\n<td>\n設定報名截止、活動開始前 1–48 小時停止遞補及取消；Public／Private Room 設名額；驗證報名截止不晚於停止遞補\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-015\n</td>\n<td>\n設定截止與名額\n</td>\n<td>\nOwner\n</td>\n<td>\n編輯草稿或允許修改的活動\n</td>\n<td>\n驗證報名開始＜報名結束≤活動開始前 90 分鐘＜活動開始＜結束，Public／Private Room 設容量，遞補及簽到截止由固定活動時間推導。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-016\n</td>\n<td>\n發布活動\n</td>\n<td>\nOwner\n</td>\n<td>\n必要欄位完整且條件有效\n</td>\n<td>\n從草稿轉為可依存取模式查看／報名的已發布活動\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-016\n</td>\n<td>\n發布活動\n</td>\n<td>\nOwner\n</td>\n<td>\n必要欄位完整且條件有效\n</td>\n<td>\n具發布權者在必要欄位、時間、分類及該存取模式條件通過後，將草稿發布為依原時間判定的預告或報名中狀態。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-017\n</td>\n<td>\n編輯活動\n</td>\n<td>\nOwner/Co-organizer\n</td>\n<td>\n為該活動授權主辦方且狀態允許\n</td>\n<td>\n更新活動可修改資料；維護既有報名與名額一致性\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-017\n</td>\n<td>\n編輯活動\n</td>\n<td>\nOwner/Co-organizer\n</td>\n<td>\n有權主辦方且活動狀態／欄位個別期限允許；一般欄位及容量須早於活動開始減30分鐘\n</td>\n<td>\n有權主辦方可在目前時間早於「活動開始時間減 30 分鐘」時修改名稱、介紹、地點、類型、分類及合法容量，地點成功異動通知三種有效報名狀態者；時間與模式遵守各自已確認鎖定及授權。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-018\n</td>\n<td>\n取消已發布活動\n</td>\n<td>\nOwner/Co-organizer\n</td>\n<td>\n活動已發布且允許取消\n</td>\n<td>\n標記取消、停止報名與遞補、保留紀錄並通知相關會員\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-018\n</td>\n<td>\n取消已發布活動\n</td>\n<td>\n具該項權限的 Owner\n</td>\n<td>\n已發布、未開放簽到，且帳號／活動狀態允許\n</td>\n<td>\n僅具該項權限的 Owner 在簽到開啟前可取消已發布活動，停止報名與遞補、終止相關邀請、保留歷史並通知相關會員，已結束活動不得取消；共同主辦不得取消整場活動。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-019\n</td>\n<td>\n刪除草稿\n</td>\n<td>\nOwner\n</td>\n<td>\n為原始主辦人且活動未發布\n</td>\n<td>\n移除草稿；共同主辦人不能刪除\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-019\n</td>\n<td>\n刪除草稿\n</td>\n<td>\n原始主辦人\n</td>\n<td>\n本人帳號有效且草稿尚未發布；非僅以現任Owner判斷\n</td>\n<td>\n僅帳號及狀態合法的原始主辦人可刪除未發布草稿，共同主辦及接任 Owner 均不得因現任角色取得此權。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-020\n</td>\n<td>\n管理共同主辦人\n</td>\n<td>\nOwner\n</td>\n<td>\n原始主辦人管理自己的活動\n</td>\n<td>\n指定或移除共同主辦人；不得移除原始主辦人\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-020\n</td>\n<td>\n管理共同主辦人\n</td>\n<td>\nOwner\n</td>\n<td>\n有共辦管理權的Owner；被任命者有效且無本場有效報名／簽到／遞補或人工加入邀請，團隊未滿5人\n</td>\n<td>\n有權 Owner 可任命或移除共辦，同場維持一 Owner 加至多四共辦；目前待審、候補、核准、已簽到或持有效遞補／人工加入邀請者不得任命，僅拒絕／取消歷史不阻擋。任命不自動取消報名或邀請，移除不建立／恢復報名，原始主辦人歷史不變。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-021\n</td>\n<td>\n共同主辦授權操作\n</td>\n<td>\nCo-organizer\n</td>\n<td>\n已被指定為該活動共同主辦\n</td>\n<td>\n可編輯、取消、審核及簽到；不得刪除或調整共同主辦名單\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-021\n</td>\n<td>\n共同主辦授權操作\n</td>\n<td>\nCo-organizer\n</td>\n<td>\n已被指定為該活動共同主辦\n</td>\n<td>\n共同主辦依活動狀態可編輯允許欄位、審核報名申請及報名取消申請、人工邀請、公告及簽到，不能取消整場活動、刪草稿、管理共辦或因一般編輯權取得 Owner 專屬操作。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-023\n</td>\n<td>\n活動狀態轉換\n</td>\n<td>\n系統/主辦方\n</td>\n<td>\n達開始、結束、截止時間或發生取消／下架\n</td>\n<td>\n正確轉換草稿、開放報名、截止、進行中、已結束、已取消／下架；終止狀態不得重啟\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-023\n</td>\n<td>\n活動狀態轉換\n</td>\n<td>\n系統/主辦方\n</td>\n<td>\n達開始、結束、截止時間或發生取消／下架\n</td>\n<td>\n依原台灣時間正確轉換 DRAFT、SCHEDULED、OPEN、CLOSED、CHECKIN_OPEN、ONGOING、ENDED，取消／下架保留歷史；僅已確認的 Admin 指派及復開條件允許從下架恢復。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-024\n</td>\n<td>\n再辦一次\n</td>\n<td>\nOwner\n</td>\n<td>\n存在本人原活動\n</td>\n<td>\n建立新活動 ID 及草稿，複製基本設定、共同主辦人、房間設定與邀請名單；不複製報名簽到評論\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-024\n</td>\n<td>\n再辦一次\n</td>\n<td>\nOwner\n</td>\n<td>\n具該活動再辦一次Owner權限；建立全新活動ID及草稿\n</td>\n<td>\n有權 Owner 可複製基本設定、共辦與邀請名單為新 ID 草稿，不複製報名、簽到或評論，私人新活動須另設未用過的新碼。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-025\n</td>\n<td>\n重辦邀請重建\n</td>\n<td>\n系統\n</td>\n<td>\n對邀請制活動執行再辦一次\n</td>\n<td>\n為新活動產生新邀請紀錄／連結，受邀者重新決定接受或拒絕\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-025\n</td>\n<td>\n重辦邀請重建\n</td>\n<td>\n系統\n</td>\n<td>\n對邀請制活動執行再辦一次\n</td>\n<td>\n邀請制活動再辦一次須為新活動建立新邀請紀錄／連結，由各受邀會員重新接受或拒絕，不沿用舊活動接受結果。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-026\n</td>\n<td>\nPrivate Room 存取\n</td>\n<td>\nUser\n</td>\n<td>\n登入並提交房間號碼\n</td>\n<td>\n正確六位數代碼驗證後才可查看詳情與報名\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-026\n</td>\n<td>\nPrivate Room 存取\n</td>\n<td>\nUser\n</td>\n<td>\n登入並提交房間號碼\n</td>\n<td>\n有效會員登入後只輸入正確六位房間碼即可找到唯一對象並取得合法存取，仍受對象狀態及報名限制，碼本身不等於報名核准。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-027\n</td>\n<td>\n指定名單建立邀請\n</td>\n<td>\nOwner\n</td>\n<td>\n活動為 Invitation-only 且受邀會員存在\n</td>\n<td>\n產生綁定帳號的有效邀請及系統邀請連結\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-027\n</td>\n<td>\n指定名單建立邀請\n</td>\n<td>\n具該項權限的 Owner\n</td>\n<td>\nInvitation-only；指定既有會員帳號，接任不自動取得發邀權\n</td>\n<td>\n具該項權限的 Owner 對既有會員產生綁定帳號的有效邀請及連結，接任 Owner 不因接任自動取得發邀權。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-028\n</td>\n<td>\n邀請接受／拒絕\n</td>\n<td>\nUser\n</td>\n<td>\n登入且持有效本人邀請\n</td>\n<td>\n更新邀請狀態；接受後始可申請報名但未自動取得資格\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-028\n</td>\n<td>\n邀請接受／拒絕\n</td>\n<td>\nUser\n</td>\n<td>\n登入且持有效本人邀請\n</td>\n<td>\n受邀會員可接受或拒絕本人的有效邀請，接受後始可依 Auto／Manual 申請，轉傳連結不能讓其他帳號取得資格。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-029\n</td>\n<td>\n邀請撤銷\n</td>\n<td>\nOwner/系統\n</td>\n<td>\n存在有效邀請\n</td>\n<td>\n撤銷存取資格、取消已成立報名並通知；無候補遞補\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-029\n</td>\n<td>\n邀請撤銷\n</td>\n<td>\n具該項權限的 Owner／系統\n</td>\n<td>\n有有效指定邀請且活動狀態允許；目前時間早於活動開始減30分鐘\n</td>\n<td>\n具權限 Owner 在目前時間早於「活動開始時間減 30 分鐘」時撤銷有效指定邀請時，撤銷存取、取消已成立報名並通知本人，無候補遞補；受邀會員拒絕邀請後，Owner 可重新邀請；報名遭拒者在接受新的有效邀請後，可再次申請報名。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-036\n</td>\n<td>\n自動遞補\n</td>\n<td>\n系統\n</td>\n<td>\n名額釋出、候補存在且未達停止遞補時刻\n</td>\n<td>\n跳過 PENDING，依合格候補順位轉 APPROVED、更新名額並產生站內通知\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-036\n</td>\n<td>\n自動遞補\n</td>\n<td>\n系統\n</td>\n<td>\n名額釋出、候補存在且未達停止遞補時刻\n</td>\n<td>\n合法釋位且目前時間早於「活動開始時間減 24 小時」，按順位略過 PENDING，向合格候補發邀並保留名額，僅本人接受有效邀請才轉 APPROVED。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-037\n</td>\n<td>\n名額併發一致性\n</td>\n<td>\n系統\n</td>\n<td>\n多人同時報名、核准或取消／遞補\n</td>\n<td>\nPublic／Private Room 核准數不超出上限且不重複占名額\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-037\n</td>\n<td>\n名額併發一致性\n</td>\n<td>\n系統\n</td>\n<td>\n多人同時報名、核准或取消／遞補\n</td>\n<td>\n併發報名、核准、取消、邀請接受／到期及容量修改時，均維持 APPROVED 加有效保留名額不超容量且同人不重複占位。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-039\n</td>\n<td>\n取消報名\n</td>\n<td>\nUser\n</td>\n<td>\n本人有效報名且尚未簽到，尚未達共同取消／停止遞補截止\n</td>\n<td>\n取消有效報名並視名額釋出觸發自動遞補\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-039\n</td>\n<td>\n取消報名\n</td>\n<td>\nUser\n</td>\n<td>\n本人有效報名且尚未簽到，尚未達共同取消／停止遞補截止\n</td>\n<td>\n本人尚未簽到時，依活動前大於 48 小時且非當天自由取消、48 小時內非當天提人工申請、當天不得新提的規則處理，同筆申請被拒不得重提。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-040\n</td>\n<td>\n停止報名與遞補\n</td>\n<td>\n系統\n</td>\n<td>\n達主辦方設定時間\n</td>\n<td>\n報名截止拒絕新申請；活動前 1–48 小時到點停止取消與自動遞補\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-040\n</td>\n<td>\n停止報名與遞補\n</td>\n<td>\n系統\n</td>\n<td>\n達主辦方設定時間\n</td>\n<td>\n報名截止拒絕新一般申請，開始前 24 小時停止發新自動遞補邀請，已發邀請依自身期限繼續判定，不恢復共用的 1～48 小時截止。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-043\n</td>\n<td>\n建立調查\n</td>\n<td>\nUser\n</td>\n<td>\n登入\n</td>\n<td>\n建立獨立調查、截止時間、候選連續或不連續日期及每日範圍\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-043\n</td>\n<td>\n建立調查\n</td>\n<td>\nUser\n</td>\n<td>\n有效會員登入；候選日期至少1個至多5個\n</td>\n<td>\n有效會員可建立獨立調查，設 1～5 個連續或不連續候選日期、每日時間範圍及截止；開放後僅主題與描述可改，其餘設定鎖定。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-044\n</td>\n<td>\n調查存取模式\n</td>\n<td>\n建立者/系統\n</td>\n<td>\n建立調查\n</td>\n<td>\n支援 Public、私人六位數房間碼或指定帳號系統邀請連結\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-044\n</td>\n<td>\n調查存取模式\n</td>\n<td>\n建立者/系統\n</td>\n<td>\n建立調查\n</td>\n<td>\n調查支援 Public、私人六位房間碼及指定帳號邀請，私人碼與活動共用全平台不重複且不回收的範圍，存取資格不授予完整結果查看權。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-045\n</td>\n<td>\n填寫可行時段\n</td>\n<td>\nUser\n</td>\n<td>\n登入、符合調查存取條件且未截止\n</td>\n<td>\n以 30 分鐘格點選／拖曳，提交或修改本人可行時段\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-045\n</td>\n<td>\n填寫可行時段\n</td>\n<td>\n符合資格的會員／建立者\n</td>\n<td>\n有調查存取資格且未到截止\n</td>\n<td>\n符合存取資格的會員及建立者可在截止前以 30 分鐘格點選／拖曳並提交或修改本人回覆，有效回覆納入統計。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-046\n</td>\n<td>\n調查截止\n</td>\n<td>\n系統\n</td>\n<td>\n到達截止時間\n</td>\n<td>\n停止提交及修改，保留查詢結果\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-046\n</td>\n<td>\n調查截止\n</td>\n<td>\n系統\n</td>\n<td>\n到達截止時間\n</td>\n<td>\n到達設定截止即停止所有人的回覆提交／修改，保留可依原權限查詢的結果，開放後不得改截止。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-047\n</td>\n<td>\n熱度圖與統計\n</td>\n<td>\n建立者\n</td>\n<td>\n具調查管理權且有回覆\n</td>\n<td>\n查看時段顏色深淺、參加人數及統計表\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-047\n</td>\n<td>\n熱度圖與統計\n</td>\n<td>\n具調查管理權的建立者／Admin\n</td>\n<td>\n調查進行中或已截止；只讀統計及名單，不得查看他人的個別時段\n</td>\n<td>\n個人選擇僅本人可見；具管理權建立者與 Admin 可在進行中及截止後查看統計、熱度圖及參與名單，但不能查閱他人的個別時段或姓名時段對應。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-051\n</td>\n<td>\n簽到窗口驗證\n</td>\n<td>\n系統/主辦方\n</td>\n<td>\n主辦方開啟簽到\n</td>\n<td>\n正常活動於開始前 30 分鐘至結束前 30 分鐘可簽到；活動未滿 60 分鐘可至結束\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-051\n</td>\n<td>\n簽到窗口驗證\n</td>\n<td>\n系統\n</td>\n<td>\n活動狀態允許；簽到固定於開始減30分鐘自動生效，至活動結束\n</td>\n<td>\n系統於活動開始前 30 分鐘自動開放、到活動結束關閉，自助及人工相同，主辦不得提早啟用或另改窗口。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-052\n</td>\n<td>\n掃碼自助簽到\n</td>\n<td>\nParticipant\n</td>\n<td>\n登入、已核准報名且在有效簽到時段\n</td>\n<td>\n驗證後記錄首次簽到並顯示成功頁；拒絕重複記錄\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-052\n</td>\n<td>\n掃碼自助簽到\n</td>\n<td>\nParticipant\n</td>\n<td>\n登入、已核准報名且在有效簽到時段\n</td>\n<td>\n手機相機掃碼後以瀏覽器登入並接續原活動，僅已核准且在窗口內的會員可完成首次簽到並立即看到結果，不產生重複紀錄。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-053\n</td>\n<td>\n人工簽到\n</td>\n<td>\nOwner/Co-organizer\n</td>\n<td>\n有效簽到窗口且參與者已核准\n</td>\n<td>\n代參與者記錄簽到、操作者與時間\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-053\n</td>\n<td>\n人工簽到\n</td>\n<td>\nOwner/Co-organizer\n</td>\n<td>\n有本場管理權且參與者已核准；目前在固定簽到窗口\n</td>\n<td>\n有權主辦方僅在有效窗口內為已核准參與者記錄簽到，留下方法、操作者及時間，不能繞過資格或重複限制。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-062\n</td>\n<td>\n站內通知事件\n</td>\n<td>\n系統\n</td>\n<td>\n核准／拒絕、候補成功、邀請／撤銷、取消／下架、時間異動等事件發生\n</td>\n<td>\n建立正確收件人的站內通知；不含付款退款分帳事件\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-062\n</td>\n<td>\n站內通知事件\n</td>\n<td>\n系統\n</td>\n<td>\n核准／拒絕、候補成功、邀請／撤銷、取消／下架、時間異動等事件發生\n</td>\n<td>\n核准／拒絕、候補邀請、指定邀請／撤銷、取消、地點異動、下架、停權及指派復開成功時，依已定收件資格建立站內通知，治理事件同人去重且報名者不見 Owner 停權細節。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-066\n</td>\n<td>\n下架與停權治理\n</td>\n<td>\nAdmin\n</td>\n<td>\n管理員有治理原因\n</td>\n<td>\n下架活動（不可恢復）、停權或恢復會員，保留處理原因與重要紀錄\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-066\n</td>\n<td>\n下架與停權治理\n</td>\n<td>\nAdmin\n</td>\n<td>\n管理員有治理原因\n</td>\n<td>\nAdmin 依治理原因下架、停權或恢復會員並保留原因及紀錄；只有 Owner 停權原因的下架活動符合既定接任復開條件時才可重新開啟。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-068\n</td>\n<td>\n稽核關鍵操作\n</td>\n<td>\n系統\n</td>\n<td>\n發生下架、停權、活動取消、人工簽到、重要管理操作\n</td>\n<td>\n保留操作者、時間及目標紀錄\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-068\n</td>\n<td>\n稽核關鍵操作\n</td>\n<td>\n系統\n</td>\n<td>\n發生下架、停權、活動取消、人工簽到、重要管理操作\n</td>\n<td>\n停權／恢復、取消／下架、角色任命／移轉、人工簽到、候補邀請、取消處置、Admin 刪文及重要管理修改保留操作者、時間、目標與動作，不以刪除破壞追溯。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-069\n</td>\n<td>\n主辦方提前截止報名\n</td>\n<td>\n現任 Owner\n</td>\n<td>\n活動報名中且尚未到原定截止\n</td>\n<td>\n二次確認後立即截止、記錄原截止與執行人；不可重新開放\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-069\n</td>\n<td>\n主辦方提前截止報名\n</td>\n<td>\n仍為Owner的原始主辦人\n</td>\n<td>\nOPEN且未過實際截止，經二次確認；接任不自動取得此權\n</td>\n<td>\n具該項 Owner 權限者在 OPEN 且未過截止時，經二次確認立即關閉一般報名，保留原截止及執行人，不能重開；接任不自動取得此權。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-070\n</td>\n<td>\n人工取消申請審核與自動生效\n</td>\n<td>\nOwner/Co-organizer/系統\n</td>\n<td>\n會員於合法窗口提出申請\n</td>\n<td>\n12小時、活動當天00:00、簽到開始取最早；逾時未決自動核准並釋放名額\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-070\n</td>\n<td>\n人工取消申請審核與自動生效\n</td>\n<td>\nOwner/Co-organizer/系統\n</td>\n<td>\n會員於合法窗口提出申請\n</td>\n<td>\n有權主辦方審核合法取消申請，未決於申請加 12 小時、活動日 00:00、簽到開始三者最早時間自動核准並釋位，同請求只結案一次。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-071\n</td>\n<td>\n遞補邀請接受及保留名額\n</td>\n<td>\n系統/User\n</td>\n<td>\n截止前自動發出或簽到前人工發出邀請\n</td>\n<td>\n暫保名額、需本人接受、拒絕或到期釋放；到期後合法期限內邀下一位\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-071\n</td>\n<td>\n遞補邀請接受及保留名額\n</td>\n<td>\n系統/User\n</td>\n<td>\n截止前自動發出或簽到前人工發出邀請\n</td>\n<td>\n發邀即保留名額，本人有效期內接受才核准；自動邀請到期取發出加 12 小時及活動日 00:00 較早者，候補拒絕／到期即退出、釋位且欲再參加須截止前重報重排。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-072\n</td>\n<td>\n人工遞補與人工加入\n</td>\n<td>\nOwner/Co-organizer/User\n</td>\n<td>\n遞補截止後且 QR 尚未開放\n</td>\n<td>\n主辦方選候補或符合資格會員；本人確認才核准；12小時或簽到開始取早，禁止超額\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-072\n</td>\n<td>\n人工遞補與人工加入\n</td>\n<td>\nOwner/Co-organizer/User\n</td>\n<td>\n遞補截止後且 QR 尚未開放\n</td>\n<td>\n自動發邀截止後至簽到開啟前，主辦可不按 FIFO 選候補或合格會員發邀，本人接受才核准，到期取發出加 12 小時與簽到開始較早者，不得超額。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-073\n</td>\n<td>\n主辦權移轉\n</td>\n<td>\n系統/Admin\n</td>\n<td>\n現任 Owner 停權\n</td>\n<td>\n一位合格 Co-organizer 自動接任；多位 Admin 指派；等待期舊授權維持；完整稽核\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-073\n</td>\n<td>\n主辦權移轉\n</td>\n<td>\nAdmin\n</td>\n<td>\n僅因Owner停權而下架、早於原訂結束時間且有有效既有共同主辦可接任\n</td>\n<td>\n無自動接任；僅 Owner 停權原因下架、未到原結束時間且有有效共辦時，Admin 可同次指定新 Owner 並按原時間復開，失敗保留原下架／角色狀態並保留稽核。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-074\n</td>\n<td>\n發送活動公告\n</td>\n<td>\nOwner/Co-organizer\n</td>\n<td>\n活動未下架且有相關收件者\n</td>\n<td>\n發送自訂標題／內容站內公告給相應報名者，記錄來源、時間、送達／已讀\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-074\n</td>\n<td>\n發送活動公告\n</td>\n<td>\nOwner/Co-organizer\n</td>\n<td>\n活動未下架且有相關收件者\n</td>\n<td>\n有權主辦方於合法狀態發自訂標題／內容的站內公告，固定通知當下 PENDING／WAITLISTED／APPROVED，不含拒絕、取消及尚未報名受邀者，不提供群組選擇並保留送達／已讀紀錄。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-075\n</td>\n<td>\n私人房間碼換碼及存取延續\n</td>\n<td>\n現任 Owner/系統\n</td>\n<td>\nPrivate Room 且合法修改房間碼\n</td>\n<td>\n核准／待審／候補者維持免重驗，其他人須用新碼並受試次限制\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-075\n</td>\n<td>\n私人房間碼換碼及存取延續\n</td>\n<td>\n具該項權限的 Owner／系統\n</td>\n<td>\nPrivate Room且目前時間早於活動開始減30分鐘；新碼須全平台及歷史配置未使用\n</td>\n<td>\n具該項權限的 Owner 僅可在目前時間早於「活動開始時間減 30 分鐘」時換碼，成功使舊碼退役且不重配，原 PENDING／WAITLISTED／APPROVED 免重驗，其餘須新碼並受重試限制，接任不自動取得換碼權。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-076\n</td>\n<td>\n待審與候補關閉處理\n</td>\n<td>\n系統\n</td>\n<td>\nQR 簽到開始\n</td>\n<td>\n一般 PENDING／WAITLISTED 及邀請不再轉 APPROVED，保留結果與歷史；到期請求只結案一次\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-076\n</td>\n<td>\n待審與候補關閉處理\n</td>\n<td>\n系統\n</td>\n<td>\nQR 簽到開始\n</td>\n<td>\n簽到開啟即停止一般新報名、取消、審核、自動／人工加入與遞補；未完成 PENDING／WAITLISTED 不得再核准，遞補／人工加入邀請不得再接受。相關待處理項目顯示已關閉且不可操作，保留結果歷史並只結案一次；具體終態編碼及關閉原因欄位由資料模型設計明訂。FR-005 的 Admin 停權關聯處置及 FR-077 行政下架另依原治理規則，不因本條阻擋。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nFR-077\n</td>\n<td>\nAdmin 進行中活動行政處置\n</td>\n<td>\nAdmin\n</td>\n<td>\n開放簽到、進行中或已結束且有治理原因\n</td>\n<td>\n可強制下架並公告；已結束不得轉成取消；保留簽到／評論歷史並隱藏下架活動公開評論\n</td>\n<td>\nMust\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nFR-077\n</td>\n<td>\nAdmin 進行中活動行政處置\n</td>\n<td>\nAdmin\n</td>\n<td>\n開放簽到、進行中或已結束且有治理原因\n</td>\n<td>\n開放簽到、進行中或已結束活動有治理原因時，Admin 可強制下架並通知，已結束不能改取消，簽到／評論歷史保留且公開評論隱藏，復開僅依既定特例。\n</td>\n<td>\nMust\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nNFR-001\n</td>\n<td>\n安全：身分驗證\n</td>\n<td>\n所有需要登入的頁面與 API 應驗證登入及帳號狀態；密碼只儲存安全雜湊，不得儲存明文\n</td>\n<td>\n測試未登入／停權者存取管理及參與 API 均遭拒；檢視資料庫不出現明文密碼\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nNFR-001\n</td>\n<td>\n安全：身分驗證\n</td>\n<td>\n登入頁面及後端操作驗證登入、Email 驗證與帳號狀態；密碼僅存安全雜湊，未登入／停權／未驗證者不能執行受限會員操作。\n</td>\n<td>\n驗證未登入、未驗Email、停權者的受限操作遭拒，並確認密碼不存明文\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nNFR-002\n</td>\n<td>\n安全：存取授權\n</td>\n<td>\n後端應依活動模式、有效邀請或房間驗證，以及活動擁有權限制資料讀寫，不得只依前端隱藏\n</td>\n<td>\n以未獲邀帳號及未輸入房間碼的 API 請求測試，均無法取得受限活動內容\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nNFR-002\n</td>\n<td>\n安全：存取授權\n</td>\n<td>\n依活動模式、有效邀請或房間驗證、活動關係及狀態在後端授權；直接請求同樣不得取得受限內容或他人個別調查回覆。\n</td>\n<td>\n以未獲邀帳號及未輸入房間碼的 API 請求測試，均無法取得受限活動內容\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nNFR-003\n</td>\n<td>\n資料一致性\n</td>\n<td>\n名額分配、候補遞補、邀請撤銷及取消報名應在原子性交易或等效機制下維護一致\n</td>\n<td>\n並行模擬核准／取消／遞補，無超額、重複有效報名或錯誤順位\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nNFR-003\n</td>\n<td>\n資料一致性\n</td>\n<td>\n並行核准、取消、遞補、邀請接受／到期及容量修改不得超額、重複有效報名、重複釋位或錯誤順位，使用原子交易或等效方式實現。\n</td>\n<td>\n並行模擬核准／取消／遞補，無超額、重複有效報名或錯誤順位\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nNFR-004\n</td>\n<td>\n個資與最小揭露\n</td>\n<td>\n僅處理必要註冊基本資料；一般使用者不可看他人報名名單、聯絡資訊或非公開活動詳情；不使用舊版 90 天強制清除\n</td>\n<td>\n測試不同角色瀏覽列表、討論板、會員資料及 API，敏感欄位不可被越權取得\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nNFR-004\n</td>\n<td>\n個資與最小揭露\n</td>\n<td>\n公開 Profile 不含真實姓名、Email、性別或生日欄位；主辦團隊僅可在自己管理的活動內查看報名者的真實姓名、Email、性別，不含生日；未獲授權者不得取得名單、聯絡資訊或受限活動詳情；不套用舊版 90 天清除。\n</td>\n<td>\n測試不同角色瀏覽列表、討論板、會員資料及 API，敏感欄位不可被越權取得\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nNFR-006\n</td>\n<td>\n可用性：響應式 Web\n</td>\n<td>\n系統應能在桌面與手機瀏覽器操作核心報名、時間調查、QR 登入簽到流程；不開發原生 App\n</td>\n<td>\n以桌面與行動裝置瀏覽器手動完成核心端到端流程\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nNFR-006\n</td>\n<td>\n可用性：網頁及有限手機簽到入口\n</td>\n<td>\n桌面網頁完成核心展示流程；手機掃 QR 後可在瀏覽器完成登入、接續原活動簽到並清楚讀取結果，其餘不要求全站手機介面或原生 App。\n</td>\n<td>\n桌面完成四條核心流程；手機相機掃QR後經瀏覽器登入並接續原活動簽到，驗證成功及拒絕原因可讀；不要求全站手機介面\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nNFR-011\n</td>\n<td>\n安全：房間號碼驗證\n</td>\n<td>\n六位數房間號碼須由後端驗證及限制異常重試；系統需提示碼錯誤，不能視房間號碼為使用者身分憑證\n</td>\n<td>\n未登入、錯碼及異常多次重試的請求不獲授權；具體限流閾值待設計\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nNFR-011\n</td>\n<td>\n安全：房間號碼驗證\n</td>\n<td>\n後端驗六位碼及全平台唯一對應並限制異常重試，錯碼提示不得洩露詳情；碼不取代會員身分驗證，限流數值於設計明訂。\n</td>\n<td>\n未登入、錯碼及異常多次重試的請求不獲授權；具體限流閾值待設計\n</td>\n<td>\nMust\n</td>\n<td>\n已確認方向\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nNFR-013\n</td>\n<td>\n相容性\n</td>\n<td>\n核心功能須支援團隊選定之主流瀏覽器及版本；版本清單依測試環境決定\n</td>\n<td>\n列測試瀏覽器版本並完成相同核心流程驗證\n</td>\n<td>\nShould\n</td>\n<td>\n待細化\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nNFR-013\n</td>\n<td>\n相容性\n</td>\n<td>\n列出團隊選定的桌面及簽到入口手機瀏覽器／版本，於該清單完成相同授權及核心操作驗證，版本待測試設計決定。\n</td>\n<td>\n列出桌面及簽到入口手機瀏覽器版本，於各自支援範圍驗證授權與核心操作\n</td>\n<td>\nShould\n</td>\n<td>\n待細化\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-001\n</td>\n<td>\n角色及授權\n</td>\n<td>\nRBAC＋活動擁有權＋存取／狀態後端驗證；主辦方不自報\n</td>\n<td>\nFR-003, FR-041\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-001\n</td>\n<td>\n角色及授權\n</td>\n<td>\n後端依有效會員（Email已驗證且未停權）、活動角色、存取資格及當下狀態授權。單場主辦團隊不得報名；會員查看與修改權分開，註冊須年滿18歲。\n</td>\n<td>\nFR-003, FR-041\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-002\n</td>\n<td>\n主辦權移轉\n</td>\n<td>\nOwner 停權：1位合格共同主辦自動接任；2位以上 Admin 指派；0位下架未結束活動\n</td>\n<td>\nFR-005, FR-073\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-002\n</td>\n<td>\n主辦權移轉\n</td>\n<td>\nAdmin停權Owner前，必須先下架其所有未結束活動；任何一場未完成不得先停權。無論共同主辦人數皆不得自動接任。\n</td>\n<td>\nFR-005, FR-073\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-003\n</td>\n<td>\n接任等待期\n</td>\n<td>\nOwner 專屬操作暫停，但報名、審核、共同主辦原授權不中斷\n</td>\n<td>\nFR-020, FR-073\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-003\n</td>\n<td>\n接任等待期\n</td>\n<td>\nTAKEN_DOWN期間主辦團隊均不得報名、審核、遞補或簽到，原期限持續計算。共同主辦平台外聯繫Admin；僅Owner停權原因下架、未到原結束時間且有有效既有共辦時，Admin可同次指定新Owner並按原時間復開；失敗維持下架與原角色，原停權不解除。\n</td>\n<td>\nFR-020, FR-073\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-004\n</td>\n<td>\n任命互斥\n</td>\n<td>\n已簽到者不得被任命為共同主辦；任命時終止有效報名，解除任命不恢復\n</td>\n<td>\nFR-020, FR-041\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-004\n</td>\n<td>\n任命互斥\n</td>\n<td>\n同場主辦角色與有效參與資格互斥：PENDING／WAITLISTED／APPROVED、已簽到或持有效遞補／人工加入邀請者不得任命共辦；僅REJECTED／CANCELLED歷史本身不阻擋。任命不自動取消報名或邀請，解任不建立或恢復報名；不另增Owner共辦管理T−30全面鎖定。\n</td>\n<td>\nFR-020, FR-041\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-005\n</td>\n<td>\n固定三種存取\n</td>\n<td>\nPublic 公開；Private Room 六位碼；Invitation-only 帳號綁定且先接受邀請再申請\n</td>\n<td>\nFR-013, FR-026–030\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-005\n</td>\n<td>\n固定三種存取\n</td>\n<td>\nPublic公開；Private Room為登入後六位碼查找／存取；Invitation-only先接受綁定帳號邀請再申請。存取與Auto／Manual僅草稿可改，發布後固定；兩種活動類型僅辨識篩選標籤、流程共用。\n</td>\n<td>\nFR-013, FR-026–030\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-007\n</td>\n<td>\n房間碼資格\n</td>\n<td>\n改碼後 APPROVED、PENDING、WAITLISTED 免重驗；其他須每次驗證新碼\n</td>\n<td>\nFR-014, FR-075\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-007\n</td>\n<td>\n房間碼資格\n</td>\n<td>\n私人活動／調查共用全平台唯一且不回收的六位碼；換碼後舊碼退役，再辦一次新活動須另設新碼。目前PENDING／WAITLISTED／APPROVED依原資格免重驗，其他人須新碼。活動換碼僅可在目前時間早於活動開始減30分鐘時執行。\n</td>\n<td>\nFR-014, FR-075\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-008\n</td>\n<td>\n邀請重試\n</td>\n<td>\n拒絕邀請後可重邀，撤銷邀請終止有效報名；被拒報名後重新接受新有效邀請可再申請\n</td>\n<td>\nFR-027–029\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-008\n</td>\n<td>\n邀請重試\n</td>\n<td>\n受邀者拒絕邀請可再被邀；報名遭拒者接受新有效邀請後可重申請。撤銷邀請會終止存取及已成立報名並通知、無候補；僅可在目前時間早於「活動開始時間減30分鐘」時執行，到點後鎖定，Admin既有治理維持。\n</td>\n<td>\nFR-027–029\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-010\n</td>\n<td>\n固定截止\n</td>\n<td>\n自動遞補截止＝活動開始−24小時；QR 簽到＝開始−30分鐘至活動結束\n</td>\n<td>\nFR-040, FR-051\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-010\n</td>\n<td>\n固定截止\n</td>\n<td>\n自動發新遞補邀請截止＝活動開始−24小時；QR自動於開始−30分鐘生效至活動結束，自助與人工簽到相同，不得提早啟用。\n</td>\n<td>\nFR-040, FR-051\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-012\n</td>\n<td>\n編輯時間\n</td>\n<td>\n草稿可調整；報名中僅可延長結束，不超過開始前90分鐘；報名截止後不可再改時間／重新開放\n</td>\n<td>\nFR-017\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-012\n</td>\n<td>\n編輯時間\n</td>\n<td>\n活動起訖與報名開始僅草稿可改，發布後固定。報名結束僅OPEN且未截止時，由仍為現任Owner的原始主辦人延後，最晚活動開始−90分鐘；已截止不得重開，Admin復開也不改原時間。\n</td>\n<td>\nFR-017\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-013\n</td>\n<td>\n提前截止\n</td>\n<td>\n僅現任 Owner 在報名中且未過截止可經二次確認提前結束，不能回復\n</td>\n<td>\nFR-069\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-013\n</td>\n<td>\n提前截止\n</td>\n<td>\n僅具該項權限且仍為Owner的原始主辦人在OPEN、未過實際截止時，經二次確認提前結束；接任不自動取得此權，提前截止不可回復。\n</td>\n<td>\nFR-069\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-014\n</td>\n<td>\n衍生重算\n</td>\n<td>\n早期合法修改活動開始時間須重算 QR、候補與相關期限\n</td>\n<td>\nFR-015, FR-017\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-014\n</td>\n<td>\n衍生重算\n</td>\n<td>\n衍生時間重算僅限草稿中合法修改起訖；發布後無早期改期例外。合法延後報名結束不重算QR、候補、取消或邀請期限；改期須於合法階段取消並再辦新活動、重新報名。\n</td>\n<td>\nFR-015, FR-017\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-015\n</td>\n<td>\n簽到關閉報名\n</td>\n<td>\nQR 開始後不得新報名、取消、一般審核、自動／人工遞補\n</td>\n<td>\nFR-023, FR-076\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-015\n</td>\n<td>\n簽到關閉報名\n</td>\n<td>\nQR開放起停止一般新報名、報名取消、審核、自動／人工遞補及加入；未完成待處理項不得再核准或接受加入，顯示關閉並保留歷史。Admin停權關聯處置、下架依FR-005／077，不受一般截止阻擋。\n</td>\n<td>\nFR-023, FR-076\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-022\n</td>\n<td>\n遞補邀請確認\n</td>\n<td>\n邀請須會員接受才 APPROVED；發出後保留名額；拒絕／到期失去該次順位\n</td>\n<td>\nFR-036, FR-071\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-022\n</td>\n<td>\n遞補邀請確認\n</td>\n<td>\n遞補須本人有效期內接受才APPROVED，發邀即保留名額。候補者拒絕／到期直接退出，原報名記CANCELLED及原因並釋位一次；若想再參加須一般報名截止前重新申請，依新時間及當下審核規則重排，舊邀請與順位不恢復。\n</td>\n<td>\nFR-036, FR-071\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-028\n</td>\n<td>\n報名期限\n</td>\n<td>\nOwner 可在報名中延後截止或主動提前截止；一經 CLOSED 不得重新開放\n</td>\n<td>\nFR-017, FR-069\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-028\n</td>\n<td>\n報名期限\n</td>\n<td>\n報名期限延後僅仍為Owner的原始主辦人可在OPEN且未截止時操作；最晚開始−90分鐘。提前截止依FR-069獨立授權；一般共辦編輯、接任Owner或Admin復開不額外授權，已CLOSED不可重新開放。\n</td>\n<td>\nFR-017, FR-069\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-035\n</td>\n<td>\n站內通知公告\n</td>\n<td>\n核准、拒絕、邀請、取消、下架、異動及客製公告均依授權對象建立站內通知\n</td>\n<td>\nFR-062, FR-074\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-035\n</td>\n<td>\n站內通知公告\n</td>\n<td>\n公告固定通知發送當下PENDING／WAITLISTED／APPROVED，不提供分組；地點成功異動亦通知這三種狀態。停權通知本人；下架通知當下主辦團隊及三種狀態報名者；指派復開成功另通知移轉前Owner、新Owner、其餘共辦及三種狀態報名者。同一事件同會員一則，報名者不見Owner停權細節，沿用站內已讀。\n</td>\n<td>\nFR-062, FR-074\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-036\n</td>\n<td>\n時間調查獨立\n</td>\n<td>\nTIME\\_POLL 獨立於 EVENT，不系統拍板；30分鐘格、可重用調查建新草稿\n</td>\n<td>\nFR-043–049\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-036\n</td>\n<td>\n時間調查獨立\n</td>\n<td>\nTIME_POLL獨立於EVENT；1～5個可不連續候選日期、30分鐘格，建立者也可填，截止後自行選時間建新草稿且可重用。開放後僅主題／描述可改。本人只看個人選擇；具管理權建立者及Admin可隨時看統計／熱度圖與名單，不得讀他人個別時段。\n</td>\n<td>\nFR-043–049\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nBR-038\n</td>\n<td>\n截止競合\n</td>\n<td>\n同刻接受／到期／取消／簽到只允許一次合法狀態結案，交易與資料一致性高於介面顯示\n</td>\n<td>\nFR-037, FR-068\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nBR-038\n</td>\n<td>\n截止競合\n</td>\n<td>\n所有期限以處理當下Asia/Taipei後端時間判斷，到達即截止，不因提前開頁放行；接受／到期／取消只結案一次。名額、角色互斥及全域房間碼同時操作保持一致，不能超額、重複釋位或配置重複碼。\n</td>\n<td>\nFR-037, FR-068\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nEVENT\n</td>\n<td>\nCLOSED → CHECKIN\\_OPEN\n</td>\n<td>\n到 E\\_s−30分鐘\n</td>\n<td>\n未取消／下架\n</td>\n<td>\n停止報名、審核、人工加入、取消\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nEVENT\n</td>\n<td>\nCLOSED → CHECKIN\\_OPEN\n</td>\n<td>\n到 E\\_s−30分鐘\n</td>\n<td>\n未取消／下架\n</td>\n<td>\n固定自動開放簽到；關閉一般報名、審核、人工加入、取消、撤銷指定邀請及活動換碼；Admin治理另依既定規則\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nEVENT\n</td>\n<td>\n可取消早期狀態 → CANCELLED\n</td>\n<td>\nOwner／共同主辦取消\n</td>\n<td>\n未開放簽到\n</td>\n<td>\n終止報名、邀請、通知\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nEVENT\n</td>\n<td>\n可取消早期狀態 → CANCELLED\n</td>\n<td>\n具該項權限的 Owner 取消\n</td>\n<td>\n未開放簽到且帳號／活動狀態合法；共同主辦不能取消整場活動\n</td>\n<td>\n終止報名、邀請、通知\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nWAITLIST\\_OFFER\n</td>\n<td>\nPENDING → DECLINED/EXPIRED\n</td>\n<td>\n拒絕或到期\n</td>\n<td>\n原子釋放名額\n</td>\n<td>\n截止前才繼續自動下一位\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nWAITLIST\\_OFFER\n</td>\n<td>\nPENDING → DECLINED/EXPIRED\n</td>\n<td>\n拒絕或到期\n</td>\n<td>\n原子釋放名額\n</td>\n<td>\n退出候補，原報名CANCELLED並留原因；原子釋位一次，自動期內才邀下一位；重報用新時間\n</td>\n</tr>"
+    },
+    {
+      "old_str": "<tr>\n<td>\nCHECK\\_IN\n</td>\n<td>\n無 → CHECKED\\_IN\n</td>\n<td>\n已核准會員掃碼或主辦方人工\n</td>\n<td>\nQR窗口有效且無既有記錄\n</td>\n<td>\n保留簽到方式／操作者\n</td>\n</tr>",
+      "new_str": "<tr>\n<td>\nCHECK\\_IN\n</td>\n<td>\n無 → CHECKED\\_IN\n</td>\n<td>\n已核准會員掃碼或主辦方人工\n</td>\n<td>\nQR窗口有效且無既有記錄\n</td>\n<td>\n保留簽到方式／操作者\n</td>\n</tr>\n<tr>\n<td>\nEVENT\n</td>\n<td>\nTAKEN\\_DOWN → 原時間對應狀態\n</td>\n<td>\nAdmin同次指定新Owner並重新開啟\n</td>\n<td>\n僅Owner停權下架；now早於原結束；有效既有共辦可接任\n</td>\n<td>\n沿原時間／提前截止事實恢復SCHEDULED／OPEN／CLOSED／CHECKIN\\_OPEN／ONGOING；未發布草稿仍DRAFT；失敗保持原下架及角色\n</td>\n</tr>\n<tr>\n<td>\nEVENT\\_ORGANIZER\n</td>\n<td>\n無共辦角色 → Co-organizer\n</td>\n<td>\n有共辦管理權Owner任命\n</td>\n<td>\n本人有效，團隊最多1Owner＋4共辦；無有效報名、簽到或遞補／人工加入邀請\n</td>\n<td>\n僅新增角色，不取消報名／邀請；與報名或接受加入邀請併發不得形成雙重有效身分\n</td>\n</tr>\n<tr>\n<td>\nREGISTRATION\n</td>\n<td>\nPENDING／WAITLISTED／APPROVED → CANCELLED\n</td>\n<td>\nAdmin停權參與者的關聯處置\n</td>\n<td>\n活動尚未開始；依FR-005行政規則執行\n</td>\n<td>\n取消有效參與，依法釋位及處理保留；解停不恢復原報名，保留歷史\n</td>\n</tr>\n<tr>\n<td>\nREGISTRATION／WAITLIST\\_OFFER\n</td>\n<td>\n待處理 → 關閉／到期\n</td>\n<td>\n到固定簽到開放時刻\n</td>\n<td>\n一般PENDING／WAITLISTED不得再核准，遞補／人工加入邀請不得再接受\n</td>\n<td>\n顯示已關閉不可操作，保留結果且只結案一次；具體終態編碼交資料模型設計\n</td>\n</tr>"
+    },
+    {
+      "old_str": "```mermaid\nerDiagram\n USER ||--o{ EVENT : creates\n USER ||--o{ EVENT_ORGANIZER : assigned\n EVENT ||--o{ EVENT_ORGANIZER : has\n EVENT ||--o{ OWNERSHIP_TRANSFER : logs\n USER ||--o{ OWNERSHIP_TRANSFER : from_to\n USER { string user_id PK\n string email UK\n string password_hash\n string account_status }\n EVENT { string event_id PK\n string created_by FK\n string owner_id FK }\n EVENT_ORGANIZER { string event_id FK\n string user_id FK\n string role }\n OWNERSHIP_TRANSFER { string transfer_id PK\n string event_id FK\n string from_owner FK\n string to_owner FK\n datetime transferred_at }\n```",
+      "new_str": "```mermaid\nerDiagram\n USER ||--o{ EVENT : creates\n USER ||--o{ EVENT_ORGANIZER : assigned\n EVENT ||--o{ EVENT_ORGANIZER : has\n EVENT ||--o{ OWNERSHIP_TRANSFER : logs\n USER ||--o{ OWNERSHIP_TRANSFER : from_to\n USER { string user_id PK\n string email UK\n string password_hash\n string real_name\n string display_name\n string bio\n string gender\n date birth_date\n string city\n datetime email_verified_at\n string account_status }\n EVENT { string event_id PK\n string created_by FK\n string owner_id FK }\n EVENT_ORGANIZER { string event_id FK\n string user_id FK\n string role }\n OWNERSHIP_TRANSFER { string transfer_id PK\n string event_id FK\n string from_owner FK\n string to_owner FK\n datetime transferred_at }\n```"
+    },
+    {
+      "old_str": "```mermaid\nerDiagram\n CATEGORY ||--o{ EVENT : classifies\n USER ||--o{ EVENT : owns\n EVENT ||--o{ ROOM_ACCESS : grants\n USER ||--o{ ROOM_ACCESS : verifies\n EVENT { string event_id PK\n string category_id FK\n string owner_id FK\n datetime registration_start_at\n datetime registration_end_at\n datetime start_at\n datetime end_at\n string visibility\n string status\n int capacity }\n CATEGORY { string category_id PK\n string name }\n ROOM_ACCESS { string event_id FK\n string user_id FK\n datetime validated_at }\n```",
+      "new_str": "```mermaid\nerDiagram\n CATEGORY ||--o{ EVENT_CATEGORY : classifies\n EVENT ||--|{ EVENT_CATEGORY : tagged\n USER ||--o{ EVENT : owns\n EVENT ||--o{ ROOM_ACCESS : grants\n USER ||--o{ ROOM_ACCESS : verifies\n EVENT { string event_id PK\n string owner_id FK\n datetime registration_start_at\n datetime registration_end_at\n datetime start_at\n datetime end_at\n string visibility\n string status\n int capacity }\n EVENT_CATEGORY { string event_id FK\n string category_id FK }\n CATEGORY { string category_id PK\n string name }\n ROOM_ACCESS { string event_id FK\n string user_id FK\n datetime validated_at }\n```"
+    },
+    {
+      "old_str": "> <b>需求編號權威清單 V5.2｜2026-10-24</b>。本頁取代原 V4／V4.1 的規格敘述；FR 原編號 001～068 永久保留，新增編號 069～077。全部 FR 屬本期 Must；設計假設以「待驗證」標示，不代表已實作。舊版規劃已整合，不再以本文之外的歷史段落作為執行依據。",
+      "new_str": "> **需求編號權威清單 V5.3｜**<mention-date start=\"2026-10-24\"/>。依本次逐段共創完成的PRD同步更新，取代V5.2及更早版本中相牴觸的規則；FR-001～077、BR-001～038、NFR-001～014編號保留，全部FR的Must與各NFR原優先度不變。三週展示基線與完整產品需求分開，規劃不代表功能已實作或已驗收。"
+    },
+    {
+      "old_str": "本系統為響應式 Web 活動報名及社交揪團平台，參考 ACCUPASS 的活動報名方式，任何有效會員均可發起公開活動、私人房間或指定名單活動；同一使用者可在不同活動扮演主辦人、共同主辦人及參與者。本期功能包含九大原模組及新增跨模組流程，共 <b>77 項 FR、14 項 NFR 及以下正式 BR</b>。",
+      "new_str": "本系統為免費活動的網頁版活動報名與社交揪團平台，參考ACCUPASS的報名方式。任何有效會員均可發起公開活動、私人房間或指定名單活動；同人可在不同活動擔任主辦、共同主辦或參與者。服務對象包含個人、學生、組織、社團與企業；正式活動／社交揪團僅為辨識與篩選標籤，共用流程。每場活動分類可選1～3個，搜尋分類複選採任一符合（OR）且去重；分類初始清單由小組於設計時補訂，候選例子為工作坊、講座、課程、桌遊、運動、戶外、聚會、讀書會、其他。本期保留手機相機掃QR後，於同站瀏覽器登入並接續原活動簽到的有限入口；不要求全站手機介面，也不開發原生App。全頁時間、截止與業務日期統一採Asia/Taipei，活動可跨日，活動當天取開始日期。仍保留 **77項FR、38項BR、14項NFR**。"
+    },
+    {
+      "old_str": "<b>來源與版本：</b> 依本頁原 V4.1 FR／BR／NFR 與後續逐項使用者決策整合。核心規則可作為 SRS 建模基準；未量化 NFR 及部分資料欄位仍是設計假設。",
+      "new_str": "**來源與版本：** 由既有V5.2與本次已採納的對話決策整合為V5.3。現行FR、BR、狀態及本頁詳細規則共同作為需求基線；概念ERD不等於已建置Schema。尚待補訂的實作參數及課程外部資訊，列明負責角色與時點於第十二節。"
+    },
+    {
+      "old_str": "## 二、角色及權限",
+      "new_str": "### 核心價值與使用者旅程\n\n以下為使用者提供的產品情境，不是已觀察的研究結果；各旅程沿用本頁FR及業務規則。\n\n### UJ-1：魯夫招募「出海一日遊」夥伴\n\n- **人物與動機**：魯夫想找夥伴一起航海尋找大密寶。目前靠當面逐一詢問索隆、娜美、騙人布，招募耗時且曝光不易。\n- **進入狀態**：魯夫準備透過平台建立活動；建立活動須為已登入有效會員，依既有 FR-001、FR-012。\n- **旅程**：\n\t1. 魯夫建立「出海一日遊」，設定活動資訊、1～3 個分類、參與人數（例如 5 人），並自行選擇 Auto 自動審核或 Manual 人工審核。（FR-012、FR-013、FR-015）\n\t2. 魯夫發布活動，讓有興趣的人看到活動詳情。結合 UJ-2 的平台篩選發現方式與既有公開探索規則，本情境對應 Public 公開活動。（FR-006、FR-007、FR-016）\n\t3. 有興趣的會員查看詳情後自主報名。若魯夫設定 Auto，符合報名資格且有名額時自動核准加入（FR-032）；若設定 Manual，先建立 PENDING，再由魯夫審核，核准時依名額處理，或予以拒絕（FR-033、FR-034）。\n\t4. 魯夫查看自己主辦活動的報名情形，得知招募是否達到預定人數。（既有主辦管理與報名功能；呈現方式待 UX 設計。）\n- **價值實現時刻**：報名名單達到設定的參與人數，例如 5 人，魯夫因此感受到平台解決曝光不易與逐一招募費時的困難。\n- **旅程結束狀態**：本旅程在完成招募時結束；後續出席、簽到與活動後分享見 UJ-6。\n- **情境邊界**：「5 人」是魯夫的招募目標例子，不新增自動成團或全站人數門檻；未來的成效指標交接產品負責人補訂。Owner／Co-organizer 不得報名同場活動。\n\n### UJ-2：索隆找到並報名冒險活動\n\n- **人物與動機**：索隆對冒險主題有興趣，希望找到內容有趣且地點、日期時間能配合的活動。\n- **進入狀態**：索隆進入平台探索活動。依 FR-006、FR-007，訪客可探索公開活動；實際報名須登入有效會員（FR-031）。\n- **旅程**：\n\t1. 索隆依冒險興趣篩選相關活動，再瀏覽各活動內容與詳情。分類篩選可複選，結果包含符合任一所選分類的活動，同一活動不重複列出。（FR-006、FR-007、FR-009）\n\t2. 他發現「出海一日遊」有趣，查看活動名稱、介紹、詳情與類型。（FR-006、FR-009）\n\t3. 他確認活動地點、日期時間可以配合，且仍在報名期間、尚有名額，於是決定報名。（FR-006、FR-015、FR-031）\n\t4. 報名結果依魯夫設定分流：Auto 符合條件且有名額時核准；Manual 先待審，核准／拒絕依主辦方處理。（FR-032～034）\n- **價值實現時刻**：索隆找到符合興趣且條件可配合的活動，具備足夠資訊決定報名。\n- **旅程結束狀態**：索隆決定報名；申請後可查本人狀態與通知（FR-038、FR-062、FR-063），取得 APPROVED 才代表正式加入。\n- **詞彙說明**：「冒險」為故事中的興趣主題，與正式活動／社交揪團這兩種活動類型分開；是否列為平台正式分類選項尚未確認。\n\n### UJ-3：魯夫用私人房間整合已約好的夥伴，索隆再邀香吉士\n\n- **人物與動機**：魯夫已在平台外與索隆、騙人布、娜美約好一起出海，希望他們透過受限的活動報名頁完成報名，並允許夥伴分享房間碼給新同行者。\n- **進入狀態**：魯夫為已登入有效會員；夥伴已在平台外達成同行意願。依既有規則，私人房間存取仍須登入並通過房間碼驗證（FR-026）。\n- **旅程**：\n\t1. 魯夫建立 Private Room 活動並設定六位數房間碼。（FR-013、FR-014）\n\t2. 他將房間碼提供給索隆、騙人布、娜美。夥伴登入後直接輸入正確房間碼，即可找到對應活動並取得活動詳情與報名頁的存取資格，不須先取得活動專屬連結。（FR-026、FR-030）\n\t3. 索隆另找香吉士同行，將房間碼分享給他；香吉士登入並驗證正確房間碼後，也能查看活動並申請報名，不須先由魯夫加入指定帳號名單。\n\t4. 正式加入依活動所設 Auto／Manual 及可用名額處理，沿用 FR-031～034；取得房間存取資格後仍須完成報名。\n- **價值實現時刻**：已約好的夥伴能集中報名，且可藉分享房間碼納入新夥伴。\n- **旅程結束狀態**：香吉士可合法存取與申請；報名是否核准仍受既有規則判定。未登入或未通過房間碼驗證者無法查看受限詳情或活動報名頁。\n- **詞彙統一**：使用者故事中的「房間密碼」與「房間號」均依既有 FR-014、FR-026 記為六位數「房間碼」。換碼後存取延續另依 FR-075、BR-007。\n\n### UJ-4：魯夫用指定名單維持固定同行者\n\n- **人物與動機**：魯夫只想讓索隆、騙人布、娜美一起上船，希望控制可以存取與申請報名的成員。\n- **進入狀態**：魯夫建立 Invitation-only 活動，三位指定對象已有可綁定的會員帳號（FR-027）。\n- **旅程**：\n\t1. 魯夫指定索隆、騙人布、娜美，由系統產生綁定各受邀帳號的邀請連結。發出有效邀請的權限屬 Owner。（FR-027）\n\t2. 指定對象以本人帳號登入，依既有流程接受有效邀請後申請報名；接受邀請與正式核准分開處理。（FR-028、FR-031～034）\n\t3. 索隆將收到的邀請連結轉傳給香吉士。\n\t4. 系統驗證香吉士並非該有效邀請的受邀帳號，拒絕其查看受限活動詳情與報名頁，也不允許他藉此提出報名。（FR-030）\n- **價值實現時刻**：連結被轉傳後，活動存取與報名資格仍限於魯夫指定的受邀帳號。\n- **旅程結束狀態**：香吉士無法憑他人的邀請取得資格；索隆不能藉轉傳替香吉士建立新的有效邀請。指定名單活動不設容量或候補，報名仍依 Auto／Manual 處理（FR-042、BR-006）。\n\n### UJ-5：魯夫調查夥伴的可行時段，再決定出海時間\n\n- **人物與動機**：魯夫準備和索隆、娜美、騙人布一起出海，已有候選日期，希望知道各日期哪些時段最多人能參加，再決定活動時間。\n- **進入狀態**：魯夫先在平台外自行決定候選日期，例如 10/1、10/7、10/8、10/10，再登入平台建立獨立時間調查；此時不必已有活動（FR-043、BR-036）。\n- **旅程**：\n\t1. 魯夫輸入已選定的候選日期，每份調查最少 1 個、最多 5 個日期，可連續或不連續。本情境使用上述 4 個日期。（FR-043；日期數量依本次對話補充）\n\t2. 魯夫設定調查截止時間，並依既有規格設定每日時間範圍與調查存取模式；本故事未指定採哪種存取模式。調查一旦開放填寫，設定欄位僅主題名稱與描述可編輯，所有日期、時間相關設定均鎖定，包含截止時間。（FR-043、FR-044、FR-046；開放後編輯限制依本次對話補充）\n\t3. 索隆、娜美、騙人布登入並取得調查存取資格後，各自選擇可參與時段；建立者魯夫也可以填寫自己的可行時段，其有效回覆同樣納入統計。沿用 30 分鐘格的點選／拖曳方式，截止前可提交或修改本人回覆；一般填寫者只能看到自己的選擇，魯夫另依管理權查看完整統計與名單。（FR-045、FR-047）\n\t4. 調查進行中，具調查管理權的魯夫與 Admin 隨時可查看各日期／時段目前的熱度圖、統計人數及參與調查名單。截止時間到達後，系統停止提交與修改並保留結果，管理者仍可查詢。（FR-046、FR-047）\n\t5. 魯夫依結果自行選定日期與起迄時間，使用「從調查建立活動」帶入全新活動草稿，再依共用建立與發布流程完成活動。（FR-048、FR-012～016）\n- **價值實現時刻**：魯夫能依集中呈現的可行時段統計決定出發時間，並將選定時間帶入活動草稿。\n- **旅程結束狀態**：形成帶有選定日期與時間的新活動草稿；調查回覆不直接等同活動報名。調查仍獨立保留，可供後續多次建立活動參考（FR-049、BR-036）。\n- **個人回覆隱私**：個人勾選的時段僅本人可見。魯夫與 Admin 的管理權只增加各時段統計及參與調查名單的查看權，不提供他人的個別時段明細，也不提供姓名與時段的對應查詢。\n\n### UJ-6：索隆掃碼簽到，出海後留下評分與分享\n\n- **人物與動機**：索隆參加魯夫的出海活動，需要確認自己已完成簽到；魯夫需要掌握報到情形並能人工協助。活動後，索隆希望在討論板分享活動與評價。\n- **進入狀態**：活動已建立並具有專屬靜態 QR 碼（FR-050）。索隆已核准報名，具備簽到資格（FR-052、BR-031）。\n- **旅程**：\n\t1. 魯夫取得該活動 QR 碼。系統固定於活動開始前 30 分鐘自動使其生效；主辦人不得提早啟用或調整生效時間。（FR-050、FR-051）\n\t2. 索隆在有效簽到窗口內用手機鏡頭掃 QR 碼，透過手機瀏覽器開啟同一網站的登入／簽到入口；未登入時先登入，再接續該活動簽到。此入口為網頁版的有限手機瀏覽器支援，不需獨立 App。（FR-052）\n\t3. 系統驗證活動、登入身分、已核准報名、有效窗口及未重複簽到後，記錄簽到並立即顯示成功畫面。此步沿用既有資格檢查；登入成功本身不取代簽到資格判斷。（FR-052、BR-031）\n\t4. 魯夫即時查看報名名單上的簽到狀態，亦可在合法窗口內代已核准參與者手動簽到，保留操作者與時間。既有授權的共同主辦人同樣依 FR-053、FR-054 操作。\n\t5. 活動結束後，活動頁顯示「已結束」。已成功簽到的索隆可將活動分享到公開討論板，給予 1～5 星評分並發表評論。（FR-055～057）\n- **價值實現時刻**：索隆看到簽到成功，魯夫能掌握已報到成員；活動結束後，索隆的評分與心得出現在討論板。\n- **旅程結束狀態**：保留簽到紀錄與有效分享。沿用每人每活動最多一篇有效貼文、文字不超過 300 字、本人可編輯／刪除、自刪可再發、管理刪除後不得重發，以及受限活動資訊遮罩等規則（FR-055～061）。\n- **已確認的規則**：簽到固定在活動開始前 30 分鐘自動啟用，主辦人不得提早啟用；簽到窗口維持至活動結束。自助與人工簽到均受有效窗口限制。保留手機掃 QR 後使用瀏覽器登入並簽到的入口，其餘不要求全站手機版介面適配。\n\n## 二、角色及權限"
+    },
+    {
+      "old_str": "## 三、各功能模組與需求編號權威清單",
+      "new_str": "### 會員註冊、Email 驗證與啟用\n\n此節補充 FR-001、FR-003、FR-004 與 NFR-001，依使用者採納的課程版方案：\n\n1. 使用者註冊時須提供真實姓名、Email、性別、生日，並設定密碼。Email 依既定流程驗證；以註冊當日及所填出生年月日計算足歲，年滿 18 歲才可完成註冊，未滿者須拒絕並顯示原因。同一 Email 僅能對應一個帳號；已註冊信箱不得再建立第二個帳號，可引導使用者登入。\n2. 註冊後先處於未完成 Email 驗證的狀態，系統寄出綁定該帳號的一次性驗證連結。驗證連結有效期限為 30 分鐘；驗證成功後連結不得再次使用，過期或無效連結不能完成驗證。\n3. 使用者可重寄驗證信；寄送與重寄須有冷卻時間及基本速率限制，避免短時間大量操作。具體冷卻及限流數值列入後續驗收設定，不影響驗證成功條件的定義。\n4. 未完成驗證者可瀏覽公開活動與公開討論內容、完成驗證或申請重寄，但不能建立活動、報名、建立／填寫時間調查，或執行其他要求有效會員資格的操作。\n5. 已驗證且未停權者為有效會員；Email 驗證不授予任何活動的主辦權、邀請存取或報名核准。停權者不能因再次開啟驗證連結而解除停權。\n6. 同帳號不得重複報名同一活動，沿用 BR-019；其他濫用行為依既有檢舉與 Admin 停權規則處理。\n7. 性別為必填選項，固定提供「男、女、其它」；由後端驗證選項有效性。會員不能自行更改性別，修改仍由 Admin 協助。\n\n**驗收條件**：滿 18 歲生日當天可通過年齡檢查，距滿 18 歲尚差一天者不得完成註冊；生日須為有效日期且不晚於註冊當日。年齡檢查在後端同樣適用。同一 Email 重複註冊不產生第二個帳號；正確且未到期的驗證連結可完成一次驗證，已使用、過期或無效連結不能完成驗證；未驗證／停權帳號透過頁面或直接請求均無法執行受限會員操作；短時間重複寄送受冷卻及速率限制。\n\n**驗證範圍**：本期確認會員能使用所登記信箱，不保證一個自然人只有一個帳號。同一人使用不同信箱仍可能註冊不同帳號，跨帳號同人辨識不列為本期驗收目標。\n\n### 公開 Profile 與註冊資料\n\n依本次使用者調整，FR-001 的註冊資料與 FR-002 的公開 Profile 分開呈現。主辦人與參與者共用本人 Profile，並由本人維護；Email 不放在 Profile，不能由公開 Profile 查詢取得。\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n資料用途\n</td>\n<td>\n欄位\n</td>\n<td>\n本次確認的規則\n</td>\n</tr>\n<tr>\n<td>\n公開 Profile\n</td>\n<td>\n顯示名稱（暱稱）\n</td>\n<td>\n必填，1～30 字；供主辦人介紹及討論板識別使用，與註冊真實姓名分開\n</td>\n</tr>\n<tr>\n<td>\n公開 Profile\n</td>\n<td>\n簡短自我介紹\n</td>\n<td>\n選填，最多 100 字；提供個人或主辦方介紹\n</td>\n</tr>\n<tr>\n<td>\n公開 Profile\n</td>\n<td>\n所在地\n</td>\n<td>\n選填，僅到縣市層級，不收集詳細地址\n</td>\n</tr>\n<tr>\n<td>\n註冊資料\n</td>\n<td>\n真實姓名\n</td>\n<td>\n註冊時收集；會員可自行修改，不列入公開 Profile\n</td>\n</tr>\n<tr>\n<td>\n註冊資料\n</td>\n<td>\nEmail\n</td>\n<td>\n註冊時收集並驗證；會員可自行申請修改，新 Email 須重新驗證，不顯示於 Profile\n</td>\n</tr>\n<tr>\n<td>\n註冊資料\n</td>\n<td>\n性別\n</td>\n<td>\n註冊時必填，選項固定為男、女、其它；不列入公開 Profile，須由 Admin 協助修改\n</td>\n</tr>\n<tr>\n<td>\n註冊資料\n</td>\n<td>\n生日\n</td>\n<td>\n註冊時收集，用於確認註冊當日年滿 18 歲，不列入公開 Profile；須由 Admin 協助修改，活動主辦人不能查看他人生日\n</td>\n</tr>\n</table>\n\n**FR-002／FR-058**：公開 Profile、活動頁主辦人介紹及討論板可呈現適用的公開欄位；不得以真實姓名替代暱稱而意外公開註冊資料。私人房間及指定名單活動仍遵守既有活動資訊遮罩。\n\n**FR-002 Profile 欄位驗收**：暱稱 1 字及 30 字可儲存，空值、全空白或超過 30 字須拒絕並顯示限制；自我介紹可留空，100 字可儲存，超過 100 字須拒絕；所在地可留空或選填縣市，不提供詳細地址欄位。本人可修改或清除選填欄位，介面與後端均驗證相同限制。\n\n**FR-003／NFR-004**：公開資料查詢不回傳真實姓名、Email、性別或生日。非公開註冊資料原則上僅本人與 Admin 可查看；使用者另明定 Owner 與共同主辦人具有相同權限，可查看自己活動報名者的真實姓名、Email、性別，形成受限例外，不包含他人的生日，也不授予全站會員資料查閱權。\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n查看角色／情境\n</td>\n<td>\n真實姓名\n</td>\n<td>\nEmail\n</td>\n<td>\n性別\n</td>\n<td>\n生日\n</td>\n</tr>\n<tr>\n<td>\n會員查看本人資料\n</td>\n<td>\n可\n</td>\n<td>\n可\n</td>\n<td>\n可\n</td>\n<td>\n可\n</td>\n</tr>\n<tr>\n<td>\nAdmin 管理資料\n</td>\n<td>\n可\n</td>\n<td>\n可\n</td>\n<td>\n可\n</td>\n<td>\n可\n</td>\n</tr>\n<tr>\n<td>\nOwner 管理自己活動所有報名狀態的報名者\n</td>\n<td>\n可\n</td>\n<td>\n可\n</td>\n<td>\n可\n</td>\n<td>\n不可\n</td>\n</tr>\n<tr>\n<td>\nCo-organizer 管理自己活動的報名者\n</td>\n<td>\n與 Owner 相同\n</td>\n<td>\n與 Owner 相同\n</td>\n<td>\n與 Owner 相同\n</td>\n<td>\n不可\n</td>\n</tr>\n<tr>\n<td>\n其他會員／訪客查看他人資料\n</td>\n<td>\n不可\n</td>\n<td>\n不可\n</td>\n<td>\n不可\n</td>\n<td>\n不可\n</td>\n</tr>\n</table>\n\n**權限驗收**：未授權會員及訪客無法從 Profile、活動頁、討論板或直接資料請求取得非公開註冊資料；Owner 與共同主辦人只能在有權管理的活動內查閱指定三項欄位，不能取得他人生日。逐一驗證待審、候補、核准、拒絕與取消報名者均適用相同欄位權限，不能查到沒有該活動報名關係的會員。\n\n**已確認的報名狀態範圍**：Owner 與共同主辦人可查看該活動 PENDING、WAITLISTED、APPROVED、REJECTED、CANCELLED 等所有報名狀態之報名者的真實姓名、Email 與性別；不包含生日或沒有該活動報名關係的會員。\n\n**FR-002／FR-003 註冊資料修改權限**：本次確認針對真實姓名、Email、性別與生日四項註冊欄位。會員可自行修改本人的真實姓名及 Email；Email 修改必須重新驗證，且新信箱須符合格式與同信箱唯一性規則。性別及生日僅由 Admin 協助修改，會員不能以介面或直接請求自行更改。Owner／共同主辦人的資料查看權不授予修改報名者資料的權限；公開 Profile 仍由本人維護。\n\n**FR-068**：Admin 協助修改性別或生日時，保留操作人、時間、目標會員與修改欄位的稽核紀錄；不在一般日誌洩漏完整註冊個資或驗證憑證。\n\n**FR-002、FR-004、FR-005 未滿 18 歲會員處置**：若 Admin 更正生日或以其他方式發現已註冊會員未滿 18 歲，由 Admin 自行決定是否停權；生日更正本身不得自動停權、清除原報名或將帳號轉為未驗證。Admin 未選擇停權時，原帳號狀態及其既有資格依原規則維持。若決定停權，沿用既有停權流程；會員若為 Owner，須先下架其所有未結束活動，才可完成停權。\n\n**相關驗收**：Admin 可將已註冊會員的生日更正為未滿 18 歲而不自動觸發停權，並可依管理權另外決定停權；新會員註冊仍拒絕未滿 18 歲者。Admin 決定停權時應驗證既有活動前置處置及稽核，不建立另一套未成年自動停權流程。\n\n**已確認的帳號連續性**：修改真實姓名或 Email 沿用同一會員身分，不建立新帳號，也不重新建立其活動、報名或綁定會員身分的邀請關係。\n\n**已確認的 Email 切換流程（FR-002、FR-003）**：\n\n1. 會員登入後輸入目前密碼，重新確認本人身分，提出新 Email。\n2. 系統驗證新信箱格式及唯一性，寄出一次性、30 分鐘有效的驗證連結，沿用基本寄送限流。\n3. 新信箱驗證完成前，舊 Email 繼續作為有效登入信箱，原有效會員資格與既有主辦、報名、簽到功能維持；會員原有停權狀態不因更換流程而改變。\n4. 新信箱驗證成功時，再次確認唯一性；通過後才將同一帳號正式切換至新 Email，保留原會員及活動關係。切換後登入與後續寄信使用新 Email。\n5. 完成切換後，系統寄送變更通知至舊信箱。驗證失敗、到期、未完成或正式切換時發現新信箱已被其他帳號使用，皆不替換舊 Email；失效連結不得重複完成切換。\n\n**修改權限驗收**：會員可更改本人的真實姓名，但無法更改他人的註冊資料；會員修改性別／生日的請求遭拒，Admin 可依權限協助並留痕。更換 Email 須通過目前密碼檢查與新信箱驗證；驗證前舊信箱及會員功能維持，成功且唯一才切換並通知舊信箱；失敗或到期不改舊信箱，重複使用連結不得再次切換。所有結果均保留同一會員身分及活動關係。\n\n**驗證邊界**：真實姓名、性別與生日目前為會員填寫資料；註冊時依所填生日檢查年滿 18 歲，不等同透過證件核實姓名或年齡，也不新增跨信箱同人辨識。註冊門檻與已註冊會員的事後 Admin 處置分開適用。\n\n### 接任 Owner 的權限範圍\n\n使用者確認接任者僅可行使以下三項 Owner 管理權限，不能把接任理解為取得原始主辦人的所有權限。既有共同主辦人的編輯、審核及簽到等授權仍依 FR-021 與活動狀態判定。\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n操作\n</td>\n<td>\n接任 Owner\n</td>\n<td>\n原需求對應\n</td>\n</tr>\n<tr>\n<td>\n指定／移除共同主辦人\n</td>\n<td>\n可以，沿用任命資格限制及最多 4 位共同主辦人的上限\n</td>\n<td>\nFR-020\n</td>\n</tr>\n<tr>\n<td>\n再辦一次\n</td>\n<td>\n可以，產生新活動草稿並沿用既定複製規則\n</td>\n<td>\nFR-024\n</td>\n</tr>\n<tr>\n<td>\n取消活動\n</td>\n<td>\n可以，沿用可取消狀態限制\n</td>\n<td>\nFR-018、FR-073\n</td>\n</tr>\n<tr>\n<td>\n刪除未發布草稿\n</td>\n<td>\n不可以，僅原始主辦人可操作\n</td>\n<td>\nFR-019\n</td>\n</tr>\n</table>\n\n此限制補充 FR-073 主辦權移轉，並優先於來源對現任 Owner 的概括授權。其他 Owner 專屬操作（例如 FR-069 提前截止、FR-027 發出指定名單邀請、FR-075 換房間碼）不因接任而自動授予；對原始主辦人、有效帳號及活動狀態的既定檢查仍適用。\n\n## 三、各功能模組與需求編號權威清單"
+    },
+    {
+      "old_str": "### 2. 活動與私人房間\n\n",
+      "new_str": "### 2. 活動與私人房間\n\n每場活動透過多分類關聯選1～3個分類，不再以EVENT單一category\\_id表示。私人活動與私人調查共用不重複且不回收的六位碼；跨對象與歷史碼的具體儲存／唯一性機制仍交架構設計，原驗碼紀錄不可直接帶入再辦的新活動。\n\n"
+    },
+    {
+      "old_str": "### 3. 報名取消候補與邀請\n\n",
+      "new_str": "### 3. 報名取消候補與邀請\n\nWAITLIST\\_OFFER亦涵蓋尚未候補會員的人工加入邀請；下圖為概念提案，實作前須補足無既有候補報名的路徑、FR-076關閉編碼及穩定次排序。主辦角色與有效參與資格互斥，不建立任命時自動取消報名的連動。\n\n"
+    },
+    {
+      "old_str": "- <b>待補測試：</b> 當天00:00 與 QR 同時切換、候補邀請跨24h截止、候補順位插隊防護、Owner 停權等待 Admin 指派、Private Room 改碼、下架評論遮罩。所有新 FR 均須映射至少一成功與失敗測試。",
+      "new_str": "- **待補測試：** 台灣午夜與QR同刻、跨日活動、候補邀請跨24h截止與拒絕／到期重報、保留名額及併發角色互斥、全域房間碼唯一與換碼、Owner先下架全部未結束活動再停權、Admin指派與復開完整成功／失敗、調查個人回覆不可越權、通知去重與隱私、下架評論遮罩。新增FR至少各一成功與失敗測試；不因展示畫面正常就宣稱通過。"
+    },
+    {
+      "old_str": "- <b>規格差異與取代：</b> 原 V4.1 的活動前1–48h自選遞補截止、取消與遞補共用截止、無需接受的自動遞補、QR結束前30分鐘截止、報名截止可重開等均已由 V5.2 規則取代。",
+      "new_str": "- **規格差異與取代：** V4.1的1～48h自選／共用截止、無需接受的直接遞補、提早結束QR與截止可重開均已取代；V5.2的Owner自動接任／待指派持續營運、任命共辦自動終止報名、再辦一次沿用舊房碼及全站手機介面要求，也由本頁V5.3已採納規則取代。"
+    },
+    {
+      "old_str": "> 版本維護：本頁為後續撰寫之權威需求基準；若要更改已確認規則，請在此頁同步修訂 FR、BR、狀態轉換、ERD 及測試對應。",
+      "new_str": "## 十、已確認業務規則與驗收細則\n\n### Owner 停權前下架，以及 Admin 核准的接任\n\n**FR-004、FR-005、FR-023、FR-066、FR-073、FR-077／BR-002、BR-003**：\n\n1. Admin 停權 Owner 前，先檢查其名下未結束活動；若有，須全部調為 TAKEN_DOWN 後才能停權，任一場未完成即不得先停權。沒有相關活動則直接依帳號規則處理。\n2. 無論共同主辦人數皆不自動接任；共同主辦人須透過平台外管道聯繫 Admin，不另建接任申請、進度或申訴子系統。\n3. 僅下架原因為 Owner 停權、目前時間早於原訂活動結束，且有有效既有共同主辦人可接任時，Admin 可在同次操作中指定新 Owner 並重新開啟。任何條件或任一步失敗，維持已下架與原角色，不留下只完成一半的結果。\n4. 新 Owner 依「接任 Owner 的權限範圍」取得權限；原始主辦人身分及草稿刪除權不移轉，原 Owner 停權不解除。\n5. 同一活動沿原訂時間恢復狀態，依原期限保留仍有效的報名、候補與邀請，不要求重報或重新接受有效邀請。重新開啟不是「再辦一次」的新活動。\n\n停權、下架及指派／重新開啟的通知依「活動公告與治理通知」；稽核保留操作者、時間、目標及前後狀態／角色。（FR-062、FR-063、FR-068）\n\n**重新開啟的活動狀態判定：**先驗證下架原因、有效接任者與未到結束時間，再對原本已發布的活動依原訂時間由下表判定；保留原先已截止或已提前截止的事實。\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n重新開啟當下的條件\n</td>\n<td>\n恢復狀態\n</td>\n</tr>\n<tr>\n<td>\n尚未到報名開始，且未達後續活動階段\n</td>\n<td>\nSCHEDULED 預告\n</td>\n</tr>\n<tr>\n<td>\n已到報名開始、未到原報名截止，且未曾提前截止\n</td>\n<td>\nOPEN 開放報名\n</td>\n</tr>\n<tr>\n<td>\n已到報名截止或曾提前截止，但尚未到活動開始前 30 分鐘\n</td>\n<td>\nCLOSED 報名截止\n</td>\n</tr>\n<tr>\n<td>\n已到活動開始前 30 分鐘、尚未開始\n</td>\n<td>\nCHECKIN_OPEN 開放簽到\n</td>\n</tr>\n<tr>\n<td>\n活動已開始、尚未結束\n</td>\n<td>\nONGOING 進行中\n</td>\n</tr>\n<tr>\n<td>\n已到或超過原訂活動結束時間\n</td>\n<td>\n拒絕重新開啟，維持 TAKEN_DOWN 已下架並保留歷史\n</td>\n</tr>\n</table>\n\n判定順序先排除已到結束時間者，再看是否進行中或已進入簽到階段，最後判定報名階段；重新開啟不延長任何原訂時間。符合重新開啟條件的未發布草稿仍維持 DRAFT，不因 Admin 重新開啟而自動發布。已到原訂結束時間者保留已下架歷史，需要重新舉辦時依「再辦一次」的授權與複製規則建立新活動。\n\n保留報名、候補與邀請效力，係指保留其紀錄及依原期限仍有效的資格。已過原報名截止時不再接受一般新報名；已過遞補或簽到界線時依原規則限制操作；遞補邀請仍按原有效期限判斷。恢復前須核對已到期狀態與名額保留，不能因保留效力而超額或復活過期資格。\n\n下架期間維持 TAKEN_DOWN；原期限持續計算，到期處理仍須生效，但不接受新報名、審核、遞補或簽到，也不因釋放名額而發出新遞補邀請。既有簽到與稽核歷史保留，重新開啟後沿用同一活動紀錄與既有簽到唯一性規則。已結束活動與其他違規原因下架的活動不適用重新開啟，原公開評論仍依下架規則隱藏。\n\n### 私人房間碼與存取\n\n**FR-014、FR-026、FR-044／BR-005**：有效會員登入後，可直接輸入六位數房間碼，找到其唯一對應的私人活動或私人時間調查，不必先取得專屬連結。私人活動與私人時間調查共用同一代碼範圍，任一房間碼不得同時或先後被指派給不同對象。\n\n- 由建立者設定房間碼，系統須驗證六位數格式與全平台唯一性；若已被其他對象使用或已退役，拒絕設定並請使用者換碼。多人同時設定相同碼時，也只能有一個對象成功取得。\n- 課程版不回收舊碼。活動結束、取消、下架、草稿刪除或調查截止等情況，不釋出已配置的碼供其他對象使用；同一對象沿用其目前的碼不屬於重新指派。\n- **FR-075／BR-007**：活動依既有授權換碼成功後，舊碼退役，不能再用來查找或取得該活動存取資格，也不能指派給其他對象。原活動 PENDING、WAITLISTED、APPROVED 報名者仍依既有規則免重驗；其他人須驗證新碼。換碼失敗時保留目前的有效碼與既有存取資料。\n- **FR-029、FR-075 時間限制**：撤銷指定名單邀請及更換活動房間碼，僅能在目前時間早於「活動開始時間減 30 分鐘」時依原權限及活動狀態執行；到達該時刻起一律鎖定。撤銷邀請連帶取消報名亦受此截止限制，不能在簽到期間藉撤邀繞過禁止取消的規則。Admin 既有停權、下架流程維持。\n- **FR-024**：再辦一次建立新活動 ID；若新草稿採私人房間，須另設未使用過的新碼後才能發布，不複製原碼。原活動目前的碼仍對應原活動，不會轉向新活動。\n- 正確房間碼只提供對應對象的查找及存取資格，不會自動核准報名、填寫調查或改變活動／調查狀態。未發布、下架等原有存取限制、報名與調查截止、調查開放後設定鎖定及異常重試限制仍適用。\n\n**驗收條件**：登入後只輸入碼即可找到正確的私人活動或私人調查；私人活動與私人調查設定相同碼、改用歷史舊碼或同時搶用同碼時，不得產生重複對應。換碼後舊碼不能再提供存取，既有三種報名狀態的免重驗資格維持。再辦一次不帶入原碼，且原碼不會開啟新活動。未登入、錯碼及不允許存取的對象均不得因此洩露受限詳情。\n\n**撤邀與換碼截止驗收**：合法權限及活動狀態下，截止前可撤邀或換碼；恰好到活動開始前 30 分鐘及之後，介面與後端均拒絕，即使較早開啟操作頁面亦然。拒絕撤邀時原邀請、報名及簽到紀錄不變；拒絕換碼時目前的碼與存取資格不變。Admin 依法下架或停權不因此遭到一般操作截止阻擋。\n\n### 全平台時間基準\n\n- 活動、報名、時間調查、取消申請、候補／人工邀請、Email 驗證期限與稽核顯示，統一採 Asia/Taipei 判斷及呈現。\n- 「活動當天 00:00」、註冊當日及年滿 18 歲的日期判定，均以台灣日期為準；不因使用者瀏覽器或伺服器預設時區改變。\n- **FR-012、FR-015／BR-009、BR-016、BR-017、BR-024**：活動開始與結束日期可不同，須以完整日期時間驗證結束晚於開始。「活動當天」固定取活動開始日期在 Asia/Taipei 的日期，「活動當天 00:00」為該開始日的午夜，不取結束日期或目前所在日期。\n- 活動開始前 24 小時、開始前 30 分鐘、申請或邀請發出後 12 小時、驗證連結發出後 30 分鐘等規則，均沿用同一時間基準計算與比較；本次只統一時區，不改變已確認的期限長度或事件順序。\n- **驗收條件**：同一活動由設定不同裝置時區的使用者查看時，呈現相同台灣時間與日期，報名／取消／簽到／邀請到期結果一致；註冊年齡與活動當天 00:00 不使用裝置所在地日期計算。\n\n跨日驗收例子：活動於週六 22:00 開始、週日 02:00 結束，活動當天為週六，相關當天截止基準為週六 00:00，簽到窗口為週六 21:30 至週日 02:00。跨過午夜不重新開放報名、取消或遞補，不重設簽到紀錄；仍依活動狀態及原有時間窗口判定。\n\n### 報名、遞補與取消各有期限\n\n- 報名開始 \\< 報名結束 ≤ 活動開始前 90 分鐘；一經截止不得重新開放。FR-069 原指定現任 Owner 可在報名中二次確認後提前截止；依本次接任權限限制，此項不因接任 Owner 而授予，須同時符合上述權限範圍。（BR-009、BR-013、BR-028）\n- 自動遞補邀請的發送截止固定為活動開始前 24 小時，與報名截止獨立。報名可以晚於自動遞補截止。（BR-010、BR-011、BR-023）\n- 活動前超過 48 小時且非當天可自由取消；48 小時內且非當天須提出取消申請；活動當天不得新提取消。（BR-016）\n- 取消申請未決時，於申請後 12 小時、活動當天 00:00、簽到開始三者最早時間自動核准；當天不因此自動遞補。同筆報名取消申請遭拒後不可重提。（BR-017、BR-018）\n\n### 活動時間修改與改期\n\n**FR-015～017／BR-009、BR-012、BR-014、BR-028**：草稿階段可依既有授權修改時間，但仍須符合「報名開始 \\< 報名結束 ≤ 活動開始前 90 分鐘 \\< 活動開始 \\< 活動結束」。一經發布，依下表限制；即使尚無人報名亦適用。\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n時間項目\n</td>\n<td>\n草稿\n</td>\n<td>\n發布後\n</td>\n</tr>\n<tr>\n<td>\n活動開始、結束日期時間\n</td>\n<td>\n可修改並驗證完整日期時間順序\n</td>\n<td>\n固定，不提供直接修改或 Admin 改期例外\n</td>\n</tr>\n<tr>\n<td>\n報名開始時間\n</td>\n<td>\n可修改\n</td>\n<td>\n固定\n</td>\n</tr>\n<tr>\n<td>\n報名結束時間\n</td>\n<td>\n可修改並符合開始前 90 分鐘的限制\n</td>\n<td>\n僅在 OPEN 報名中且未截止時，由仍為現任 Owner 的原始主辦人延後，最晚為活動開始前 90 分鐘；或由具 FR-069 權限者提前截止\n</td>\n</tr>\n<tr>\n<td>\n自動遞補邀請發送截止\n</td>\n<td>\n由活動開始時間推導\n</td>\n<td>\n固定為活動開始前 24 小時，不獨立編輯\n</td>\n</tr>\n<tr>\n<td>\n簽到窗口\n</td>\n<td>\n由活動起訖時間推導\n</td>\n<td>\n固定為活動開始前 30 分鐘至活動結束\n</td>\n</tr>\n<tr>\n<td>\n人數上限修改截止\n</td>\n<td>\n由活動開始時間推導\n</td>\n<td>\n固定為開始前 30 分鐘；容量下限依「發布後人數上限調整」一節\n</td>\n</tr>\n</table>\n\n- 活動時間與報名開始的鎖定適用於 Owner、共同主辦人及 Admin。Admin 重新開啟活動仍沿用原時間，不能藉恢復流程調整時間。\n- 發布後延後報名截止僅限仍為現任 Owner 的原始主辦人；共同主辦人、接任 Owner 與 Admin 不因編輯權、角色接任或重新開啟取得此權。提前截止沿用 FR-069 的獨立授權。延後只變動報名結束，不變動候補截止、簽到窗口、取消申請與邀請期限。\n- 已到截止、人工提前截止或已進入後續活動階段時，不得透過延後報名結束、恢復活動或更新資料重新開放報名。提前截止沿用 FR-069 的二次確認與原截止留存。\n- BR-014 的衍生時間重新計算僅適用於草稿中合法修改活動起訖；發布後不再有「早期可改活動時間」的例外。既有邀請或申請的期限不因編輯報名截止而重算。\n- 時間調查維持獨立規則：開放填寫後僅可改主題名稱與描述，所有日期、時間及調查截止設定皆鎖定。\n\n**FR-018、FR-024、FR-025 改期處理**：在合法可取消階段，需要更改日期時間時，取消原活動並保留紀錄／通知，再以「再辦一次」建立新 ID 的草稿、調整新時間後發布。原報名、候補及簽到資格不轉入新活動；邀請制活動產生新邀請，參與者重新決定並報名。已開放簽到或進行中的活動，沿用 Admin 行政處置規則，不直接改原活動時間；已結束活動不得轉為取消。\n\n**驗收條件**：有權者可修改草稿的合法時間；發布後對活動開始、結束與報名開始的修改均遭拒，包括零報名活動及直接後端請求。報名中可按授權延後截止至合法範圍，超過活動前 90 分鐘或已截止後的延後須拒絕，原期限維持。合法延後不改變 QR、自動邀請截止或既有申請／邀請期限；改期產生新活動，不搬移原報名資格。\n\n**截止共同判準（BR-038）**：所有截止以處理當下的後端台灣時間驗證；到達截止即視為到期或停止操作，不因提早開啟頁面而放行。同一請求的接受、取消或到期僅允許一次合法結案，簽到開始時刻則依既定規則開放簽到。\n\n### 候補先邀請，由本人接受\n\n- 自動遞補依原始報名時間排序，略過尚未通過審核者。發出邀請即暫保名額，會員接受後才核准。（BR-020～022）\n- 自動邀請期限為發出後 12 小時或活動當天 00:00，取較早者。截止前已發出的邀請依自身期限繼續有效；拒絕／逾期時，仍在自動期內才繼續邀下一位。（BR-023、BR-024）\n- 自動遞補截止後、簽到開始前，主辦方可人工選候補或符合資格會員；仍須本人確認，可不依 FIFO 選擇。期限為發出後 12 小時或簽到開始，取較早者。（BR-025、BR-026）\n- 已核准人數＋有效邀請保留名額不得超過活動容量；Invitation-only 不適用名額與候補。（BR-006、BR-027）\n\n**FR-035、FR-036、FR-038、FR-071／BR-019、BR-021～024 候補退出與重新報名**：已有候補報名者拒絕遞補邀請或邀請到期後，直接退出候補並失去原順位，不回到原候補佇列，也不自動再邀請該筆報名。\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n觸發\n</td>\n<td>\n遞補邀請結果\n</td>\n<td>\n原候補報名結果\n</td>\n</tr>\n<tr>\n<td>\n本人拒絕有效遞補邀請\n</td>\n<td>\nDECLINED 已拒絕，釋放該邀請保留名額\n</td>\n<td>\n退出候補，記為 CANCELLED 並保留拒絕邀請原因及歷史\n</td>\n</tr>\n<tr>\n<td>\n到達邀請有效期限且未接受\n</td>\n<td>\nEXPIRED 已到期，釋放該邀請保留名額\n</td>\n<td>\n退出候補，記為 CANCELLED 並保留邀請到期原因及歷史\n</td>\n</tr>\n</table>\n\n- 邀請結案、候補退出與保留名額釋放須一致且只執行一次；若仍在合法自動遞補期間，沿原順位處理下一位合格候補，逾自動發送截止則不發新自動邀請。\n- 這是尚未核准參與者的遞補邀請處理，不要求先走已核准報名者的人工取消申請。\n- 原候補者仍想參加時，須在活動仍開放一般報名且未達實際報名截止前重新提出申請；新申請依當下存取資格、Auto／Manual、名額及候補規則處理，不能沿用舊邀請或舊審核結果。\n- 新申請採新的報名時間；若再次進入候補，以這次報名時間重新排序，不保留舊順位。原邀請與原報名歷史保留，但不得因此產生重複有效報名。\n\n**驗收例子**：索隆原排在娜美前面，拒絕或逾期後退出；之後於截止前重新報名並再次候補，其順位依新報名時間排在已較早報名的娜美之後。舊邀請不得再接受，已截止或已提前截止時不得重新申請；Manual 新申請須重新待審。Invitation-only 沿用無候補規則，不套用此遞補退出流程。\n\n### 發布後非時間欄位修改\n\n**FR-017**：具有該活動編輯權的 Owner 與共同主辦人，在發布後仍可修改活動名稱、介紹、地點、活動類型及活動分類；自活動開始前 30 分鐘起，這五類欄位全部鎖定。原本已取消、已下架等狀態的操作限制仍適用；重新開啟活動不重設編輯截止。\n\n- 活動類型仍限正式活動／社交揪團，兩者共用相同流程；此項不代表可改 Public／Private Room／Invitation-only 存取模式或 Auto／Manual 審核方式。\n- 分類修改維持每場至少 1 個、最多 3 個的限制；更新後列表、詳情及搜尋篩選應反映目前資料。\n- **FR-062、FR-063／BR-035**：地點成功變更時，向該活動當下仍有效的報名者建立站內通知；範圍為 PENDING、WAITLISTED、APPROVED，不包含已拒絕、已取消或尚未建立報名的受邀會員。\n- 地點變更通知應讓收件人辨識活動及新地點，可查看變更前後地點並依原存取資格開啟活動詳情。沿用站內通知列表與已讀功能，不新增 Email 或外部推播要求。\n- 同一地點值重複儲存或修改失敗不產生地點變更通知；一次成功變更對同一收件人只建立一次通知。\n\n**驗收條件**：發布後且未到活動開始前 30 分鐘時，具權限者可修改上述五類欄位，分類數量等欄位規則仍須通過；恰好到達截止及之後，介面與直接後端請求均拒絕變更並保留原資料。有效的地點變更產生正確收件範圍的站內通知；名稱、介紹、類型或分類單獨修改不誤觸地點變更事件。\n\n### 發布後人數上限調整\n\n**FR-017、FR-037／BR-027**：公開活動與私人房間發布後，Owner 與共同主辦人可在目前時間早於「活動開始時間減 30 分鐘」時調高或調低人數上限；自活動開始前 30 分鐘（簽到開始）起鎖定，不得再修改。指定名單活動沿用無名額上限規則。\n\n- 使用者確認調低不得低於已成功報名的人數，成功報名對應 APPROVED。\n- 同時沿用既有 BR-027，仍有效的遞補／人工加入邀請之保留名額也須容納。因此可設定的新上限須滿足「新上限 ≥ APPROVED 人數＋有效邀請保留名額」。\n- PENDING 及未取得有效保留名額的 WAITLISTED 不占正式或保留名額；調低上限不取消已核准報名，也不撤回尚有效邀請以強行達到較低上限。\n- 調整上限不改變原報名截止、候補順位、自動遞補截止、邀請有效期限或簽到窗口；新增可用名額仍依當下合法報名／遞補規則處理，不重新開放已截止的操作。\n- 儲存時須以當下核准與保留數驗證，與報名、核准、邀請接受或到期等同時發生時，仍不得超額。非法變更應拒絕並說明可設定下限，保留原人數上限。\n- 儲存時同時驗證修改時點與活動狀態；當下已到或超過活動開始前 30 分鐘時，即使較早開啟編輯頁面也不得儲存上限變更。既有已取消、已下架等活動操作限制仍適用，Admin 重新開啟活動不重設此截止。\n\n**驗收例子**：已有 5 位 APPROVED 且無保留名額，可將上限調為 5，不能調為 4；已有 5 位 APPROVED 與 2 個有效保留名額，最低可調為 7，不能調為 5 或 6。邀請依法到期並釋放名額後，可依更新後的實際占用量再次調整。\n\n**截止驗收**：活動開始前 30 分鐘尚未到達時，符合權限與容量下限的變更可成功；恰好到達截止、已開放簽到、活動進行中或已結束時，Owner／共同主辦人透過介面或直接請求的上限變更均應遭拒，原上限保持不變。\n\n### 簽到、分享與治理\n\n- 簽到窗口固定為活動開始前 30 分鐘至活動結束，開始前 30 分鐘由系統自動啟用；主辦人不得提早啟用或調整生效時間。自助與人工簽到皆須驗證有效窗口。（BR-010、FR-051～053）\n- BR-015 規定簽到開始後停止新報名、取消、一般審核及遞補；相關取消申請與人工邀請的「簽到開始」界線，均使用活動開始前 30 分鐘這個固定時間。（BR-017、BR-025、FR-076）\n- 靜態 QR 僅驗證已核准會員與簽到窗口，不保證實體到場。同人同活動僅一筆簽到。（BR-031、NFR-012）\n- 活動結束後，已核准且成功簽到者可發一篇 1～5 星、不超過 300 字的分享；自刪可重發，Admin 刪除後不得重發。（FR-055～061）\n- 私人與邀請制活動的公開分享僅露活動名稱、主辦人公開 Profile、貼文與評分，不露地點、名單及受限詳情。（FR-058、BR-032）\n- 活動下架時公開評論同步隱藏但保留歷史；僅因 Owner 停權而下架且尚未到原訂結束時間者，可依上述 Admin 指派與重新開啟流程恢復。其他原因下架或已到結束時間者維持已下架，評論依下架規則隱藏；活動恢復後的新增分享仍依 FR-055～061。已結束活動不得轉為取消。（FR-066、FR-077、BR-029、BR-034）\n\nFR-050～057 實現 UJ-6：活動建立後提供專屬 QR 碼；合格會員掃碼、經登入與資格驗證後顯示簽到成功；主辦方即時查報到與人工簽到；活動結束且成功簽到的參與者可評分分享。FR-051 的驗收須確認活動開始前超過 30 分鐘時無法啟用或完成簽到，到固定起點時自動生效，主辦方無法以人工簽到繞過時間限制。\n\n### 時間調查\n\nFR-043～049 實現 UJ-5，沿用原需求編號，日期數量、開放後編輯限制與統計存取權限依後續對話補充：\n\n- **FR-043 候選日期**：建立者可輸入 1～5 個候選日期，允許連續或不連續日期；0 個或超過 5 個日期時，不得完成建立，並應說明限制。\n- **FR-043、FR-046 開放後設定編輯限制**：調查開放填寫後，僅可調整主題名稱與描述；所有日期、時間相關設定均不得再調整，包含候選日期、每日時間範圍及調查截止時間。鎖定以開放填寫為起點，即使尚無人回覆亦適用。修改主題名稱或描述不改變既有回覆與其日期、時段的對應。\n- **FR-045、FR-046 填寫與截止**：符合存取資格的會員依 30 分鐘格填寫或修改自己的可行時段；建立者亦可填寫本人時段，與其他有效回覆一併納入統計。到達設定的截止時間後，所有填寫者（包含建立者）不得再提交或修改回覆。\n- **FR-047 統計與名單存取**：一般填寫者只能查看自己的選擇，不能取得整體統計人數、參與調查名單或其他人的回覆。只有具調查管理權的建立者與 Admin 可查看完整統計人數、熱度圖及參與調查名單，調查進行中即可隨時查詢當下結果，截止後亦可查詢保留結果。個人勾選的時段僅本人可見，建立者與 Admin 也不得查閱他人的個別時段明細或姓名與時段的對應。建立者本人填寫回覆不影響其既有管理查看權。此權限適用於頁面與後端資料查詢；未授權者不得藉直接請求取得受限資料。\n- **FR-048 從調查建立活動**：建立者可在調查截止後參考各日期／時段的人數統計，選定日期及起迄時間帶入新活動草稿；活動時間由建立者決定。FR-047 的 Admin 查看權限不在本次補充中擴張為建立者的其他操作權限。\n- **FR-049 重用**：調查獨立於活動，可多次作為建立新活動的參考。\n\nFR-045～047 的驗收包含：建立者能填寫及在截止前修改本人回覆，結果納入統計；一般填寫者能查到本人選擇，但無法從頁面或後端查詢取得他人的選擇、完整統計與參與名單；具管理權的建立者及 Admin 在截止前能查到目前已提交回覆所形成的統計人數與參與名單，截止後仍可查詢保留結果。以建立者及 Admin 身分查詢他人的個別時段明細或姓名與時段對應時，均須拒絕；熱度圖、名單與其查詢結果不得附帶他人的個別回覆。\n\n開放後設定編輯的驗收包含：允許修改主題名稱與描述；拒絕修改候選日期、每日時間範圍、截止時間或其他設定欄位，原設定與既有回覆維持一致。此限制適用於介面與後端，不以是否已有回覆作為放行條件。參與者截止前修改本人可行時段仍依 FR-045，不屬於調查設定修改。\n\n### 活動公告與治理通知\n\n**FR-074／BR-035**：具有該活動公告權限的 Owner 或共同主辦人，可依既有活動狀態限制發送自訂標題與內容的站內公告。每次發送皆統一以發送當下的報名狀態決定收件者，不提供收件群組選擇。\n\n- 收件範圍固定為該活動的 PENDING（待審核）、WAITLISTED（候補）、APPROVED（已核准）報名者。\n- REJECTED（已拒絕）、CANCELLED（已取消），以及尚未建立報名的受邀會員均不列入收件範圍。\n- 沿用 FR-062、FR-063 的站內通知列表及已讀功能，保留既有公告來源、發送時間與送達／已讀紀錄要求。\n\n**驗收條件**：在同一活動準備上述五種報名狀態及一位尚未報名的受邀者，發送一次公告後，只有 PENDING、WAITLISTED、APPROVED 三種狀態的報名者收到；其他活動的會員不因本次公告收到通知。未具公告權限或活動已下架時，仍依原規則拒絕發送。介面與後端均不得藉指定收件參數擴張範圍。\n\n**FR-004、FR-005、FR-062、FR-063、FR-066、FR-073、FR-077／BR-035 治理通知**：以下事件成功發生後，依當下角色及報名狀態建立站內通知，沿用通知列表及已讀功能。\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n事件\n</td>\n<td>\n收件對象\n</td>\n</tr>\n<tr>\n<td>\n會員停權\n</td>\n<td>\n被停權會員本人\n</td>\n</tr>\n<tr>\n<td>\n活動下架\n</td>\n<td>\n下架當下該活動的 Owner、共同主辦人，以及 PENDING、WAITLISTED、APPROVED 報名者\n</td>\n</tr>\n<tr>\n<td>\nAdmin 指派新 Owner 並重新開啟成功\n</td>\n<td>\n本次移轉前的 Owner、新 Owner、其餘共同主辦人，以及重新開啟當下 PENDING、WAITLISTED、APPROVED 報名者\n</td>\n</tr>\n</table>\n\n- 同一事件對同一會員只建立一則通知，即使該會員同時符合多個收件條件；重新開啟與新 Owner 指派視為一次成功事件通知。各場活動下架及會員停權仍是各自的事件。\n- 報名者的通知只說明活動狀態與對參加、報名等操作的影響，不揭露 Owner 停權細節；通知不得繞過私人房間、指定名單及其他既有活動存取限制。\n- 操作遭拒或未成功時，不建立已停權、已下架或已重新開啟的成功通知。收到通知不代表解除停權、取得新權限或重設任何期限。\n\n**治理通知驗收**：驗證三類事件的收件者與事件成功時點正確；活動事件排除已拒絕、已取消及尚未報名的受邀者，但其中會員若另符合主辦團隊或原 Owner 身分，仍依該身分收件。新 Owner 原為共同主辦人時只收到一則重新開啟通知；重新開啟失敗不發成功通知；報名者通知及其後端回傳內容均不含 Owner 停權細節。Owner 多場活動下架後再停權時，各場下架通知與本人停權通知分別保留。\n\n## 十一、三週網頁版課程展示安排\n\n\n使用者已採納以下展示優先順序與三週安排：以 2 人為主要開發人力，必要時可能增加第 3 人，約 3 週後展示。本期僅做網頁版，不開發原生 App；保留手機掃 QR 後使用同一網站的瀏覽器登入與簽到入口，其餘不要求全站手機版介面適配。\n\n本文件的 accepted 代表安排已採納，並非功能已完成。四條核心流程為本次展示基線；其餘產品需求及原 77 項 Must 保留，課程是否要求此次全數驗收仍待確認。\n\n若從 <mention-date start=\"2026-10-24\"/> 起算，展示日約為 <mention-date start=\"2026-11-14\"/>；這是相對日期換算，非已確認課程日期。每週工時、成員熟悉的技術、可重用程式及評分要求未明，因此不把本計畫視為工期保證。既有實作與可重用程式由開發小組在承諾排程前確認。\n\n### 第一優先：四條可完整跑通的展示流程\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n流程\n</td>\n<td>\n最少完整步驟\n</td>\n<td>\n成功證據\n</td>\n<td>\n主要需求\n</td>\n</tr>\n<tr>\n<td>\nA 公開招募與報名\n</td>\n<td>\n註冊及 Email 驗證／測試帳號登入 → 主辦建立發布 → 參與者依分類搜尋 → Auto 核准；另以 Manual 活動呈現待審與主辦核准\n</td>\n<td>\n參與者及主辦方看到一致的報名結果與通知，無重複有效報名\n</td>\n<td>\nFR-001～003、006～009、012～017、022～023、031～034、038、041、062～063；UJ-1、UJ-2\n</td>\n</tr>\n<tr>\n<td>\nB 私人房間與指定名單\n</td>\n<td>\n登入後只輸入六位房間碼 → 找到私人活動、查看並報名；分享碼給另一有效會員可存取。另以綁定帳號邀請讓指定對象接受並報名，轉傳給非受邀帳號遭拒\n</td>\n<td>\n一組成功及越權失敗結果，含直接連結／請求的授權防護；房間碼能唯一定位正確對象\n</td>\n<td>\nFR-013～014、026～030、042；UJ-3、UJ-4\n</td>\n</tr>\n<tr>\n<td>\nC 時間調查到活動草稿\n</td>\n<td>\n選 1～5 個可不連續日期 → 設截止 → 建立者與夥伴填可行時段 → 管理者看熱度、人數與參與名單 → 選時間建新草稿\n</td>\n<td>\n個人時段僅本人可見；建立者與 Admin 能看統計及名單，但不能查閱他人的個別回覆；新草稿正確帶入時間，仍由主辦選定\n</td>\n<td>\nFR-043～049；UJ-5\n</td>\n</tr>\n<tr>\n<td>\nD 簽到到活動後分享\n</td>\n<td>\n已核准會員掃活動 QR → 瀏覽器登入 → 簽到成功 → 主辦看報到及人工簽到；活動結束後評分與分享\n</td>\n<td>\n同人不重複簽到，未核准者遭拒；未簽到者不能評分，私人活動分享不洩漏受限詳情\n</td>\n<td>\nFR-050～059；UJ-6\n</td>\n</tr>\n</table>\n\n四條流程共用帳號、角色、活動、報名及通知模型；應以同一套資料與權限實作串起，而非各自獨立的靜態畫面。簡單可用的表單與列表優先於視覺裝飾。\n\n房間碼跨私人活動與調查不重複、舊碼不回收，以及再辦一次須另設新碼等規則，另以測試證據核對；換碼與再辦一次的現場演示仍可依課程重點安排，不因補上驗收而升為四條核心的必演步驟。（FR-014、024、044、075）\n\n### 第二優先：候補與治理的代表情境\n\n1. **候補單一路徑**：準備仍處於自動遞補期的活動，名額滿後排候補；一位正式參與者在合法時間取消，系統發出遞補邀請並保留名額，候補者接受後正式核准。驗證不超額與站內通知。再以測試驗證拒絕／到期退出及重新報名順位，不必逐條在現場演示所有期限。（FR-035～040、070～072、076）\n2. **Admin 處置與接任**：先下架某 Owner 所有未結束活動，再停權；無自動承接，Admin 選有效共同主辦人並在同次操作恢復活動。驗證治理站內通知的收件對象、同一事件去重及不對報名者揭露 Owner 停權細節；錯誤原因、已到結束時間、無有效共同主辦等拒絕條件以測試證據呈現。（FR-004～005、062～063、066、068、073、077）\n\n這兩組具有較多狀態競合與時間條件，不宜當作第一週建立平台基礎時的起點。若課程要求它們完整驗收，仍須安排實作與測試；把它們放在展示後段不代表已經減少其開發工作量。\n\n收藏、再辦一次、活動公告、完整檢舉與分類維護介面、換碼、Email 更換等可依評分重點選擇是否現場演示。原需求仍保留；若三週只交核心版本，必須另取得使用者對分期／優先度調整的確認。\n\n### 已採納的三週節奏\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n階段\n</td>\n<td>\n目標\n</td>\n<td>\n檢查點\n</td>\n</tr>\n<tr>\n<td>\n第 1 週\n</td>\n<td>\n共用資料與授權基礎，完成流程 A 的可操作版本，提早串接前後端及部署\n</td>\n<td>\n從登入到主辦查看報名結果能連續完成；Email 驗證、Auto／Manual 與名額檢查可驗證\n</td>\n</tr>\n<tr>\n<td>\n第 2 週\n</td>\n<td>\n在共用流程上完成 B、C、D，持續驗證名額及時間規則；有餘裕再串候補代表情境\n</td>\n<td>\n四條網頁流程可用真實資料連續操作，手機掃 QR 後可經瀏覽器登入簽到，整合問題開始收斂\n</td>\n</tr>\n<tr>\n<td>\n第 3 週\n</td>\n<td>\n以整合、錯誤修正、權限／時間測試、展示資料及演練為主\n</td>\n<td>\n用固定測試帳號與資料重跑展示，保存結果；避免把最後幾天排滿新子系統\n</td>\n</tr>\n</table>\n\n**工作分配基準**：一人主責帳號、活動建立／管理及存取；另一人主責報名狀態、通知、時間調查及出席分享。兩人共同先定資料與介面約定，功能按可執行流程逐段整合，實際人選及工作量依成員能力調整。\n\n**第 3 人加入時**：優先處理有明確邊界的測試、展示資料、網頁介面修整與簡單後台，減少改動核心狀態模型的交接成本。第 1 週檢查點若仍無法跑通流程 A，應及早確認增加人力或調整本次交付範圍，而不把增加人力當作必然能補回工期。\n\n### 展示與驗收安排\n\n- 使用預先準備的報名中、合法取消／遞補期、簽到窗口內及已結束活動，分別展示各階段；不必等待真實 24／48 小時。\n- 展示資料應具有一致的原始日期、報名與簽到歷史；活動發布後不為演示直接修改鎖定時間。期限與同時到期等情境由測試環境的可控時間／測試案例驗證。\n- 一次註冊驗證可呈現完整帳號流程，其餘角色可用預先驗證的測試帳號切換，仍遵守相同權限。\n- 至少驗證：越權存取受阻、不超額、不重複報名／簽到、截止後操作遭拒、未簽到不能評論、私人活動資訊不在公開分享洩漏。\n- 網頁版以課程展示所用瀏覽器完成流程；另驗收手機相機掃 QR 後，在瀏覽器完成登入、接續原活動簽到與顯示成功／錯誤結果。不將全站手機版介面適配列為本期交付工作。\n- 提前準備測試資料重置與畫面操作順序；若信件服務或現場網路不穩，另備事前成功驗證的證據與已驗證測試帳號，清楚區分現場操作與事前結果。\n\n### 仍需確認\n\n1. 老師是否要求三週後所有 77 項 Must 全數實作／驗收，或接受核心流程版本及後續規劃。\n2. 成員每週可投入工時、熟悉技術與既有實作，確切展示日期、展示時間長度及評分重點。\n四條核心流程、第二優先順序、三週節奏與手機瀏覽器簽到的有限入口均已採納。\n\n\n\n## 十二、設計與驗收交接待辦\n\n以下不是未決的流程選擇，而是需在對應工作開始前補訂的參數與外部資訊。現階段可據本 PRD 進行 UX、架構及工作拆分；交付承諾仍須先確認課程評分範圍與可用工時。\n\n<table fit-page-width=\"true\" header-row=\"true\">\n<tr>\n<td>\n待辦\n</td>\n<td>\n負責角色\n</td>\n<td>\n補訂時點與界線\n</td>\n</tr>\n<tr>\n<td>\n確切展示日、工時、既有實作與課程是否要求全部 77 Must 驗收\n</td>\n<td>\n使用者與開發小組\n</td>\n<td>\n承諾開發排程前；四條展示基線已採納，不自行降級其餘完整產品需求\n</td>\n</tr>\n<tr>\n<td>\nEmail 比對、重寄連結失效策略、寄送冷卻與限流數值\n</td>\n<td>\n帳號功能開發者\n</td>\n<td>\n帳號設計與實作前；維持同信箱唯一、一次性 30 分鐘驗證及未驗證不切換 Email\n</td>\n</tr>\n<tr>\n<td>\n房間碼重試門檻與跨活動／調查、歷史碼唯一性的實作\n</td>\n<td>\n存取功能開發者\n</td>\n<td>\n存取設計前；不回收、不重配舊碼的產品規則不變\n</td>\n</tr>\n<tr>\n<td>\n相同報名時間的穩定次排序、FR-076 關閉結果的終態編碼及原因欄位\n</td>\n<td>\n資料模型設計者\n</td>\n<td>\n報名／邀請資料模型與狀態圖完成前；不改原時間 FIFO，截止後不能核准或接受加入\n</td>\n</tr>\n<tr>\n<td>\n分類及檢舉原因初始選項、停用選項的歷史顯示、檢舉案件狀態名稱\n</td>\n<td>\n產品負責人與介面設計者\n</td>\n<td>\n對應表單／後台設計前；活動分類仍為 1～3 個、搜尋 OR；使用者提供的九種分類先作候選清單\n</td>\n</tr>\n<tr>\n<td>\n公告標題／內容字數、送達與已讀的具體定義\n</td>\n<td>\n通知功能開發者與介面設計者\n</td>\n<td>\n公告功能設計前；收件資格、站內通知及治理隱私界線不變\n</td>\n</tr>\n<tr>\n<td>\n桌面與簽到入口手機瀏覽器／版本、環境資料量、P95 與通知延遲目標\n</td>\n<td>\n測試負責人\n</td>\n<td>\n驗收計畫制定前；NFR 原 Must／Should 不變，未量化項不得宣稱已通過\n</td>\n</tr>\n<tr>\n<td>\n展示資料備份／重置方式；後續部署的備份、還原與保留政策\n</td>\n<td>\n部署負責人\n</td>\n<td>\n展示環境啟用前決定前者；若日後正式部署，先決定後者，不套用舊版 90 天自動清除\n</td>\n</tr>\n<tr>\n<td>\n招募成效的量化衡量方式\n</td>\n<td>\n產品負責人\n</td>\n<td>\n日後訂產品成效指標時再確認；「5 人」保留為故事目標，不構成自動成團、全站門檻或新增欄位需求\n</td>\n</tr>\n</table>\n\n上述角色由開發小組分工承接，不要求額外人力。建模與技術設計銜接見本頁第七、八、九節；未採納建議與已被取代的規則僅供追溯，不作現行需求。\n\n> 版本維護：本頁V5.3為現行需求基線；日後更改已確認規則時，須同步FR、BR、角色與狀態、概念ERD及測試對應。完整產品需求不因未列入現場展示而視為完成或取消；實作參數與課程交付承諾依第十二節補訂。"
+    }
+  ],
+  "allow_async": false
+}

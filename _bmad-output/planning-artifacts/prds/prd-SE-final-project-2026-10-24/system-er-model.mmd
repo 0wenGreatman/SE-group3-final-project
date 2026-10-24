@@ -1,0 +1,285 @@
+erDiagram
+    USER ||..o{ EMAIL_VERIFICATION : verifies
+    USER ||..o{ EVENT : creates
+    USER ||..o{ EVENT : owns
+    EVENT |o..o{ EVENT : repeats_from
+    TIME_POLL |o..o{ EVENT : sources_drafts
+    EVENT ||..o{ EVENT_ORGANIZER : has_coorganizers
+    USER ||..o{ EVENT_ORGANIZER : is_coorganizer
+    USER ||..o{ EVENT_ORGANIZER : assigns
+    EVENT ||..o{ OWNERSHIP_TRANSFER : records
+    USER ||..o{ OWNERSHIP_TRANSFER : previous_owner
+    USER ||..o{ OWNERSHIP_TRANSFER : next_owner
+    USER ||..o{ OWNERSHIP_TRANSFER : admin_operator
+
+    EVENT ||--|{ EVENT_CATEGORY : classified_by
+    CATEGORY ||--o{ EVENT_CATEGORY : labels
+    EVENT |o..o{ ROOM_CODE : event_target
+    TIME_POLL |o..o{ ROOM_CODE : poll_target
+    ROOM_CODE ||..o{ ROOM_ACCESS : validated_as
+    USER ||..o{ ROOM_ACCESS : validates
+
+    EVENT ||..o{ INVITATION : restricts_access
+    USER ||..o{ INVITATION : receives
+    USER ||..o{ INVITATION : issues
+    EVENT ||..o{ REGISTRATION : receives
+    USER ||..o{ REGISTRATION : applies
+    USER |o..o{ REGISTRATION : reviews
+    INVITATION |o..o{ REGISTRATION : authorizes
+    REGISTRATION ||..o| CANCELLATION_REQUEST : requests_cancellation
+    USER |o..o{ CANCELLATION_REQUEST : resolves
+    EVENT ||..o{ WAITLIST_OFFER : reserves_capacity
+    USER ||..o{ WAITLIST_OFFER : receives
+    USER |o..o{ WAITLIST_OFFER : manually_issues
+    REGISTRATION |o..o{ WAITLIST_OFFER : links_application
+
+    USER ||..o{ TIME_POLL : creates_poll
+    TIME_POLL ||..|{ POLL_DATE : proposes
+    POLL_DATE ||..|{ POLL_SLOT : divides_into
+    TIME_POLL ||..o{ POLL_RESPONSE : receives
+    USER ||..o{ POLL_RESPONSE : submits
+    POLL_RESPONSE ||--o{ AVAILABILITY : selects
+    POLL_SLOT ||--o{ AVAILABILITY : selected_in
+    TIME_POLL ||..o{ POLL_INVITATION : restricts_access
+    USER ||..o{ POLL_INVITATION : receives
+    USER ||..o{ POLL_INVITATION : issues
+
+    REGISTRATION ||..o| CHECK_IN : checked_in
+    USER ||..o{ CHECK_IN : operates
+    EVENT ||--o{ FAVORITE : saved_as
+    USER ||--o{ FAVORITE : saves
+    EVENT ||..o{ REVIEW : reviewed
+    USER ||..o{ REVIEW : authors
+    CHECK_IN ||..o{ REVIEW : qualifies
+    USER |o..o{ REVIEW : deletes
+
+    EVENT ||..o{ ANNOUNCEMENT : publishes
+    USER ||..o{ ANNOUNCEMENT : sends
+    USER ||..o{ NOTIFICATION : receives
+    EVENT |o..o{ NOTIFICATION : relates_to
+    ANNOUNCEMENT |o..o{ NOTIFICATION : dispatches
+    USER ||..o{ REPORT : reports
+    REPORT_REASON ||..o{ REPORT : categorizes
+    EVENT |o..o{ REPORT : event_target
+    REVIEW |o..o{ REPORT : review_target
+    USER |o..o{ REPORT : handles
+    USER |o..o{ AUDIT_LOG : actor
+
+    USER {
+        string user_id PK
+        string email UK
+        string password_hash
+        string real_name
+        string display_name
+        string bio
+        string gender
+        date birth_date
+        string city
+        string platform_role
+        string account_status
+        datetime email_verified_at "nullable"
+    }
+    EMAIL_VERIFICATION {
+        string verification_id PK
+        string user_id FK
+        string target_email
+        string purpose
+        string token_hash UK
+        datetime expires_at
+        datetime used_at "nullable"
+    }
+    EVENT {
+        string event_id PK
+        string created_by FK
+        string owner_id FK
+        string source_event_id FK "nullable"
+        string source_poll_id FK "nullable"
+        string event_type
+        string visibility
+        string approval_mode
+        string status
+        int capacity "nullable for invitation-only"
+        datetime registration_start_at
+        datetime registration_end_at
+        datetime start_at
+        datetime end_at
+        datetime published_at "nullable before publication"
+        datetime registration_closed_early_at "nullable"
+        string takedown_reason "nullable"
+    }
+    EVENT_ORGANIZER {
+        string organizer_id PK
+        string event_id FK
+        string user_id FK
+        string assigned_by FK
+        datetime assigned_at
+        datetime removed_at "nullable"
+    }
+    OWNERSHIP_TRANSFER {
+        string transfer_id PK
+        string event_id FK
+        string from_owner FK
+        string to_owner FK
+        string admin_id FK
+        datetime transferred_at
+    }
+    CATEGORY {
+        string category_id PK
+        string name
+        boolean is_active
+    }
+    EVENT_CATEGORY {
+        string event_id PK, FK
+        string category_id PK, FK
+    }
+    ROOM_CODE {
+        string code PK
+        string event_id FK "nullable; XOR poll_id"
+        string poll_id FK "nullable; XOR event_id"
+        datetime assigned_at
+        datetime retired_at "nullable"
+    }
+    ROOM_ACCESS {
+        string access_id PK
+        string user_id FK
+        string code FK
+        datetime verified_at
+    }
+    INVITATION {
+        string invitation_id PK
+        string event_id FK
+        string invitee_id FK
+        string issued_by FK
+        string token_hash UK
+        string status
+    }
+    REGISTRATION {
+        string registration_id PK
+        string event_id FK
+        string user_id FK
+        string invitation_id FK "nullable"
+        string reviewed_by FK "nullable for system action"
+        string status
+        datetime registered_at
+        datetime closed_at "nullable"
+    }
+    CANCELLATION_REQUEST {
+        string request_id PK
+        string registration_id FK, UK
+        string resolved_by FK "nullable for auto approval"
+        string status
+        datetime requested_at
+        datetime deadline_at
+        datetime resolved_at "nullable"
+    }
+    WAITLIST_OFFER {
+        string offer_id PK
+        string event_id FK
+        string invitee_id FK
+        string registration_id FK "nullable before manual acceptance"
+        string issued_by FK "nullable for automatic offer"
+        string offer_type
+        string status
+        datetime expires_at
+    }
+    TIME_POLL {
+        string poll_id PK
+        string creator_id FK
+        string title
+        string access_mode
+        datetime opened_at
+        datetime deadline_at
+    }
+    POLL_DATE {
+        string poll_date_id PK
+        string poll_id FK
+        date candidate_date
+        time range_start
+        time range_end
+    }
+    POLL_SLOT {
+        string slot_id PK
+        string poll_date_id FK
+        datetime slot_start
+        datetime slot_end
+    }
+    POLL_RESPONSE {
+        string response_id PK
+        string poll_id FK
+        string user_id FK
+        datetime submitted_at
+        datetime updated_at
+    }
+    AVAILABILITY {
+        string response_id PK, FK
+        string slot_id PK, FK
+    }
+    POLL_INVITATION {
+        string invitation_id PK
+        string poll_id FK
+        string invitee_id FK
+        string issued_by FK
+        string token_hash UK
+        string status
+    }
+    CHECK_IN {
+        string checkin_id PK
+        string registration_id FK, UK
+        string operator_id FK
+        string method
+        datetime checked_at
+    }
+    FAVORITE {
+        string user_id PK, FK
+        string event_id PK, FK
+        datetime created_at
+    }
+    REVIEW {
+        string review_id PK
+        string event_id FK
+        string author_id FK
+        string checkin_id FK
+        string deleted_by FK "nullable"
+        int rating
+        string delete_source
+        datetime deleted_at "nullable"
+    }
+    ANNOUNCEMENT {
+        string announcement_id PK
+        string event_id FK
+        string sender_id FK
+        string title
+        string body
+        datetime published_at
+    }
+    NOTIFICATION {
+        string notification_id PK
+        string user_id FK
+        string event_id FK "nullable for account notice"
+        string announcement_id FK "nullable for system notice"
+        string source_event_key
+        datetime created_at
+        datetime read_at "nullable"
+    }
+    REPORT_REASON {
+        string reason_id PK
+        string title
+        boolean is_active
+    }
+    REPORT {
+        string report_id PK
+        string reporter_id FK
+        string reason_id FK
+        string target_event_id FK "nullable; XOR target_review_id"
+        string target_review_id FK "nullable; XOR target_event_id"
+        string handled_by FK "nullable"
+        string status
+    }
+    AUDIT_LOG {
+        string log_id PK
+        string actor_id FK "nullable for system action"
+        string target_type
+        string target_id "logical reference; not a polymorphic FK"
+        string action
+        datetime occurred_at
+    }

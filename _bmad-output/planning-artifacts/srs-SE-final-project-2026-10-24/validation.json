@@ -1,0 +1,18 @@
+{
+  "pdf": "C:\\Users\\Hsieh Yu Ming\\Desktop\\SE-final-project\\output\\pdf\\軟體需求分析文件-活動報名與社交揪團平台.pdf",
+  "markdown": "C:\\Users\\Hsieh Yu Ming\\Desktop\\SE-final-project\\_bmad-output\\planning-artifacts\\srs-SE-final-project-2026-10-24\\軟體需求分析文件-活動報名與社交揪團平台.md",
+  "FR": 77,
+  "BR": 38,
+  "NFR": 14,
+  "NFR_Must": 9,
+  "NFR_Should": 5,
+  "core_use_cases": 6,
+  "diagrams": 20,
+  "pdf_pages": 51,
+  "numbered_pages": 50,
+  "layout_checks": [],
+  "missing_font_glyphs": 0,
+  "visual_review": "complete",
+  "toc_links": 44,
+  "navigation_verified": true
+}

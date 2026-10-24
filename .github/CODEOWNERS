@@ -1,0 +1,17 @@
+# Project manager: @0wenGreatman (connected GitHub account).
+# Owners must have write access to the repository.
+# Commit this file to the protected target branch (for example, main).
+# In GitHub branch protection, require pull requests and Code Owner approval.
+# This file alone does not block edits or direct pushes.
+
+# Requirements, specifications, diagrams, and other planning documents.
+/_bmad-output/planning-artifacts/ @0wenGreatman
+
+# Published PDF documents.
+/output/pdf/ @0wenGreatman
+
+# Keep PRDs owned by the project manager if added in other directories.
+**/prd.md @0wenGreatman
+
+# Changes to the ownership rules also require the project manager's review.
+/.github/CODEOWNERS @0wenGreatman
