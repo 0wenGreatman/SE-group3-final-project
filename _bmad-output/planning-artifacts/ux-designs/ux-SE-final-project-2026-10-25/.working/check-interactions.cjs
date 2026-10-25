@@ -21,11 +21,12 @@ class FormDataStub {
   getAll(key){return this.entries.filter(([k])=>k===key).map(([,v])=>v);}
   [Symbol.iterator](){return this.entries[Symbol.iterator]();}
 }
-const context = vm.createContext({document, window:{addEventListener(){},scrollTo(){}}, location:{hash:''}, sessionStorage:{getItem(){return null;},setItem(){}}, structuredClone, console, Intl, Date, FormData:FormDataStub, confirm(){return true;}, setTimeout(){return 1;},clearTimeout(){}});
+const context = vm.createContext({document, window:{addEventListener(){},scrollTo(){}}, location:{hash:''}, sessionStorage:{getItem(){return null;},setItem(){}}, crypto:require('node:crypto').webcrypto,TextEncoder,structuredClone, console, Intl, Date, FormData:FormDataStub, confirm(){return true;}, setTimeout(){return 1;},clearTimeout(){}});
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../mockups/account-admin.js'),'utf8'), context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../mockups/app.js'),'utf8'), context);
 const run = code=>vm.runInContext(code, context);
 function action(name,id,user){handlers.click({target:{closest(){return {dataset:{action:name,id,user},disabled:false};}}});}
-function submit(form, values){const node = element(form); node.values=values; assert.ok(node.listeners.submit, `No submit handler ${form}`);node.listeners.submit({preventDefault(){},target:node});}
+function submit(form, values){const node = element(form); node.values=values; assert.ok(node.listeners.submit, `No submit handler ${form}`);return node.listeners.submit({preventDefault(){},target:node});}
 let cases=0;
 function test(name, fn){fn();cases++;console.log(`PASS ${name}`);}
 test('all primary surfaces render for each role',()=>{
@@ -53,3 +54,4 @@ test('post-event sharing requires check-in and stays unique',()=>{
   run('rating=5;');submit('review-form',{text:'重送'});assert.equal(run('s.reviews.length'),1);
 });
 console.log(JSON.stringify({modelTransitionChecks:'passed',cases,browserValidation:'not performed'}));
+module.exports={context,run,action,submit,element};

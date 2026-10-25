@@ -83,7 +83,7 @@ components:
 
 **[ASSUMPTION]** 使用者尚未提供品牌、配色、字體或參考產品。本文件從可點擊原型的 [styles.css](mockups/styles.css) 萃取暫定樣式，目的是讓操作層級、名額與資格容易辨識，供試走後調整；不將它描述為使用者已選定的品牌風格。
 
-產品名稱先沿用來源名稱，不新增企業帳號、品牌識別或行銷主張。原型採淺色中性底、清楚文字、細邊線與單一深色主要操作。行為詳見 [EXPERIENCE.md](EXPERIENCE.md)。原型可由 [index.html](mockups/index.html) 開啟，互動位於 [app.js](mockups/app.js)。
+產品名稱先沿用來源名稱，不新增企業帳號、品牌識別或行銷主張。原型採淺色中性底、清楚文字、細邊線與單一深色主要操作。行為詳見 [EXPERIENCE.md](EXPERIENCE.md)。原型可由 [index.html](mockups/index.html) 開啟，互動位於 [app.js](mockups/app.js) 與 [account-admin.js](mockups/account-admin.js)。v0.2帳號頁沿用表單元件，桌面左側表單、右側說明；Admin以管理分頁與表格呈現，仍為暫定版型。
 
 ## Colors
 
