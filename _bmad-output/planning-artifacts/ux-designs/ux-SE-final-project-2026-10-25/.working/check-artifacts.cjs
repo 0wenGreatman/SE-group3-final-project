@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
 const root = path.resolve(__dirname, '..');
-const required = ['README.md', 'DESIGN.md', 'EXPERIENCE.md', 'reconcile-prd.md', 'reconcile-srs.md', 'mockups/index.html', 'mockups/styles.css', 'mockups/app.js'];
+const required = ['README.md', 'DESIGN.md', 'EXPERIENCE.md', 'reconcile-prd.md', 'reconcile-srs.md', 'mockups/index.html', 'mockups/styles.css', 'mockups/app.js','mockups/account-admin.js'];
 let errors = [];
 for (const file of required) {
   if (!fs.existsSync(path.join(root, file))) errors.push(`Missing ${file}`);
@@ -36,5 +36,7 @@ for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
 }
 const syntax = cp.spawnSync(process.execPath, ['--check', path.join(root, 'mockups/app.js')], { encoding: 'utf8' });
 if (syntax.status !== 0) errors.push(syntax.stderr || 'JavaScript syntax check failed');
+const accountSyntax=cp.spawnSync(process.execPath,['--check',path.join(root,'mockups/account-admin.js')],{encoding:'utf8'});
+if(accountSyntax.status!==0)errors.push(accountSyntax.stderr||'Account/Admin syntax check failed');
 console.log(JSON.stringify({ staticChecks: errors.length ? 'failed' : 'passed', frReferences: covered.size, journeys: 6, browserValidation: 'not available', errors }, null, 2));
 if (errors.length) process.exit(1);
