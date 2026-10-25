@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>活動報名與社交揪團平台｜操作原型</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="prototype-banner"><strong>可點擊操作原型</strong><span>模擬資料・未連接後端・視覺與佈局為待確認草案</span><button id="help-btn">試走指南</button></div>
+  <div class="simulation" aria-label="原型模擬工具">
+    <label>模擬身分 <select id="role"><option value="guest">訪客（未登入）</option><option value="zoro">索隆｜參與者</option><option value="luffy">魯夫｜原始主辦人</option><option value="sanji">香吉士｜非受邀會員</option></select></label>
+    <label>模擬時間 <select id="phase"><option value="open">11/10 10:00｜報名中</option><option value="closed">11/14 07:00｜報名截止・仍可審核</option><option value="checkin">11/14 08:30｜開放簽到</option><option value="ended">11/14 17:00｜活動已結束</option></select></label>
+    <span class="muted">所有日期時間：Asia/Taipei</span><button id="reset">重置原型</button>
+  </div>
+  <header class="site-header"><a href="#explore" class="wordmark"><span class="logo">集</span><span>活動與揪團<small>把想參加的事，變成一起出發</small></span></a><nav id="main-nav" aria-label="主要導覽"></nav><div id="identity"></div></header>
+  <main id="app" tabindex="-1"></main>
+  <footer>軟體工程課程專案 · 操作原型 v0.1 · 實際產品規則以 EXPERIENCE.md 及 PRD 為準</footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="guide"><div class="dialog-head"><h2>從哪裡開始試走？</h2><button id="close-guide" aria-label="關閉指南">✕</button></div><p>右上方的身分與時間只用於原型演練；產品本身不提供這些切換工具。</p><ol><li><strong>公開招募：</strong>以索隆瀏覽「出海一日遊」並報名；或報名「冒險裝備工作坊」，切換魯夫到主辦管理核准。一般報名截止後仍可審核至 08:30。</li><li><strong>受限活動：</strong>以索隆輸入房間碼 <code>024680</code>，驗證後另按報名。邀請頁先接受指定邀請再報名；切換香吉士可看連結轉傳受阻。</li><li><strong>時間調查：</strong>以索隆點選或拖曳 30 分鐘格並提交；切換魯夫看聚合統計。切至截止後，魯夫選定時段建立新草稿。</li><li><strong>簽到與分享：</strong>先以索隆報名「出海一日遊」，切至簽到中，從「模擬掃碼」進入手機入口；也可切訪客測登入接續。簽到後切至已結束，發表評分分享。</li><li><strong>候補分支：</strong>以索隆報名滿額的「海岸健走」，切魯夫到主辦管理，使用明示的模擬釋位工具，再切回索隆接受遞補邀請。</li></ol><p class="note">本原型示範操作與狀態，不驗證真實帳號、Email、全平台唯一房間碼、併發容量、真實 QR 掃描或通知送達。Admin、完整取消申請、接任、換碼等以操作文件為交接依據。</p></dialog>
+  <script src="app.js"></script>
+</body>
+</html>
