@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const {context,run,action,submit,element}=require('./check-interactions.cjs');
 let checks=0;
 async function test(name,fn){await fn();checks++;console.log('PASS '+name);}
-const signup={realName:'測試會員',nickname:'新夥伴',email:'new@example.com',password:'Only-a-demo!',confirmPassword:'Only-a-demo!',gender:'其它',birthday:'2000-02-29'};
+const signup={realName:'測試會員',nickname:'新夥伴',email:'new@example.com',password:'Only-a-demo-password!',confirmPassword:'Only-a-demo-password!',gender:'其它',birthday:'2000-02-29'};
 async function main(){
  await test('account and Admin surfaces render for all six identities',()=>{
   run('s=initial();render();');for(const role of ['guest','zoro','luffy','sanji','nami','admin'])for(const route of ['login','signup','verify','admin/reports','admin/events','admin/users','admin/options','admin/audit'])run(`setRole(${JSON.stringify(role)});screen=${JSON.stringify(route)};render();`);
@@ -13,14 +13,14 @@ async function main(){
  });
  let newId;
  await test('registration creates an unverified account without plaintext password',async()=>{
-  run("s.role='guest';screen='signup';render();");await submit('signup-form',signup);newId=run('s.role');assert.match(newId,/member-/);assert.equal(run('s.users[s.role].verified'),false);assert.equal(run('s.users[s.role].passwordHash.length'),64);assert.equal(run("JSON.stringify(s).includes('Only-a-demo!')"),false);
+  run("s.role='guest';screen='signup';render();");await submit('signup-form',signup);newId=run('s.role');assert.match(newId,/member-/);assert.equal(run('s.users[s.role].verified'),false);assert.equal(run('s.users[s.role].passwordHash.length'),64);assert.equal(run("JSON.stringify(s).includes('Only-a-demo-password!')"),false);
   action('register','sail');assert.equal(run("reg('sail')"),undefined);
  });
  await test('expired and one-time verification links',()=>{
   action('expire-email',undefined,newId);action('verify-email',undefined,newId);assert.equal(run('s.users[s.role].verified'),false);action('resend-email',undefined,newId);action('verify-email',undefined,newId);assert.equal(run('s.users[s.role].verified'),true);assert.equal(run('s.users[s.role].verification.used'),true);action('verify-email',undefined,newId);assert.equal(run('s.users[s.role].verified'),true);
  });
  await test('login validates password and retains the original check-in target',async()=>{
-  run("setRole('guest');rememberReturn('checkin/sail');screen='login';render();");await submit('login-form',{email:'new@example.com',password:'wrong'});assert.equal(run('s.role'),'guest');assert.match(element('auth-error').innerHTML,/不正確/);await submit('login-form',{email:'new@example.com',password:'Only-a-demo!'});assert.equal(run('s.role'),newId);assert.equal(run('location.hash'),'checkin/sail');assert.equal(run("s.checks['sail:'+s.role]"),undefined);
+  run("setRole('guest');rememberReturn('checkin/sail');screen='login';render();");await submit('login-form',{email:'new@example.com',password:'wrong'});assert.equal(run('s.role'),'guest');assert.match(element('auth-error').innerHTML,/不正確/);await submit('login-form',{email:'new@example.com',password:'Only-a-demo-password!'});assert.equal(run('s.role'),newId);assert.equal(run('location.hash'),'checkin/sail');assert.equal(run("s.checks['sail:'+s.role]"),undefined);
  });
  await test('non-Admin cannot execute governance or see the management surface',()=>{
   run("setRole('zoro');screen='admin/events';render();");assert.match(element('app').innerHTML,/僅限 Admin/);assert.throws(()=>run("takeDown(event('sail'),'violation','測試')"));assert.equal(run("event('sail').takenDown"),undefined);
@@ -56,7 +56,7 @@ async function main(){
   run("s.options.categories.push({id:'unusual',name:'Art <studio> \"test\"',active:true});screen='explore';render();");assert.ok(element('app').innerHTML.includes('Art &lt;studio&gt; &quot;test&quot;'));assert.ok(!element('app').innerHTML.includes('Art <studio>'));run("screen='create';render();");assert.ok(element('app').innerHTML.includes('Art &lt;studio&gt; &quot;test&quot;'));
  });
  await test('host login continuation and recipient mismatch are reachable',async()=>{
-  run("setRole('guest');rememberReturn('host');screen='login';render();");await submit('login-form',{email:'luffy@example.com',password:'Demo1234!'});assert.equal(run('location.hash'),'host');run("setRole('nami');screen='invitation';render();");assert.ok(!element('app').innerHTML.includes('data-action="invite-accept"'));assert.match(element('app').innerHTML,/不屬於目前帳號/);run("setRole('admin');screen='poll';render();");assert.ok(element('app').innerHTML.includes('href="#poll-results"'));
+  run("setRole('guest');rememberReturn('host');screen='login';render();");await submit('login-form',{email:'luffy@example.com',password:'Demo1234!'});assert.equal(run('location.hash'),'host');run("setRole('nami');screen='invitation';render();");assert.ok(!element('app').innerHTML.includes('data-action="invite-accept"'));assert.match(element('app').innerHTML,/不屬於目前帳號/);run("setRole('admin');screen='poll';render();");assert.ok(element('app').innerHTML.includes('href="#poll-results/seed"'));
  });
  await test('taken-down offers have no actionable acceptance controls',()=>{
   run("s=initial();setRole('zoro');render();");action('register','walk');run("setRole('luffy');");action('fixture-release','walk');run("setRole('admin');takeDown(event('walk'),'violation','示例');setRole('zoro');screen='mine';render();");assert.ok(!element('app').innerHTML.includes('data-action="offer-accept"'));assert.match(element('app').innerHTML,/目前無法接受加入邀請/);

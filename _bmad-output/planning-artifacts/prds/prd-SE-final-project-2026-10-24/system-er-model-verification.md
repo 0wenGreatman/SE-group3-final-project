@@ -1,5 +1,11 @@
 # 完整系統 ER Model 同步驗證
 
+## 最新增補：ER-1.1（2026-10-28）
+
+需求基線 V5.4 新增 FR-078。整合圖為 28 實體、61 關聯／FK；新增 PASSWORD_RESET 與 USER 的一對多關聯，帳號子系統加入同一實體與關聯，其他五張子系統圖碼保留。Notion 精確寫入成功且無警告；靜態預檢與限制見 [password-reset-verification.md](password-reset-verification.md)。本次未進行額外回讀、Mermaid 視覺驗收或軟體測試。
+
+## 歷史：ER-1.0（2026-10-24）
+
 - 日期：2026-10-24（Asia/Taipei）。
 - Notion頁面：https://app.notion.com/p/3f901a2a057480f48504ecc138550a81?pvs=204
 - 章節：第七節「完整系統 ER Model 與子系統 ERD」。

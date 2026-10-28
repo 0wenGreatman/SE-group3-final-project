@@ -3,7 +3,7 @@ name: 活動報名與社交揪團平台
 description: 可點擊網頁操作原型的暫定視覺參考，尚未採納為品牌規範。
 status: draft
 created: 2026-10-25
-updated: 2026-10-25
+updated: 2026-10-28
 language: zh-TW
 sources:
   - ../../prds/prd-SE-final-project-2026-10-24/prd.md
@@ -22,6 +22,7 @@ colors:
   success: '#236246'
   focus: '#527F9D'
   selected: '#D4E2E9'
+  heat-high: '#A8C4D2'
 typography:
   title:
     fontFamily: 'system-ui, -apple-system, Segoe UI, Microsoft JhengHei, sans-serif'
@@ -111,6 +112,8 @@ components:
 
 ## Components
 
+v0.4延伸：個人資料採主欄表單與側欄權限說明；公開Profile只有文字縮寫頭像、暱稱、自介與縣市，不新增圖片上傳。公開／私人資料分卡，姓名與換信箱獨立提交。性別／生日用唯讀文字加Admin協助說明；Admin表單以勾選欄位避免覆寫未修改資料。忘記密碼沿用帳號卡，統一申請回應，無效提交保留重新申請入口。「模擬收件匣」以Prototype Tool標示，與產品表單區別；錯誤使用alert並移焦，成功使用status。視覺仍為UX草案。
+
 下列名稱與 EXPERIENCE.md 一致；英文括號提供原型實作概念對照，不鎖定UI套件。
 
 | 元件 | 暫定視覺規則 |
@@ -129,6 +132,11 @@ components:
 | 通知項目（NotificationItem） | 事件文字、時間與來源；未讀以側線加未讀文字／狀態辨識。 |
 | QR 簽到面板（CheckinResult） | 單欄、主結果大字、活動與時間可讀；原型「模擬掃碼」標籤常駐。 |
 | 星等分享表單（ReviewComposer） | 星等五個明確選項，選取有框及文字語意，正文輸入與300字計數相鄰。 |
+| 調查建立表單 | 以既有欄位排列日期／開始／結束與移除按鈕；目前日期數常駐，手機依可用寬度堆疊。 |
+| 分享預覽 | 延續討論貼文外觀，確認與返回修改並列，預覽的遮罩與正式公開內容一致。 |
+| 模擬情境工具 | 以資訊區塊分隔、明示「原型」，避免與產品操作混同；工具時鐘的目前時間顯示於頂部。 |
+
+v0.3新增的調查統計色階沿用 `{colors.surface}`、`{colors.soft}`、`{colors.selected}`、`{colors.heat-high}`、`{colors.primary}`，分別表示0%、1～25%、26～50%、51～75%、76～100%；最高階搭配 `{colors.on-primary}` 文字。每格仍有數字與文字圖例。此為 **[ASSUMPTION]** 原型視覺，不表示品牌定案。
 
 ## Do's and Don'ts
 
