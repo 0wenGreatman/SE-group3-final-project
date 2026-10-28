@@ -1,5 +1,6 @@
 erDiagram
     USER ||..o{ EMAIL_VERIFICATION : verifies
+    USER ||..o{ PASSWORD_RESET : resets_password
     USER ||..o{ EVENT : creates
     USER ||..o{ EVENT : owns
     EVENT |o..o{ EVENT : repeats_from
@@ -87,6 +88,16 @@ erDiagram
         string token_hash UK
         datetime expires_at
         datetime used_at "nullable"
+    }
+    PASSWORD_RESET {
+        string reset_id PK
+        string user_id FK
+        string target_email
+        string token_hash UK
+        datetime issued_at
+        datetime expires_at
+        datetime used_at "nullable"
+        datetime invalidated_at "nullable"
     }
     EVENT {
         string event_id PK

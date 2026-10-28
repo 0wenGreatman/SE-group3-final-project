@@ -1,8 +1,8 @@
 # 完整系統 ER Model
 
-版本：ER-1.0，2026-10-24。依 Notion V5.3 與已確認 PRD 整合，涵蓋帳號、活動、報名／候補、時間調查、簽到／分享及治理資料。
+版本：ER-1.1，2026-10-28。依 Notion V5.4 與已確認 PRD 整合，涵蓋帳號、活動、報名／候補、時間調查、簽到／分享及治理資料。
 
-這是供 SRS 與資料庫設計使用的邏輯模型提案，並非已建置的 Schema。圖中列出主要識別鍵、外鍵及少量關鍵屬性；其他業務欄位見實體表。27 個實體不代表必須拆成 27 張實體資料表，也不新增產品功能或改動既有權限與截止規則。
+這是供 SRS 與資料庫設計使用的邏輯模型提案，並非已建置的 Schema。圖中列出主要識別鍵、外鍵及少量關鍵屬性；其他業務欄位見實體表。28 個實體不代表必須拆成 28 張實體資料表，也不新增產品功能或改動既有權限與截止規則。
 
 ## 表示法與建模選擇
 
@@ -18,6 +18,7 @@
 ```mermaid
 erDiagram
     USER ||..o{ EMAIL_VERIFICATION : verifies
+    USER ||..o{ PASSWORD_RESET : resets_password
     USER ||..o{ EVENT : creates
     USER ||..o{ EVENT : owns
     EVENT |o..o{ EVENT : repeats_from
@@ -105,6 +106,16 @@ erDiagram
         string token_hash UK
         datetime expires_at
         datetime used_at "nullable"
+    }
+    PASSWORD_RESET {
+        string reset_id PK
+        string user_id FK
+        string target_email
+        string token_hash UK
+        datetime issued_at
+        datetime expires_at
+        datetime used_at "nullable"
+        datetime invalidated_at "nullable"
     }
     EVENT {
         string event_id PK
@@ -309,6 +320,7 @@ erDiagram
 | --- | --- | --- |
 | 帳號 | USER | 會員與Admin共用帳號；另含真實姓名、暱稱、自介、性別、生日、縣市。公開Profile是受限欄位投影，不另建組織帳號或主辦人專屬Profile。 |
 | 帳號 | EMAIL_VERIFICATION | 註冊驗證／更換Email共用驗證紀錄；purpose區分用途，target_email保存待驗信箱，used_at與期限控制一次性使用。憑證只保存雜湊。 |
+| 帳號 | PASSWORD_RESET | FR-078 的密碼重設紀錄；綁定帳號與目前已驗證 target_email，保存 issued_at、expires_at、used_at、invalidated_at；token_hash 唯一且不保存可用憑證。重設不更新 Email 驗證狀態。 |
 | 活動 | EVENT | 另含名稱、介紹、地點、活動類型、報名／活動起迄、published_at、提前截止時間、取消／下架原因與時間、刪除標記。source_event_id、source_poll_id只記來源，不複製參與資格。QR由活動識別產生，不另建動態票券實體。 |
 | 活動 | EVENT_ORGANIZER | 只記共同主辦；removed_at為空表示仍在任。原始主辦人不是額外現任角色。共同主辦接任時結束該共辦關係，並更新EVENT.owner_id。 |
 | 活動 | OWNERSHIP_TRANSFER | 記錄原Owner、新Owner、Admin與時間；與重新開啟活動在同次操作成功，失敗不留下成功移轉紀錄。 |
@@ -354,8 +366,10 @@ erDiagram
 15. **停權與接任。** Owner停權前先下架其全部未結束活動，之後才停權；符合條件的Admin接任、EVENT.owner_id修改、該新Owner原共辦關係結束、OWNERSHIP_TRANSFER、活動重新開啟及稽核結果須一致成功或失敗。原時間、提前截止、報名／候補／邀請期限持續，禁止因復開重設或復活已失效資格。
 16. **資料保留及安全。** 已發布活動、報名、邀請、簽到、管理刪文與重要治理歷史不得靠物理刪除繞過規則。房間碼、檢舉、稽核等資料保留／軟刪方式仍須符合後續架構及保留政策；不套用90天自動清除。本圖表示可關聯，不表示所有角色可讀取全部欄位。
 
+17. **密碼重設。** PASSWORD_RESET.user_id 對應同一 USER，target_email 須為發出及使用時的目前已驗證 Email；僅 token_hash 唯一，不將 user_id 設為唯一而抹掉歷史。30 分鐘到期且一次性；重寄撤銷先前未用連結。成功更新密碼、消耗憑證、撤銷其他重設及待完成 Email 變更憑證、失效所有既有登入須一致完成；Email 正式切換亦撤銷重設憑證，與並發重設互斥檢查。重設不解除停權、不更改 user_id 或活動關係；成功通知寄送失敗不回復密碼。
+
 ## 模型範圍與後續設計
 
-這份模型涵蓋既有77項FR所涉及的業務資料。熱度統計、候補順位顯示、有效名額、公開Profile及靜態QR可由既有資料與規則產生，不為每個畫面各建一張表。登入session、排程、SMTP／通知投遞佇列、索引與交易鎖屬實作設計，不在本概念模型先行選定；也不新增付款、聊天室、好友、手機驗證或組織帳號。
+這份模型涵蓋現行78項FR（含FR-078）所涉及的業務資料。熱度統計、候補順位顯示、有效名額、公開Profile及靜態QR可由既有資料與規則產生，不為每個畫面各建一張表。登入session、排程、SMTP／通知投遞佇列、索引與交易鎖屬實作設計，不在本概念模型先行選定；也不新增付款、聊天室、好友、手機驗證或組織帳號。
 
 在實作前仍須決定：外鍵／刪除策略、條件唯一的資料庫實現、房間碼歷史保留方式、FR-076終態編碼、報名同時戳排序，以及稽核邏輯對象的保存方式。這些由架構與資料模型設計者承接；產品行為、權限與期限維持現行PRD。

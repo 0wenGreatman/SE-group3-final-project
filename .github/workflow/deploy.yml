@@ -1,0 +1,48 @@
+
+name: Deploy Website to GitHub Pages
+
+# 設定觸發工作流程的條件
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# 設定部署所需要的權限
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 避免多個部署工作同時進行
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      # 取得 Repository 的程式碼
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 設定 GitHub Pages 環境
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      # 上傳要部署的網站檔案
+      - name: Upload website files
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: .\_bmad-output\planning-artifacts\ux-designs\ux-SE-final-project-2026-10-25\mockups
+
+      # 將網站部署至 GitHub Pages
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

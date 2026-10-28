@@ -1,16 +1,22 @@
 # PRD 補充：建模與下游設計資料
 
-來源：[Notion V5.3](https://app.notion.com/p/3f901a2a057480f48504ecc138550a81?pvs=204) 與已確認PRD，更新日期 2026-10-24。以下保存建模深度，供課程 SRS、UML 與架構設計沿用；概念模型不等同已建置的 Schema。
+## 表單欄位補充（FORM-1.0，2026-10-28）
 
-## 完整系統 ER Model（ER-1.0）
+本次 [欄位規格](form-field-spec.md) 補齊26組表單／操作、119項欄位與10項共用規則；區分既定限制與本次補訂建議基線。Notion增補為V5.5，FR／BR／NFR與ER-1.1數量不變。原下游文件中的Email比較、共同密碼政策、公告字數、分類／檢舉初始清單與停用處理等未定值，現已有可供小組確認的具體建議；寄送限流數值、session撤銷與部署政策仍另行設計。
 
-使用者要求的 [完整系統模型](system-er-model.md) 已補入 Notion 第七節最前方，包含27個實體、60條關聯、實體說明及關聯之外的約束；[Mermaid原始碼](system-er-model.mmd) 可供後續修訂。原六張子系統圖保留並改為同一模型的投影。
+資料型態是產品輸入格式，不先選資料庫欄位型別；活動地區與文字上限為既有實體屬性細化。Unicode code point字數、Email比較、條件必填、候選格點與歷史停用選項須前後端一致。原UX文件與原型未改寫，後續實作須核對此欄位附錄。
 
-整合提案以EVENT.owner_id為唯一現任Owner來源，EVENT_ORGANIZER只記共同主辦；補上EMAIL_VERIFICATION、跨活動／調查的ROOM_CODE、POLL_SLOT與POLL_RESPONSE，並以可空WAITLIST_OFFER.registration_id支援未報名者的人工加入。這是邏輯模型提案，不新增功能、不承諾27張實體資料表，也不取代後續交易、索引與保留策略設計。
+來源：[Notion V5.5](https://app.notion.com/p/3f901a2a057480f48504ecc138550a81?pvs=204) 與已確認PRD，更新日期 2026-10-28。以下保存建模深度，供課程 SRS、UML 與架構設計沿用；FORM-1.0的新補訂值另標建議基線，概念模型不等同已建置的 Schema。
+
+## 完整系統 ER Model（ER-1.1）
+
+使用者要求的 [完整系統模型](system-er-model.md) 已補入 Notion 第七節最前方，包含28個實體、61條關聯、實體說明及關聯之外的約束；[Mermaid原始碼](system-er-model.mmd) 可供後續修訂。原六張子系統圖保留並改為同一模型的投影。
+
+整合提案以EVENT.owner_id為唯一現任Owner來源，EVENT_ORGANIZER只記共同主辦；補上EMAIL_VERIFICATION、跨活動／調查的ROOM_CODE、POLL_SLOT與POLL_RESPONSE，並以可空WAITLIST_OFFER.registration_id支援未報名者的人工加入。這是邏輯模型提案，配合 FR-078 納入 PASSWORD_RESET、不承諾28張實體資料表，也不取代後續交易、索引與保留策略設計。
 
 ## 六組概念 ERD
 
-1. 帳號與主辦權：USER、EMAIL_VERIFICATION、EVENT、EVENT_ORGANIZER、OWNERSHIP_TRANSFER；原始主辦人與現任 Owner 分離，移轉保留來源、目標及時間。每場唯一現任 Owner 加上至多 4 位共同主辦人，現任團隊最多 5 位；任命、複製及接任均須維持上限。
+1. 帳號與主辦權：USER、EMAIL_VERIFICATION、PASSWORD_RESET、EVENT、EVENT_ORGANIZER、OWNERSHIP_TRANSFER；原始主辦人與現任 Owner 分離，移轉保留來源、目標及時間。每場唯一現任 Owner 加上至多 4 位共同主辦人，現任團隊最多 5 位；任命、複製及接任均須維持上限。
 2. 活動與私人房間：CATEGORY、EVENT_CATEGORY、EVENT、ROOM_CODE、ROOM_ACCESS；包含活動與報名起迄、存取模式、狀態、容量及驗碼紀錄。每場活動關聯 1～3 個分類；ROOM_CODE以活動／調查目標互斥維持全域不重配，具體實體表與索引仍待設計。
 3. 報名、取消、候補與邀請：REGISTRATION、CANCELLATION_REQUEST、WAITLIST_OFFER、INVITATION；保留原始報名時間、處理期限、邀請種類、有效期限及綁定帳號。
 4. 獨立時間調查：TIME_POLL、POLL_DATE、POLL_SLOT、POLL_RESPONSE、AVAILABILITY、POLL_INVITATION；以回覆與時段關聯表達個人選擇，調查獨立於活動，可重用於多個新活動。
@@ -72,6 +78,15 @@ FR-029 撤銷指定名單邀請及 FR-075 更換活動房間碼，均在活動�
 - Email 比對需有一致的格式與正規化政策；同信箱唯一性需能處理併發註冊。保留輸入形式，網域大小寫一致處理，避免擅自套用移除 Gmail 點號或加號別名等供應商特例。具體比較政策於實作設計時記錄。
 - 驗證信重寄冷卻、限流數值、寄送服務與重寄後舊連結的失效策略尚待實作設計細化；不將 IP 或 Email 當作自然人唯一識別的保證。
 - 依據：[OWASP Email Validation and Verification](https://cheatsheetseries.owasp.org/cheatsheets/Email_Validation_and_Verification_Cheat_Sheet.html)，查閱於 2026-10-24。該來源支持安全隨機、限時、單次驗證及一致的 Email 比對；30 分鐘為本專案採用的設定，非 OWASP 強制數值。
+
+## FR-078 密碼重設的設計補充
+
+2026-10-28 依使用者要求新增忘記密碼；產品行為及驗收見 PRD「忘記密碼與重設」。ER-1.1 新增 PASSWORD_RESET，整合圖為 28 實體／61 關聯，對應現行 78 FR。
+
+- PASSWORD_RESET 與 EMAIL_VERIFICATION 區分用途，憑證只存雜湊。採安全隨機、足夠長度與 HTTPS 重設連結，不讓註冊驗證或 Email 變更憑證用來重設密碼；一般日誌與分析不保存可用憑證或密碼。
+- 提交後端原子檢查期限、使用／撤銷狀態與目前已驗證 Email；成功更新密碼、消耗與撤銷憑證、失效所有登入。Email 切換與重設並發時使用同帳號一致性檢查；失敗不留下部分變更。
+- 具體 session 撤銷機制、與註冊一致的密碼規則、按 Email／來源 IP 的寄送冷卻與限流值，由帳號開發者於實作前補訂並寫入驗收設定。重設連結以後端時間判定恰好 30 分鐘即到期；不新增排程或資料庫引擎選型。
+- 參考 [OWASP Forgot Password Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)，查閱於 2026-10-28；30 分鐘及重寄撤銷為本專案設定。
 
 ## Profile 與註冊個資的建模邊界
 

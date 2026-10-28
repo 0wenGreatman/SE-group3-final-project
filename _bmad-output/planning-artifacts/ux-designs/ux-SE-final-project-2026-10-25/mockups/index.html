@@ -9,28 +9,32 @@
   <div class="prototype-banner"><strong>可點擊操作原型</strong><span>模擬資料・未連接後端・視覺與佈局為待確認草案</span><button id="help-btn">試走指南</button></div>
   <div class="simulation" aria-label="原型模擬工具">
     <label>模擬身分 <select id="role"><option value="guest">訪客（未登入）</option><option value="zoro">索隆｜參與者</option><option value="luffy">魯夫｜原始主辦人</option><option value="sanji">香吉士｜非受邀會員</option></select></label>
-    <label>模擬時間 <select id="phase"><option value="open">11/10 10:00｜報名中</option><option value="closed">11/14 07:00｜報名截止・仍可審核</option><option value="checkin">11/14 08:30｜開放簽到</option><option value="ongoing">11/14 10:00｜活動進行中</option><option value="ended">11/14 17:00｜活動已結束</option></select></label>
-    <span class="muted">所有日期時間：Asia/Taipei</span><button id="reset">重置原型</button>
+    <label>模擬時間 <select id="phase"><option value="open">11/10 10:00｜報名中</option><option value="closed">11/14 07:00｜報名截止・仍可審核</option><option value="checkin">11/14 08:30｜開放簽到</option><option value="ongoing">11/14 10:00｜活動進行中</option><option value="ended">11/14 17:00｜活動已結束</option><option value="custom" id="custom-clock-option" disabled>自訂｜調查截止時刻</option></select></label>
+    <span class="muted" id="simulation-time">所有日期時間：Asia/Taipei</span><button id="reset">重置原型</button>
   </div>
   <header class="site-header"><a href="#explore" class="wordmark"><span class="logo">集</span><span>活動與揪團<small>把想參加的事，變成一起出發</small></span></a><nav id="main-nav" aria-label="主要導覽"></nav><div id="identity"></div></header>
   <main id="app" tabindex="-1"></main>
-  <footer>軟體工程課程專案 · 操作原型 v0.2 · 實際產品規則以 EXPERIENCE.md 及 PRD 為準</footer>
+  <footer>軟體工程課程專案 · 操作原型 v0.4 · 實際產品規則以 EXPERIENCE.md 及 PRD 為準</footer>
   <div id="toast" role="status" aria-live="polite"></div>
   <dialog id="guide">
     <div class="dialog-head"><h2>從哪裡開始試走？</h2><button id="close-guide" aria-label="關閉指南">✕</button></div>
     <p>上方身分與時間只用於原型演練；產品本身不提供這些切換工具。</p>
     <ol>
+      <li><strong>忘記密碼：</strong>訪客 → 登入 → 忘記密碼 → 輸入 <code>zoro@example.com</code> → 原型工具「模擬收件匣」開信 → 輸入15～64字新密碼 → 重新登入。可模擬前進30分鐘測試到期、重寄替換舊連結、寄送失敗；不存在／未驗證帳號顯示相同申請回應。</li>
+      <li><strong>個人 Profile：</strong>登入後點頁首「我的資料」，編輯公開暱稱、自介與縣市，預覽訪客公開頁；另可修改私人真實姓名，或以目前密碼申請 Email 變更並到模擬收件匣驗證。性別／生日需交 Admin，切管理員 → 會員管理 → 選會員 → 勾需更正欄位並填原因，再切本人查看通知及結果。</li>
       <li><strong>註冊／登入：</strong>切訪客，點頁首「註冊」填虛構資料，再模擬驗證。登入頁可快速填入示範帳號；內建帳號密碼均為 <code>Demo1234!</code>。可試未滿18歲、重複Email、密碼錯誤及驗證連結到期。</li>
       <li><strong>Admin：</strong>切「平台管理員」或登入 <code>admin@example.com</code>，點「Admin管理」。先嘗試停權魯夫，再完成前置下架與停權；到活動管理指派既有共辦娜美接任「出海一日遊」並復開。只有停權原因下架且未結束才可復開；原時間不變。</li>
       <li><strong>公開招募：</strong>以索隆報名「出海一日遊」；或申請「冒險裝備工作坊」，切魯夫到主辦管理審核。報名截止後仍可審核至08:30；共同主辦同樣不能報自己管理的活動。</li>
       <li><strong>受限活動：</strong>登入後輸房間碼 <code>024680</code>，驗證後另按報名。指定邀請先接受再申請；切換非受邀帳號可看轉傳受阻。</li>
-      <li><strong>時間調查：</strong>點選／拖曳30分鐘格提交本人回覆；魯夫或Admin看聚合統計。截止後只有建立者魯夫可選時間建新草稿。</li>
-      <li><strong>簽到與分享：</strong>先報名，切簽到中，從「模擬掃碼」進入口；訪客先經登入再接續。簽到後切已結束發表分享；Admin可填原因管理刪文，作者不可對同場重發。</li>
+      <li><strong>建立調查：</strong>時間調查 →「＋建立調查」→ 1～5日期／每日30分鐘範圍／截止／存取方式 → 儲存草稿並確認 → 開放。開放後只可改主題與描述；切其他會員填寫，建立者或Admin看聚合統計。可用「模擬到達調查截止」前進全站模擬時間，再由建立者選時段建新活動草稿。</li>
+      <li><strong>分享討論：</strong>可先按原流程報名、簽到，等活動結束後分享；也可在「分享討論」用明示的「載入分享演練情境」直接試走。選活動 → 星等與心得 → 預覽 → 確認發布。作者可編輯／取消編輯／自刪；自刪留歷史可重發，Admin管理刪文則本場禁止重發。私人分享不公開地點或名單。</li>
       <li><strong>候補分支：</strong>報名額滿「海岸健走」；魯夫用明示的模擬釋位工具，再由候補本人接受邀請。下架中不可接受；到期或拒絕退出候補。</li>
     </ol>
-    <p class="note">資料、Email驗證與Admin處置全為離線模擬，請勿輸入真實個資或密碼。沒有真實寄信、後端授權、併發容量或QR相機服務。完整取消申請、換碼、真Email變更等仍以操作規格交接。</p>
+    <p class="note">資料、Email驗證、密碼重設、Email變更與Admin處置全為離線模擬，請勿輸入真實個資或密碼。沒有真實寄信、後端授權、跨裝置登入撤銷、來源IP限流、併發容量或QR相機服務。完整取消申請及換碼等仍以操作規格交接。</p>
   </dialog>
   <script src="account-admin.js"></script>
+  <script src="poll-sharing.js"></script>
+  <script src="profile-recovery.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

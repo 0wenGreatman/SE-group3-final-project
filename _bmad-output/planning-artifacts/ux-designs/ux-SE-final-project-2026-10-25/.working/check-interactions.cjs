@@ -23,6 +23,8 @@ class FormDataStub {
 }
 const context = vm.createContext({document, window:{addEventListener(){},scrollTo(){}}, location:{hash:''}, sessionStorage:{getItem(){return null;},setItem(){}}, crypto:require('node:crypto').webcrypto,TextEncoder,structuredClone, console, Intl, Date, FormData:FormDataStub, confirm(){return true;}, setTimeout(){return 1;},clearTimeout(){}});
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../mockups/account-admin.js'),'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../mockups/poll-sharing.js'),'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../mockups/profile-recovery.js'),'utf8'), context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../mockups/app.js'),'utf8'), context);
 const run = code=>vm.runInContext(code, context);
 function action(name,id,user){handlers.click({target:{closest(){return {dataset:{action:name,id,user},disabled:false};}}});}
@@ -49,9 +51,9 @@ test('draft validates and publishes a new event',()=>{
   assert.equal(run('draftStep'),'preview');action('publish');assert.equal(run('s.events.length'),6);assert.equal(run('status(s.events[5])'),'開放報名');
 });
 test('post-event sharing requires check-in and stays unique',()=>{
-  run("s=initial();s.role='zoro';s.phase='ended';screen='event/sail';currentId='sail';s.regs['sail:zoro']={status:'APPROVED'};s.checks['sail:zoro']={time:'11/14 08:30'};rating=4;render();");
-  element('review-form').dataset.id='sail';submit('review-form',{text:'一起出發很開心'});assert.equal(run('s.reviews.length'),1);assert.equal(run('s.reviews[0].rating'),4);
+  run("s=initial();s.role='zoro';s.phase='ended';screen='event/sail';currentId='sail';s.regs['sail:zoro']={status:'APPROVED'};s.checks['sail:zoro']={time:'11/14 08:30'};render();rating=4;");
+  element('review-form').dataset.id='sail';submit('review-form',{text:'一起出發很開心'});action('review-publish','sail');assert.equal(run('s.reviews.length'),1);assert.equal(run('s.reviews[0].rating'),4);
   run('rating=5;');submit('review-form',{text:'重送'});assert.equal(run('s.reviews.length'),1);
 });
 console.log(JSON.stringify({modelTransitionChecks:'passed',cases,browserValidation:'not performed'}));
-module.exports={context,run,action,submit,element};
+module.exports={context,run,action,submit,element,handlers};
