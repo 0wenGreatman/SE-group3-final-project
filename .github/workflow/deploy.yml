@@ -40,7 +40,7 @@ jobs:
       - name: Upload website files
         uses: actions/upload-pages-artifact@v4
         with:
-          path: .\_bmad-output\planning-artifacts\ux-designs\ux-SE-final-project-2026-10-25\mockups
+          path: ./_bmad-output/planning-artifacts/ux-designs/ux-SE-final-project-2026-10-25/mockups
 
       # 將網站部署至 GitHub Pages
       - name: Deploy to GitHub Pages
