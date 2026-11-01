@@ -211,6 +211,7 @@ CREATE TABLE event (
   CONSTRAINT fk_event_owner FOREIGN KEY (owner_id) REFERENCES `user` (user_id),
   CONSTRAINT fk_event_source_event FOREIGN KEY (source_event_id) REFERENCES event (event_id),
   CONSTRAINT fk_event_source_poll FOREIGN KEY (source_poll_id) REFERENCES time_poll (poll_id),
+  CONSTRAINT chk_event_title_nonblank CHECK (title REGEXP '[^[:space:]]'),
   CONSTRAINT chk_event_not_self_source CHECK (source_event_id <> event_id),
   CONSTRAINT chk_event_region CHECK (region IN (
     '臺北市', '新北市', '桃園市', '臺中市', '臺南市', '高雄市', '基隆市', '新竹市',
@@ -539,6 +540,7 @@ CREATE TABLE report (
   CONSTRAINT fk_report_target_event FOREIGN KEY (target_event_id) REFERENCES event (event_id),
   CONSTRAINT fk_report_target_review FOREIGN KEY (target_review_id) REFERENCES review (review_id),
   CONSTRAINT fk_report_handler FOREIGN KEY (handled_by) REFERENCES `user` (user_id),
+  CONSTRAINT chk_report_explanation_nonblank CHECK (explanation REGEXP '[^[:space:]]'),
   CONSTRAINT chk_report_one_target CHECK ((target_event_id IS NULL) <> (target_review_id IS NULL)),
   CONSTRAINT chk_report_status CHECK (status IN ('PENDING', 'IN_PROGRESS', 'CLOSED')),
   CONSTRAINT chk_report_result CHECK (result IN ('SUBSTANTIATED', 'UNSUBSTANTIATED')),
