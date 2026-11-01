@@ -13,14 +13,7 @@
     --line: #e6e9e2;
     --control: #cdd3ca;
     --negative: #9d332b;
-    --text-meta: 0.8125rem;
-    --text-small: 0.875rem;
-    --text-body: 1rem;
-    --text-title: 1.125rem;
-    --text-section: 1.25rem;
-    --text-heading: 1.5rem;
-    --text-display: 2rem;
-    font-size: var(--text-body);
+    font-size: 1rem;
     line-height: 1.65;
   }
   * {
@@ -77,22 +70,22 @@
     margin: 0;
   }
   h1 {
-    font-size: var(--text-display);
+    font-size: 30px;
     font-weight: 500;
     line-height: 1.4;
     letter-spacing: -0.025em;
   }
   h2 {
-    font-size: var(--text-section);
+    font-size: 1.25rem;
     font-weight: 500;
     line-height: 1.5;
   }
   h3 {
-    font-size: var(--text-title);
+    font-size: 1.125rem;
     font-weight: 500;
   }
   small {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   p {
     overflow-wrap: anywhere;
@@ -201,13 +194,13 @@
   .brand small {
     display: block;
     color: #687367;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     letter-spacing: 1px;
     margin-top: 7px;
     font-weight: 400;
   }
   .sidebar-label {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: #6a746b;
     margin: 48px 12px 14px;
   }
@@ -219,7 +212,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    font-size: var(--text-body);
+    font-size: 1rem;
     color: #606c62;
     min-height: 46px;
     padding: 9px 13px;
@@ -237,7 +230,7 @@
     background: #edf0e8;
   }
   .nav-count {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     margin-left: auto;
     color: var(--accent);
     font-variant-numeric: tabular-nums;
@@ -251,7 +244,7 @@
     min-height: 42px;
     border-radius: 999px;
     margin: 26px 5px 0;
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .create-link:hover {
     border-color: var(--accent);
@@ -267,12 +260,12 @@
   .side-note > span {
     display: block;
     text-wrap: balance;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     font-weight: 500;
   }
   .side-note p {
     color: #65705f;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     line-height: 1.9;
     margin-top: 7px;
   }
@@ -280,7 +273,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
     padding: 14px 9px;
     border-top: 1px solid var(--line);
@@ -296,12 +289,12 @@
     border-top: 1px solid var(--line);
   }
   .user-row strong {
-    font-size: var(--text-body);
+    font-size: 1rem;
     font-weight: 500;
     display: block;
   }
   .user-row small {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: var(--muted);
     display: block;
   }
@@ -320,7 +313,7 @@
     justify-content: center;
     align-items: center;
     gap: 5px;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   .main {
     margin-left: 224px;
@@ -334,7 +327,7 @@
     justify-content: space-between;
     align-items: center;
     color: var(--muted);
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     margin-bottom: 30px;
     gap: 12px;
   }
@@ -364,7 +357,7 @@
     color: var(--muted);
   }
   footer .brand {
-    font-size: var(--text-section);
+    font-size: 20px;
   }
   footer .brand svg {
     width: 27px;
@@ -373,11 +366,11 @@
     display: none;
   }
   footer > span {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   footer > small {
     margin-left: auto;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .skip-link {
     position: fixed;
@@ -404,7 +397,7 @@
     border-radius: 999px;
     border: 1px solid transparent;
     font-weight: 500;
-    font-size: var(--text-body);
+    font-size: 1rem;
     line-height: 1.5;
     transition:
       background 0.15s,
@@ -440,7 +433,7 @@
     color: white;
   }
   .compact {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     min-height: 36px;
     padding: 7px 15px;
   }
@@ -476,12 +469,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .avatar.small {
     width: 23px;
     height: 23px;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .avatar.blue {
     background: #e0e9ee;
@@ -499,7 +492,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: var(--muted);
   }
   .status {
@@ -511,7 +504,7 @@
     white-space: nowrap;
     background: #edf0ea;
     color: #58635b;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .status-dot {
     width: 5px;
@@ -541,7 +534,7 @@
     flex-wrap: wrap;
   }
   .tags > span {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: #697368;
     background: #f3f5f0;
     padding: 3px 8px;
@@ -563,7 +556,7 @@
     align-items: center;
     gap: 7px;
     color: var(--muted);
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     margin: 8px 0 22px;
   }
   .list-heading {
@@ -574,15 +567,15 @@
     margin: 26px 0 20px;
   }
   .list-heading h2 {
-    font-size: var(--text-title);
+    font-size: 19px;
   }
   .list-heading h2 > span {
     margin-left: 9px;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
   }
   .list-heading p {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
     margin-top: 4px;
   }
@@ -592,7 +585,7 @@
     gap: 12px;
   }
   .list-controls select {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     border: none;
     background: none;
     padding: 8px 0 8px 5px;
@@ -609,7 +602,7 @@
     color: var(--muted);
     padding: 13px 0;
     position: relative;
-    font-size: var(--text-body);
+    font-size: 1rem;
     display: flex;
     gap: 7px;
   }
@@ -627,7 +620,7 @@
     right: 0;
   }
   .tabs span {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .field {
     display: flex;
@@ -637,11 +630,11 @@
     min-width: 0;
   }
   .field label {
-    font-size: var(--text-body);
+    font-size: 1rem;
     font-weight: 500;
   }
   .field small {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: var(--muted);
     min-height: 0;
   }
@@ -657,7 +650,7 @@
     border-color: var(--negative);
   }
   .field-note {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
   }
   .form-grid {
@@ -674,7 +667,7 @@
     gap: 10px;
     padding: 13px 15px;
     color: #53634e;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     margin: 16px 0;
     line-height: 1.8;
   }
@@ -708,7 +701,7 @@
   }
   .empty p {
     margin-bottom: 20px;
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .empty .button {
     margin-top: 6px;
@@ -728,7 +721,7 @@
     border-radius: 10px;
     box-shadow: 0 6px 30px #26332d20;
     max-width: calc(100% - 32px);
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .toast button {
     display: flex;
@@ -749,7 +742,7 @@
     background: #15231f65;
   }
   dialog > p {
-    font-size: var(--text-body);
+    font-size: 1rem;
     color: var(--muted);
     margin: 16px 0;
   }
@@ -784,22 +777,68 @@
 @layer pages {
   /* 12-col canvas: at 1100px, 12 * 77px + 11 * 16px = 1100px. Event tiles each span 4. */
   .explore-intro {
-    margin-bottom: 24px;
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 32px;
+    align-items: center;
+    margin-bottom: 32px;
   }
   .intro-copy {
     padding: 4px 0 8px;
   }
+  .intro-kicker {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    font-size: 0.8125rem;
+    color: #68745d;
+    margin-bottom: 16px;
+  }
+  .intro-kicker > span {
+    width: 15px;
+    height: 1px;
+    background: #8e9b78;
+  }
   .intro-copy h1 {
-    font-size: var(--text-display);
+    font-size: 32px;
     font-weight: 500;
     line-height: 1.48;
     letter-spacing: 0.01em;
-    margin-bottom: 8px;
+    margin-bottom: 16px;
+  }
+  .accent-word {
+    color: var(--accent);
   }
   .intro-copy > p:last-child {
-    font-size: var(--text-body);
+    font-size: 1rem;
     color: var(--muted);
     line-height: 1.9;
+  }
+  .intro-photo {
+    height: 230px;
+    border-radius: 90px 22px 22px 22px;
+    overflow: hidden;
+    position: relative;
+  }
+  .intro-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 58%;
+  }
+  .photo-caption {
+    position: absolute;
+    bottom: 14px;
+    left: 18px;
+    right: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #fffef5ec;
+    border-radius: 999px;
+    padding: 10px 16px;
+    color: #405341;
+    font-size: 0.8125rem;
   }
   .search-bar {
     display: flex;
@@ -820,12 +859,12 @@
     outline: none;
     min-width: 50px;
     padding-left: 0;
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .search-bar select {
     border: none;
     background: none;
-    font-size: var(--text-body);
+    font-size: 1rem;
     width: 140px;
     outline: none;
   }
@@ -849,7 +888,7 @@
     display: grid;
     grid-template-columns: repeat(10, 1fr);
     gap: 4px;
-    padding: 12px 0 6px;
+    padding: 22px 0 6px;
     border-bottom: 1px solid var(--line);
   }
   .category-row button {
@@ -859,8 +898,8 @@
     align-items: center;
     gap: 8px;
     position: relative;
-    padding: 10px 4px 14px;
-    font-size: var(--text-meta);
+    padding: 13px 4px 20px;
+    font-size: 0.8125rem;
     white-space: nowrap;
     min-width: 58px;
   }
@@ -878,9 +917,6 @@
   }
   .category-row button:hover {
     color: #2e5b44;
-  }
-  .category-toolbar {
-    display: none;
   }
   .filter-panel {
     display: flex;
@@ -930,34 +966,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    filter: saturate(0.86);
     transition: transform 0.4s;
-  }
-  .event-image[data-art="hike"] {
-    object-position: center 72%;
-  }
-  .event-place {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--muted);
-    font-size: var(--text-small);
-    margin-bottom: 12px;
-    white-space: nowrap;
-  }
-  .event-place span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .card-availability {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 3px;
-  }
-  .card-approval {
-    font-size: var(--text-meta);
-    color: var(--muted);
   }
   .event-card:hover .event-image {
     transform: scale(1.035);
@@ -975,12 +984,12 @@
     color: #3d503d;
   }
   .date-ticket strong {
-    font-size: var(--text-heading);
+    font-size: 23px;
     font-weight: 400;
     display: block;
   }
   .date-ticket span {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .image-tag {
     position: absolute;
@@ -989,7 +998,7 @@
     background: #fffef5ed;
     padding: 4px 10px;
     border-radius: 999px;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: #374c3c;
   }
   .event-card-body {
@@ -1002,7 +1011,7 @@
     display: flex;
     justify-content: space-between;
     gap: 4px;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: #687764;
   }
   .card-meta > span {
@@ -1011,21 +1020,21 @@
     gap: 3px;
   }
   .event-card h2 {
-    font-size: var(--text-title);
+    font-size: 1.125rem;
     line-height: 1.5;
-    margin: 0 0 12px;
-    min-height: 27px;
+    margin: 10px 0 11px;
+    min-height: 48px;
   }
   .event-time {
     display: flex;
     align-items: center;
     gap: 6px;
     color: var(--muted);
-    font-size: var(--text-small);
-    margin-bottom: 6px;
+    font-size: 0.8125rem;
+    margin-bottom: 12px;
   }
   .event-card .tags {
-    margin-bottom: 14px;
+    margin-bottom: 18px;
   }
   .card-bottom {
     border-top: 1px solid var(--line);
@@ -1040,13 +1049,13 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .capacity > span {
     color: var(--muted);
   }
   .capacity.full {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: #8b6930;
   }
   .host-invitation {
@@ -1060,15 +1069,15 @@
     gap: 20px;
   }
   .host-invitation h2 {
-    font-size: var(--text-section);
+    font-size: 1.25rem;
   }
   .host-invitation p {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     margin-top: 7px;
     color: var(--muted);
   }
   .detail-cover {
-    height: 220px;
+    height: 280px;
     overflow: hidden;
     border-radius: 22px;
     position: relative;
@@ -1091,7 +1100,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   .detail-title {
     margin: 16px 0;
@@ -1107,7 +1116,7 @@
   .facts > div {
     display: flex;
     gap: 14px;
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .facts svg {
     color: #6c8069;
@@ -1118,7 +1127,7 @@
   .facts small {
     display: block;
     color: var(--muted);
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     margin-bottom: 5px;
   }
   .description h2 {
@@ -1128,7 +1137,7 @@
     white-space: pre-wrap;
     line-height: 2.1;
     color: #58645b;
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .host-profile {
     display: flex;
@@ -1141,12 +1150,12 @@
   .host-profile .avatar {
     width: 50px;
     height: 50px;
-    font-size: var(--text-section);
+    font-size: 20px;
   }
   .host-profile small,
   .host-profile p {
     color: var(--muted);
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   .host-profile h3 {
     margin: 3px 0;
@@ -1164,11 +1173,11 @@
     align-items: center;
   }
   .panel-top h2 {
-    font-size: var(--text-title);
+    font-size: 19px;
   }
   .registration-panel > p {
     color: var(--muted);
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     margin: 8px 0 25px;
   }
   .capacity-big {
@@ -1177,11 +1186,11 @@
     align-items: baseline;
   }
   .capacity-big strong {
-    font-size: var(--text-display);
+    font-size: 35px;
     font-weight: 400;
   }
   .capacity-big > span {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
   }
   .capacity-track {
@@ -1201,7 +1210,7 @@
     justify-content: space-between;
     gap: 10px;
     margin: 15px 0;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   .registration-meta > span {
     color: var(--muted);
@@ -1215,7 +1224,7 @@
   .registration-note {
     display: block;
     line-height: 1.8;
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     margin-top: 12px;
     text-align: center;
   }
@@ -1240,12 +1249,12 @@
     min-width: 0;
   }
   .registration-info h2 {
-    font-size: var(--text-section);
+    font-size: 1.25rem;
     margin: 7px 0;
   }
   .registration-info p,
   .registration-info small {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
   }
   .registration-info small {
@@ -1270,19 +1279,19 @@
     flex: 1;
   }
   .notification h2 {
-    font-size: var(--text-body);
+    font-size: 1.0625rem;
     display: flex;
     gap: 10px;
     align-items: center;
   }
   .notification p {
     color: var(--muted);
-    font-size: var(--text-body);
+    font-size: 1rem;
     margin: 7px 0;
   }
   .notification small {
     color: var(--muted);
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .notification-actions {
     display: flex;
@@ -1309,18 +1318,18 @@
     border: none;
   }
   .host-summary > div > span {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
   }
   .host-summary strong {
     display: block;
-    font-size: var(--text-display);
+    font-size: 32px;
     font-weight: 400;
     line-height: 1.5;
     margin-top: 8px;
   }
   .host-summary small {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
     margin-left: 8px;
     font-weight: 400;
@@ -1343,12 +1352,12 @@
     min-width: 0;
   }
   .host-event h2 {
-    font-size: var(--text-section);
+    font-size: 1.25rem;
     margin: 8px 0;
   }
   .host-event p,
   .host-event small {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
   }
   .host-event-count {
@@ -1357,12 +1366,12 @@
     font-variant-numeric: tabular-nums;
   }
   .host-event-count strong {
-    font-size: var(--text-heading);
+    font-size: 23px;
     font-weight: 400;
   }
   .host-event-count span {
     color: var(--muted);
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   .queue-label {
     color: var(--accent);
@@ -1378,7 +1387,7 @@
   }
   .mini-search input {
     border: none;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     background: none;
     padding: 9px 0;
     width: 150px;
@@ -1390,7 +1399,7 @@
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   th {
     text-align: left;
@@ -1422,14 +1431,14 @@
   .person-cell small {
     display: block;
     color: var(--muted);
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .privacy-note {
     display: flex;
     align-items: center;
     gap: 7px;
     color: var(--muted);
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     margin-top: 22px;
   }
   .editor-layout {
@@ -1443,14 +1452,18 @@
     padding-top: 25px;
     margin-bottom: 28px;
   }
-  .form-section-heading {
+  .section-label {
     display: flex;
     align-items: center;
     gap: 12px;
     margin-bottom: 25px;
   }
-  .form-section-heading h2 {
-    font-size: var(--text-title);
+  .section-label > span {
+    color: #789073;
+    font-size: 0.875rem;
+  }
+  .section-label h2 {
+    font-size: 1.1875rem;
   }
   .category-checkboxes {
     display: flex;
@@ -1458,7 +1471,7 @@
     flex-wrap: wrap;
   }
   .category-checkboxes > label {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     font-weight: 400;
     display: flex;
     align-items: center;
@@ -1494,7 +1507,7 @@
     overflow: hidden;
   }
   .preview-label {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
     padding: 16px;
     display: flex;
@@ -1515,15 +1528,15 @@
     overflow-wrap: anywhere;
   }
   .preview-body > span {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
   }
   .preview-body h2 {
-    font-size: var(--text-title);
+    font-size: 19px;
     margin: 12px 0;
   }
   .preview-body p {
     color: var(--muted);
-    font-size: var(--text-small);
+    font-size: 0.875rem;
   }
   .preview-body .tags {
     margin: 14px 0 20px;
@@ -1534,7 +1547,7 @@
     gap: 8px;
     padding: 17px 18px;
     background: var(--surface);
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: var(--muted);
   }
   .auth-layout {
@@ -1553,11 +1566,11 @@
     margin-bottom: 20px;
   }
   .auth-form h1 {
-    font-size: var(--text-heading);
+    font-size: 27px;
   }
   .auth-lead {
     color: var(--muted);
-    font-size: var(--text-body);
+    font-size: 1rem;
     margin: 14px 0 30px;
   }
   .auth-form .field {
@@ -1584,30 +1597,30 @@
     color: #fff;
   }
   .auth-story > div > span {
-    font-size: var(--text-section);
+    font-size: 1.25rem;
     font-weight: 400;
   }
   .auth-story h2 {
-    font-size: var(--text-display);
+    font-size: 33px;
     line-height: 1.7;
     font-weight: 400;
     margin: 16px 0;
   }
   .auth-story p {
-    font-size: var(--text-body);
+    font-size: 1rem;
     line-height: 1.9;
   }
   .forgot-link {
     text-align: right;
     margin: -2px 0 24px;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--accent);
   }
   .auth-switch {
     display: flex;
     gap: 10px;
     justify-content: center;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     margin: 25px 0;
   }
   .auth-switch a {
@@ -1620,7 +1633,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
   }
   .demo-login a {
@@ -1634,7 +1647,7 @@
     background: var(--surface);
     padding: 16px;
     border-radius: 10px;
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
     margin-top: 24px;
   }
@@ -1666,7 +1679,7 @@
   .text-button {
     color: var(--accent);
     padding: 12px 0;
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .demo-section {
     padding: 30px 0;
@@ -1709,11 +1722,11 @@
     font-weight: 500;
   }
   .demo-account > span:not(.avatar) {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
   }
   .demo-account small {
-    font-size: var(--text-meta);
+    font-size: 0.8125rem;
     color: var(--muted);
     overflow-wrap: anywhere;
   }
@@ -1730,10 +1743,10 @@
     margin-top: 24px;
   }
   .demo-walkthrough h3 {
-    font-size: var(--text-body);
+    font-size: 1rem;
   }
   .demo-walkthrough ol {
-    font-size: var(--text-body);
+    font-size: 1rem;
     color: var(--muted);
     line-height: 2;
     margin: 10px 0 0;
@@ -1754,12 +1767,12 @@
     min-width: 0;
   }
   .mail-list h3 {
-    font-size: var(--text-body);
+    font-size: 1rem;
     margin-bottom: 6px;
   }
   .mail-list p,
   .mail-list small {
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     color: var(--muted);
     overflow-wrap: anywhere;
   }
@@ -1771,7 +1784,7 @@
   }
   .reset-section p {
     color: var(--muted);
-    font-size: var(--text-small);
+    font-size: 0.875rem;
     margin-top: 8px;
   }
 }
@@ -1795,6 +1808,12 @@
     .main {
       margin-left: 200px;
       width: calc(100% - 200px);
+    }
+    .intro-copy h1 {
+      font-size: 31px;
+    }
+    .intro-photo {
+      height: 216px;
     }
     .events-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1823,44 +1842,8 @@
       grid-template-columns: repeat(2, 1fr);
     }
     .category-row {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      padding-top: 0;
-      gap: 4px;
-    }
-    .category-row button {
-      flex-direction: row;
-      justify-content: center;
-      min-height: 44px;
-      gap: 6px;
-      padding: 8px 4px;
-    }
-    .category-row button svg {
-      width: 18px;
-      height: 18px;
-    }
-    .category-toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 12px;
-      min-height: 44px;
-      font-size: var(--text-small);
-      color: var(--muted);
-    }
-    .category-toggle {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-height: 44px;
-      color: var(--accent);
-      font-weight: 500;
-    }
-    .category-toggle[aria-expanded="true"] svg {
-      transform: rotate(180deg);
-    }
-    .category-row:not(.expanded)
-      button:nth-child(n + 6):not([data-selected="true"]) {
-      display: none;
+      overflow-x: auto;
+      grid-template-columns: repeat(10, minmax(66px, 1fr));
     }
     .host-event > img {
       width: 90px;
@@ -1930,11 +1913,14 @@
     .filter-panel > .button {
       margin-top: 25px;
     }
+    .intro-photo {
+      height: 200px;
+    }
     .intro-copy h1 {
-      font-size: var(--text-heading);
+      font-size: 28px;
     }
     .intro-copy p:last-child {
-      font-size: var(--text-small);
+      font-size: 0.875rem;
     }
     .main {
       padding-inline: 24px;
@@ -1967,10 +1953,10 @@
       background: #fff;
     }
     .mobile-top .brand {
-      font-size: var(--text-heading);
+      font-size: 24px;
     }
     .mobile-top .brand small {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .mobile-top .brand svg {
       width: 29px;
@@ -2007,26 +1993,38 @@
       min-height: calc(100vh - 70px);
     }
     .workspace-line {
-      font-size: var(--text-meta);
-      margin-bottom: 16px;
+      font-size: 0.8125rem;
+      margin-bottom: 25px;
       gap: 5px;
     }
     .desktop-only {
       display: none;
     }
     .explore-intro {
-      margin-bottom: 16px;
+      grid-template-columns: 1fr;
+      gap: 18px;
+      margin-bottom: 24px;
     }
     .intro-copy {
       padding: 0;
     }
     .intro-copy h1 {
-      font-size: var(--text-heading);
+      font-size: 31px;
       line-height: 1.5;
-      margin-bottom: 4px;
+      margin-bottom: 12px;
+    }
+    .intro-copy h1 br {
+      display: none;
     }
     .intro-copy > p:last-child {
-      font-size: var(--text-small);
+      font-size: 0.875rem;
+    }
+    .intro-kicker {
+      margin-bottom: 13px;
+      font-size: 0.8125rem;
+    }
+    .intro-photo {
+      display: none;
     }
     .search-bar {
       height: 50px;
@@ -2035,7 +2033,7 @@
       gap: 9px;
     }
     .search-bar input {
-      font-size: var(--text-body);
+      font-size: 1rem;
     }
     .search-bar select,
     .search-divider {
@@ -2049,37 +2047,28 @@
       width: 38px;
     }
     .category-row {
-      padding-top: 0;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 6px;
-    }
-    .category-row:not(.expanded) {
-      display: none;
+      padding-top: 12px;
+      grid-template-columns: repeat(10, 66px);
+      gap: 2px;
     }
     .category-row button {
-      font-size: var(--text-small);
-      padding: 8px 4px;
-      border-radius: 8px;
-    }
-    .category-row button.selected {
-      background: #e7ece3;
-    }
-    .category-row button.selected:after {
-      display: none;
+      font-size: 0.8125rem;
+      padding-top: 8px;
+      padding-bottom: 13px;
     }
     .category-row button svg {
       width: 20px;
       height: 20px;
     }
     .list-heading {
-      margin: 16px 0;
-      gap: 10px;
+      margin: 22px 0 16px;
+      gap: 14px;
     }
     .list-heading h2 {
-      font-size: var(--text-title);
+      font-size: 1.1875rem;
     }
     .list-heading p {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .list-controls {
       justify-content: space-between;
@@ -2091,47 +2080,47 @@
       gap: 20px;
     }
     .event-image-link {
-      height: 150px;
+      height: 200px;
     }
     .event-card h2 {
-      font-size: var(--text-section);
+      font-size: 1.25rem;
       min-height: 0;
-      margin: 0 0 10px;
+      margin: 10px 0 12px;
     }
     .event-card-body {
-      padding: 16px 18px 0;
+      padding: 18px 19px 0;
     }
     .event-time,
     .card-meta {
-      font-size: var(--text-small);
+      font-size: 0.875rem;
     }
     .card-bottom {
-      padding-block: 12px;
+      padding-block: 15px;
     }
     .owner,
     .capacity {
-      font-size: var(--text-small);
+      font-size: 0.875rem;
     }
     .date-ticket {
       width: 48px;
     }
     .date-ticket strong {
-      font-size: var(--text-heading);
+      font-size: 25px;
     }
     .date-ticket span {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .image-tag {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .tags > span {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .host-invitation {
       margin-top: 28px;
     }
     .host-invitation h2 {
-      font-size: var(--text-title);
+      font-size: 1.1875rem;
     }
     .host-invitation p {
       line-height: 1.9;
@@ -2143,15 +2132,15 @@
       gap: 8px 20px;
     }
     footer .brand {
-      font-size: var(--text-section);
+      font-size: 20px;
     }
     footer > span {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     footer > small {
       margin: 0;
       width: 100%;
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .page-title {
       margin: 22px 0 24px;
@@ -2159,10 +2148,10 @@
       flex-direction: column;
     }
     .page-title h1 {
-      font-size: var(--text-heading);
+      font-size: 25px;
     }
     .page-title p {
-      font-size: var(--text-body);
+      font-size: 1rem;
     }
     .page-title .actions {
       width: 100%;
@@ -2173,7 +2162,7 @@
       margin-bottom: 24px;
     }
     .detail-title {
-      font-size: var(--text-heading);
+      font-size: 26px;
     }
     .back-link {
       margin-bottom: 18px;
@@ -2191,13 +2180,13 @@
       min-height: 46px;
     }
     .registration-note {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .toast {
       left: 50%;
       bottom: 20px;
       width: max-content;
-      font-size: var(--text-small);
+      font-size: 0.875rem;
     }
     .filter-panel {
       padding: 16px;
@@ -2224,7 +2213,7 @@
       height: 86px;
     }
     .registration-info h2 {
-      font-size: var(--text-title);
+      font-size: 1.125rem;
     }
     .registration-row .icon-button {
       display: none;
@@ -2242,13 +2231,13 @@
       padding: 0 14px;
     }
     .host-summary > div > span {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .host-summary strong {
-      font-size: var(--text-heading);
+      font-size: 27px;
     }
     .host-summary small {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
       margin-left: 3px;
     }
     .host-event > img {
@@ -2259,7 +2248,7 @@
       min-width: 150px;
     }
     .host-event h2 {
-      font-size: var(--text-title);
+      font-size: 1.125rem;
     }
     .host-event > .button {
       margin-left: auto;
@@ -2269,7 +2258,7 @@
     }
     .host-event p,
     .host-event small {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .host-event {
       gap: 12px 14px;
@@ -2296,10 +2285,10 @@
       margin-top: 0;
     }
     .auth-form h1 {
-      font-size: var(--text-heading);
+      font-size: 25px;
     }
     .auth-lead {
-      font-size: var(--text-body);
+      font-size: 1rem;
     }
     .auth-form .form-grid {
       grid-template-columns: 1fr 1fr;
@@ -2320,7 +2309,7 @@
       padding: 20px 8px;
     }
     .demo-account small {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
     .demo-section > .list-heading > select {
       width: 100%;
@@ -2347,10 +2336,10 @@
       width: 17px;
     }
     .notification h2 {
-      font-size: var(--text-body);
+      font-size: 1rem;
     }
     .notification p {
-      font-size: var(--text-small);
+      font-size: 0.875rem;
     }
     table {
       min-width: 560px;
@@ -2367,7 +2356,7 @@
       min-width: 44px;
     }
     .compact {
-      font-size: var(--text-small);
+      font-size: 0.875rem;
     }
     .skip-link {
       left: 20px;
@@ -2379,16 +2368,16 @@
       padding: 40px 18px;
     }
     .empty :is(h1, h2) {
-      font-size: var(--text-title);
+      font-size: 1.1875rem;
     }
     .field small {
-      font-size: var(--text-small);
+      font-size: 0.875rem;
     }
     .privacy-note {
       align-items: flex-start;
     }
     .sidebar .brand small {
-      font-size: var(--text-meta);
+      font-size: 0.8125rem;
     }
   }
   @media (prefers-reduced-motion: reduce) {

@@ -487,7 +487,7 @@ export function EventEditor({ id }) {
     <>
       <Back href="#/hosting">返回主辦工作台</Back>
       <PageTitle
-        title={id ? "編輯活動" : "建立活動"}
+        title={id ? "編輯活動" : "一起，從你的想法開始"}
         subtitle={
           locked
             ? "更新活動資訊，讓參與者準備好下一次相聚。"
@@ -511,8 +511,9 @@ export function EventEditor({ id }) {
           {disabled && <Notice>活動已鎖定，無法繼續編輯。</Notice>}
           <fieldset disabled={disabled || busy}>
             <section className="form-section">
-              <div className="form-section-heading">
-                <h2>基本資料</h2>
+              <div className="section-label">
+                <span>01</span>
+                <h2>這是一場什麼活動？</h2>
               </div>
               <Field
                 label="活動名稱 *"
@@ -587,8 +588,9 @@ export function EventEditor({ id }) {
               </Field>
             </section>
             <section className="form-section">
-              <div className="form-section-heading">
-                <h2>地點與時間</h2>
+              <div className="section-label">
+                <span>02</span>
+                <h2>在哪裡，什麼時候相聚？</h2>
               </div>
               <div className="form-grid">
                 <Field label="活動地區 *" name="region" errors={errors}>
@@ -629,8 +631,9 @@ export function EventEditor({ id }) {
               </p>
             </section>
             <section className="form-section">
-              <div className="form-section-heading">
-                <h2>報名設定</h2>
+              <div className="section-label">
+                <span>03</span>
+                <h2>準備好，邀請大家加入</h2>
               </div>
               <div className="form-grid">
                 <Field

@@ -174,7 +174,7 @@ function Shell({ route, children }) {
             所有時間皆為台灣時間 UTC+8
             <br />
             情境照片：
-            <a href="/image-credits.html" target="_blank" rel="noreferrer">
+            <a href="https://unsplash.com" target="_blank" rel="noreferrer">
               Unsplash
             </a>
           </small>
