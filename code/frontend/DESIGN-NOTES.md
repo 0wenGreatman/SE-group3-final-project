@@ -17,7 +17,7 @@ Builder asks: is this activity ready to publish? Inline constraints and preview 
 Inbox asks: what changed for my applications? Unread, personal outcome rows answer it.
 Account asks: can I sign in / verify / reset? One form per task answers it.
 
-This is a local frontend demo, not backend authorization or email delivery. The original prototype remains unchanged.
+The initial local frontend demo has now been connected to the Python API and MySQL. Authorization and capacity checks run on the server; the local adapter remains test-only. Email is delivered via SMTP into the local Mailpit inbox. The original prototype remains unchanged.
 Scope follows the user-approved week-one slice; Profile editing, email changes and full waitlist invitation processing are deferred.
 
 Initial verification: inspected desktop (1440 × 900), tablet (768 × 1024) and mobile (390 × 844) screenshots. The automated visual pass had 0 failures and warned about small metadata, content continuing below the fold, and the 31px mobile greeting. No inspection rules were disabled.

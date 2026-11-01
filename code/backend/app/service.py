@@ -1,0 +1,337 @@
+from datetime import timedelta
+import hashlib
+import secrets
+import uuid
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError, InvalidHashError
+from sqlalchemy import select, func, or_, and_
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
+                     registration_values, event_values, event_status, can_review, text_error)
+
+hasher = PasswordHasher()
+DUMMY_HASH = hasher.hash("Not-a-real-account-password")
+DEMO_PASSWORD = "JoinPal-demo-2026!"
+DEMO_ACCOUNTS = [
+    dict(id="luffy", nickname="魯夫", name="蒙其 D 魯夫", email="luffy@example.com", tint="sage"),
+    dict(id="zoro", nickname="索隆", name="羅羅亞 索隆", email="zoro@example.com", tint="blue"),
+    dict(id="nami", nickname="娜美", name="娜美", email="nami@example.com", tint="peach"),
+    dict(id="sanji", nickname="香吉士", name="香吉士", email="sanji@example.com", tint="lilac"),
+]
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def password_matches(encoded, value):
+    try:
+        return hasher.verify(encoded, value)
+    except (VerificationError, InvalidHashError):
+        return False
+
+
+class Service:
+    def __init__(self, db, settings):
+        self.db, self.settings, self.t = db, settings, db.table
+
+    def current(self, conn, token, required=False, verified=False):
+        users, sessions = self.t("user"), self.t("api_session")
+        user = None
+        if token:
+            user = conn.execute(select(users).join(sessions, users.c.user_id == sessions.c.user_id)
+                                .where(sessions.c.token_hash == digest(token), sessions.c.expires_at > now(),
+                                       users.c.account_status == "ACTIVE")).mappings().first()
+        if required or verified:
+            require(user is not None, "請先登入", 401)
+        if verified:
+            require(user["email_verified_at"] is not None, "請先完成 Email 驗證", 403)
+        return user
+
+    def session(self, conn, user_id):
+        token = secrets.token_urlsafe(32)
+        conn.execute(self.t("api_session").insert().values(token_hash=digest(token), user_id=user_id,
+                     created_at=now(), expires_at=now() + timedelta(days=7)))
+        return token
+
+    def rate(self, key, maximum=60, seconds=60):
+        table, key = self.t("api_rate_limit"), digest(key)
+        with self.db.engine.begin() as conn:
+            conn.execute(mysql_insert(table).values(rate_key=key, attempts=0, expires_at=now() + timedelta(seconds=seconds))
+                         .on_duplicate_key_update(rate_key=key))
+            row = conn.execute(select(table).where(table.c.rate_key == key).with_for_update()).mappings().one()
+            expired = row["expires_at"] <= now()
+            count = 1 if expired else row["attempts"] + 1
+            allowed = count <= maximum
+            conn.execute(table.update().where(table.c.rate_key == key).values(
+                attempts=count, expires_at=now() + timedelta(seconds=seconds) if expired else row["expires_at"]))
+        return allowed
+
+    def queue(self, conn, address, subject, body):
+        conn.execute(self.t("api_mail_outbox").insert().values(mail_id=uid(), recipient=address,
+                     subject=subject, body=body, created_at=now()))
+
+    def issue(self, conn, user, purpose):
+        token = secrets.token_urlsafe(32)
+        expires = now() + timedelta(minutes=30)
+        if purpose == "VERIFY":
+            table = self.t("email_verification")
+            conn.execute(table.update().where(table.c.user_id == user["user_id"], table.c.purpose == "REGISTRATION",
+                         table.c.used_at.is_(None)).values(expires_at=now()))
+            conn.execute(table.insert().values(verification_id=uid(), user_id=user["user_id"], target_email=user["email"],
+                         purpose="REGISTRATION", token_hash=digest(token), expires_at=expires))
+            route, subject = "verify", "驗證你的 JoinPal 電子信箱"
+        else:
+            table = self.t("password_reset")
+            conn.execute(table.update().where(table.c.user_id == user["user_id"], table.c.used_at.is_(None),
+                         table.c.invalidated_at.is_(None)).values(invalidated_at=now()))
+            conn.execute(table.insert().values(reset_id=uid(), user_id=user["user_id"], target_email=user["email"],
+                         token_hash=digest(token), issued_at=now(), expires_at=expires))
+            route, subject = "reset", "重設你的 JoinPal 密碼"
+        link = f"{self.settings.frontend_url}/#/{route}/{token}"
+        self.queue(conn, user["email"], subject,
+                   f"{user['display_name']}，你好：\n\n請開啟以下連結完成操作：\n{link}\n\n連結 30 分鐘內有效，且只能使用一次。\n若非本人操作，請忽略此信。")
+
+    def register(self, values):
+        data = registration_values(values)
+        data.update(user_id=uid(), password_hash=hasher.hash(values.password))
+        with self.db.engine.begin() as conn:
+            table = self.t("user")
+            require(not conn.scalar(select(table.c.user_id).where(func.lower(table.c.email) == data["email"].lower())),
+                    "此 Email 已註冊，請登入或使用忘記密碼", 409)
+            conn.execute(table.insert().values(**data))
+            self.issue(conn, data, "VERIFY")
+            token = self.session(conn, data["user_id"])
+        self.rate(f"mail:VERIFY:{data['email'].lower()}", 1)
+        return token
+
+    def login(self, values):
+        address = email(values.email)
+        require(1 <= len(values.password) <= 64, "Email 或密碼不正確", 401)
+        with self.db.engine.begin() as conn:
+            table = self.t("user")
+            user = conn.execute(select(table).where(func.lower(table.c.email) == address.lower()).with_for_update()).mappings().first()
+            matches = password_matches(user["password_hash"] if user else DUMMY_HASH, values.password)
+            require(matches and user is not None, "Email 或密碼不正確", 401)
+            require(user["account_status"] == "ACTIVE", "帳號目前無法登入", 403)
+            return self.session(conn, user["user_id"])
+
+    def logout(self, token):
+        with self.db.engine.begin() as conn:
+            table = self.t("api_session")
+            conn.execute(table.delete().where(table.c.token_hash == digest(token or "")))
+
+    def request_mail(self, address, purpose):
+        address = email(address)
+        if not self.rate(f"mail:{purpose}:{address.lower()}", 1):
+            return
+        with self.db.engine.begin() as conn:
+            table = self.t("user")
+            user = conn.execute(select(table).where(func.lower(table.c.email) == address.lower()).with_for_update()).mappings().first()
+            if user and ((purpose == "VERIFY" and not user["email_verified_at"]) or (purpose == "RESET" and user["email_verified_at"])):
+                self.issue(conn, user, purpose)
+
+    def consume(self, token, reset=None):
+        require(len(token) <= 128, "連結無效或已過期", 400)
+        if reset:
+            errors = {}
+            if message := password_error(reset.password):
+                errors["password"] = message
+            if reset.password != reset.confirmPassword:
+                errors["confirmPassword"] = "兩次密碼不一致"
+            if errors:
+                raise Problem(next(iter(errors.values())), 422, errors)
+        table = self.t("password_reset" if reset else "email_verification")
+        users, sessions = self.t("user"), self.t("api_session")
+        with self.db.engine.begin() as conn:
+            # Lock the account first for a consistent order with login/resend/reset.
+            user_id = conn.scalar(select(table.c.user_id).where(table.c.token_hash == digest(token)))
+            require(user_id, "連結無效、已使用或已過期，請重新申請")
+            user = conn.execute(select(users).where(users.c.user_id == user_id).with_for_update()).mappings().one()
+            row = conn.execute(select(table).where(table.c.token_hash == digest(token)).with_for_update()).mappings().first()
+            require(row and row["used_at"] is None and row["expires_at"] > now() and row["target_email"] == user["email"],
+                    "連結無效、已使用或已過期，請重新申請")
+            if reset:
+                require(row["invalidated_at"] is None and user["email_verified_at"], "連結已失效，請重新申請")
+                require(not password_matches(user["password_hash"], reset.password), "新密碼不能與目前密碼相同")
+                conn.execute(users.update().where(users.c.user_id == user_id).values(password_hash=hasher.hash(reset.password)))
+                conn.execute(sessions.delete().where(sessions.c.user_id == user_id))
+                conn.execute(table.update().where(table.c.user_id == user_id, table.c.used_at.is_(None)).values(invalidated_at=now()))
+                self.queue(conn, user["email"], "你的 JoinPal 密碼已重設", "密碼已更新，先前登入已失效。若非本人操作，請立即重新設定密碼。")
+            else:
+                require(row["purpose"] == "REGISTRATION", "連結用途不符")
+                conn.execute(users.update().where(users.c.user_id == user_id).values(email_verified_at=now()))
+            conn.execute(table.update().where(table.c.token_hash == digest(token)).values(used_at=now()))
+
+    def host_ids(self, conn, event):
+        table = self.t("event_organizer")
+        return [event["owner_id"], *conn.scalars(select(table.c.user_id).where(table.c.event_id == event["event_id"], table.c.removed_at.is_(None))).all()]
+
+    def event_locked(self, conn, event_id):
+        table = self.t("event")
+        row = conn.execute(select(table).where(table.c.event_id == event_id, table.c.deleted_at.is_(None)).with_for_update()).mappings().first()
+        require(row, "找不到活動", 404)
+        return row
+
+    def approved_count(self, conn, event_id):
+        table = self.t("registration")
+        return conn.scalar(select(func.count()).select_from(table).where(table.c.event_id == event_id, table.c.status == "APPROVED"))
+
+    def reserved_count(self, conn, event_id):
+        table = self.t("waitlist_offer")
+        return conn.scalar(select(func.count()).select_from(table).where(table.c.event_id == event_id,
+                           table.c.resolved_at.is_(None), table.c.expires_at > now()))
+
+    def notify(self, conn, user_id, event_id, title, body, source):
+        conn.execute(self.t("notification").insert().values(notification_id=uid(), user_id=user_id, event_id=event_id,
+                     title=title, body=body, source_event_key=source, created_at=now()))
+
+    def save_event(self, token, values, publish, event_id=None):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            existing = self.event_locked(conn, event_id) if event_id else None
+            cats, links = self.t("category"), self.t("event_category")
+            allowed = conn.scalars(select(cats.c.category_id).where(cats.c.is_active.is_(True))).all()
+            if existing:
+                require(user["user_id"] in self.host_ids(conn, existing), "你沒有此活動的管理權限", 403)
+                require(not existing["published_at"] or can_review(existing), "已超過可編輯時間或活動無法編輯")
+                # Already published, unchanged inactive categories may be retained.
+                if existing["published_at"]:
+                    allowed += conn.scalars(select(links.c.category_id).where(links.c.event_id == event_id)).all()
+            data, categories = event_values(values, publish or bool(existing and existing["published_at"]), allowed)
+            table = self.t("event")
+            if existing and existing["published_at"]:
+                for key in ("start_at", "end_at", "registration_start_at", "approval_mode"):
+                    require(data[key] == existing[key], "發布後不得變更活動時間、報名開始與審核方式")
+                if data["registration_end_at"] != existing["registration_end_at"]:
+                    require(user["user_id"] == existing["owner_id"] and event_status(existing) == "OPEN"
+                            and data["registration_end_at"] > existing["registration_end_at"], "僅主辦可在報名中延後截止，不得縮短")
+                require(data["capacity"] >= self.approved_count(conn, event_id) + self.reserved_count(conn, event_id), "人數上限不可低於已核准與保留名額")
+                if any(data[k] != existing[k] for k in ("location", "region")):
+                    registrations = self.t("registration")
+                    source = uid()
+                    for recipient in conn.scalars(select(registrations.c.user_id).where(registrations.c.event_id == event_id, registrations.c.status.in_(ACTIVE))):
+                        self.notify(conn, recipient, event_id, "活動地點更新", f"{data['title']}：{data['region']} {data['location']}", source)
+            elif publish:
+                require(data["registration_end_at"] > now(), "報名截止已過，請更新日期後再發布")
+                data.update(published_at=now(), status="SCHEDULED")
+            if existing:
+                conn.execute(table.update().where(table.c.event_id == event_id).values(**data))
+                conn.execute(links.delete().where(links.c.event_id == event_id))
+            else:
+                event_id = uid()
+                conn.execute(table.insert().values(**data, event_id=event_id, owner_id=user["user_id"], created_by=user["user_id"]))
+            if categories:
+                conn.execute(links.insert(), [dict(event_id=event_id, category_id=c) for c in categories])
+            return event_id
+
+    def apply(self, token, event_id):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.event_locked(conn, event_id)
+            require(event["visibility"] == "PUBLIC" and event_status(event) == "OPEN", "目前不在公開報名期間")
+            require(user["user_id"] not in self.host_ids(conn, event), "主辦團隊不能報名自己管理的活動", 403)
+            table = self.t("registration")
+            require(not conn.scalar(select(table.c.registration_id).where(table.c.event_id == event_id,
+                         table.c.user_id == user["user_id"], table.c.status.in_(ACTIVE))), "你已經報名此活動", 409)
+            status = "PENDING" if event["approval_mode"] == "MANUAL" else (
+                "APPROVED" if self.approved_count(conn, event_id) + self.reserved_count(conn, event_id) < event["capacity"] else "WAITLISTED")
+            registration_id = uid()
+            conn.execute(table.insert().values(registration_id=registration_id, event_id=event_id, user_id=user["user_id"], status=status, registered_at=now()))
+            title = {"PENDING": "已送出報名", "APPROVED": "報名已核准", "WAITLISTED": "已加入候補"}[status]
+            self.notify(conn, user["user_id"], event_id, title, f"{event['title']}：{title}。", registration_id)
+            self.notify(conn, event["owner_id"], event_id, "收到新的報名", f"{user['display_name']} 已報名「{event['title']}」。", registration_id)
+            return dict(id=registration_id, status=status)
+
+    def review(self, token, registration_id, decision, reason):
+        require(decision in ("APPROVED", "REJECTED"), "不支援的審核結果", 422)
+        if decision == "REJECTED" and (message := text_error(reason, 1, 500, True)):
+            raise Problem(message, 422, {"reason": message})
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            table = self.t("registration")
+            event_id = conn.scalar(select(table.c.event_id).where(table.c.registration_id == registration_id))
+            require(event_id, "找不到報名紀錄", 404)
+            event = self.event_locked(conn, event_id)
+            require(user["user_id"] in self.host_ids(conn, event), "你沒有此活動的管理權限", 403)
+            require(can_review(event), "簽到已開啟或活動無法審核")
+            row = conn.execute(select(table).where(table.c.registration_id == registration_id).with_for_update()).mappings().one()
+            require(row["status"] == "PENDING", "這筆申請已經處理", 409)
+            status = decision if decision == "REJECTED" else (
+                "APPROVED" if self.approved_count(conn, event_id) + self.reserved_count(conn, event_id) < event["capacity"] else "WAITLISTED")
+            reason = clean(reason) if status == "REJECTED" else ""
+            conn.execute(table.update().where(table.c.registration_id == registration_id).values(status=status, reason=reason, reviewed_by=user["user_id"], reviewed_at=now()))
+            title = {"APPROVED": "報名已核准", "REJECTED": "報名未通過", "WAITLISTED": "審核通過，已加入候補"}[status]
+            self.notify(conn, row["user_id"], event_id, title, f"{event['title']}：{reason or title}。", f"review:{registration_id}")
+            return status
+
+    def mark_read(self, token, notification_id=None):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            table = self.t("notification")
+            query = table.update().where(table.c.user_id == user["user_id"], table.c.read_at.is_(None))
+            if notification_id:
+                query = query.where(table.c.notification_id == notification_id)
+            conn.execute(query.values(read_at=now()))
+
+    def public_user(self, user, private=False, self_view=False):
+        result = dict(id=user["user_id"], nickname=user["display_name"], tint="sage")
+        if private or self_view:
+            result.update(name=user["real_name"], email=user["email"], gender=user["gender"])
+        if self_view:
+            result.update(birthday=user["birth_date"].isoformat(), verified=bool(user["email_verified_at"]), active=user["account_status"] == "ACTIVE")
+        return result
+
+    def snapshot(self, token):
+        # Consistent snapshot prevents mismatched counts/rows if a review commits mid-read.
+        with self.db.engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+            with conn.begin():
+                return self._snapshot(conn, token)
+
+    def _snapshot(self, conn, token):
+        user = self.current(conn, token)
+        user_id = user["user_id"] if user else ""
+        events, orgs, cats, regs, users, notes = [self.t(t) for t in ("event", "event_organizer", "event_category", "registration", "user", "notification")]
+        managed = set(conn.scalars(select(events.c.event_id).where(events.c.owner_id == user_id)).all())
+        managed.update(conn.scalars(select(orgs.c.event_id).where(orgs.c.user_id == user_id, orgs.c.removed_at.is_(None))).all())
+        visible = conn.execute(select(events).where(events.c.deleted_at.is_(None), or_(
+            and_(events.c.visibility == "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"),
+            events.c.event_id.in_(managed)))).mappings().all()
+        event_ids = [e["event_id"] for e in visible]
+        links = conn.execute(select(cats).where(cats.c.event_id.in_(event_ids))).mappings().all()
+        teams = conn.execute(select(orgs).where(orgs.c.event_id.in_(event_ids), orgs.c.removed_at.is_(None))).mappings().all()
+        counts = dict(conn.execute(select(regs.c.event_id, func.count()).where(regs.c.event_id.in_(event_ids), regs.c.status == "APPROVED").group_by(regs.c.event_id)).all())
+        own_rows = conn.execute(select(regs).where(regs.c.event_id.in_(event_ids), or_(regs.c.user_id == user_id, regs.c.event_id.in_(managed)))).mappings().all() if user else []
+        waiting = conn.execute(select(regs.c.registration_id, regs.c.event_id).where(regs.c.event_id.in_(event_ids), regs.c.status == "WAITLISTED")
+                               .order_by(regs.c.registered_at, regs.c.registration_id)).all()
+        ranks, seen = {}, {}
+        for rid, eid in waiting:
+            seen[eid] = seen.get(eid, 0) + 1
+            ranks[rid] = seen[eid]
+        private_ids = {r["user_id"] for r in own_rows if r["event_id"] in managed}
+        needed = {e["owner_id"] for e in visible} | {r["user_id"] for r in own_rows} | {user_id}
+        user_rows = conn.execute(select(users).where(users.c.user_id.in_(needed))).mappings().all()
+        notifications = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings().all() if user else []
+        return dict(
+            source="api", serverTime=millis(now()), user=self.public_user(user, self_view=True) if user else None,
+            users=[self.public_user(u, private=u["user_id"] in private_ids) for u in user_rows],
+            events=[dict(id=e["event_id"], ownerId=e["owner_id"], title=e["title"], description=e["description"] or "",
+                         region=e["region"] or "", location=e["location"] or "", type=e["event_type"] or "",
+                         approvalMode=e["approval_mode"] or "", visibility=e["visibility"], capacity=e["capacity"],
+                         publishedAt=millis(e["published_at"]), startAt=millis(e["start_at"]), endAt=millis(e["end_at"]),
+                         regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
+                         registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e), approvedCount=counts.get(e["event_id"], 0),
+                         categories=[c["category_id"] for c in links if c["event_id"] == e["event_id"]],
+                         cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
+                         art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],
+            registrations=[dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"],
+                                appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"])) for r in own_rows],
+            notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
+                                createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in notifications],
+            devTools=self.settings.dev_tools, demoAccounts=DEMO_ACCOUNTS if self.settings.dev_tools else [],
+            mailpitUrl=self.settings.mailpit_url if self.settings.dev_tools else None,
+        )

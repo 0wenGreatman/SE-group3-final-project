@@ -1,12 +1,12 @@
-# JoinPal 前端初版
+# JoinPal React 前端
 
-React + JavaScript + Vite，依第一週公開招募與報名流程製作。採用新的響應式介面，原始 `mockups/index.html` 保留作為參考。
-
-目前可在同一瀏覽器完成流程 A。帳號、活動、報名、通知及示範信件儲存於 localStorage；登入狀態儲存於 sessionStorage。**目前沒有串接 Python、MySQL、真實寄信服務或 Railway。**
+React + JavaScript + Vite，已連接 Python FastAPI 與 MySQL。活動、帳號、報名與通知皆透過 `/api` 讀寫；重新整理或換瀏覽器仍可讀取伺服器資料。原始 `mockups/index.html` 保留作為設計參考。
 
 ## 本機啟動
 
-建議使用 Node.js 22.12 以上版本；本次驗證環境為 Node.js 22.21.1。
+先依 [後端說明](../backend/README.md) 啟動 MySQL、Mailpit 與 Python API；首次可執行 `code/backend/setup.ps1`，之後執行 `code/backend/run.ps1`。
+
+另開終端機：
 
 ```powershell
 cd C:\Code\SE-group3-final-project\code\frontend
@@ -14,77 +14,62 @@ npm ci
 npm run dev
 ```
 
-開啟終端機印出的網址，預設為 http://127.0.0.1:5173/ 。不需要 `.env`、資料庫或寄信帳號。
+Node.js 建議 22.12 以上。日常只需 `npm run dev`；Windows 上執行 `npm ci` 前應先按 `Ctrl+C` 停止 Vite，以免 Rolldown 被鎖定造成 `EPERM unlink`。
 
-日常啟動只需 `npm run dev`；首次安裝或依賴更新後才需要 `npm ci`。Windows 上重新安裝前，請先在執行 `dev` 或 `preview` 的終端機按 `Ctrl+C` 停止服務，否則使用中的 Rolldown `.node` 檔案可能造成 `EPERM unlink`。
+網站預設為 http://127.0.0.1:5173/ ，`vite.config.js` 將 `/api` 代理至 http://127.0.0.1:8000 。前端不需要資料庫密碼或 `.env`。登入採 HttpOnly Cookie；後端離線時會顯示重新連線，不會退回模擬資料。
+
+## 流程 A 驗收
+
+「開發測試工具」可切換測試角色與開啟 Mailpit。初始密碼皆為 `JoinPal-demo-2026!`，切換按鈕也會呼叫真正的登入 API。
+
+| 帳號                | 用途                                 |
+| ------------------- | ------------------------------------ |
+| `luffy@example.com` | 魯夫，出海一日遊、冒險裝備工作坊主辦 |
+| `zoro@example.com`  | 索隆，參與者                         |
+| `nami@example.com`  | 娜美，海岸健走、讀書會主辦           |
+| `sanji@example.com` | 香吉士，其他主辦及預設待審者         |
+
+1. 註冊新帳號，到 [Mailpit](http://127.0.0.1:8025/) 開啟對應驗證信，點擊連結並確認驗證。
+2. 已驗證帳號建立草稿或發布公開活動；重新整理後確認資料仍存在。
+3. 索隆依分類／關鍵字搜尋，報名 Auto 活動後查看已核准。
+4. 索隆報名「冒險裝備工作坊」後為待審核；切換魯夫至主辦工作台核准／拒絕，再切回索隆查看結果及通知。
+5. 報名額滿的海岸健走，確認候補狀態與順位。
+6. 從忘記密碼申請重設，至 Mailpit 開啟連結；重設成功後使用新密碼登入。
+
+本機 Mailpit 只接收測試信件，尚未串接外部寄信服務。舊版 localStorage 的帳號、活動不會自動匯入 MySQL，也不會被清除。資料庫沒有網頁一鍵重置功能。
+
+## 程式結構
+
+| 檔案                                    | 用途                                                 |
+| --------------------------------------- | ---------------------------------------------------- |
+| `src/App.jsx`                           | 路由、非同步讀取與刷新、連線錯誤、登入狀態及操作回饋 |
+| `src/repository.js`                     | HTTP API adapter；唯一正式資料來源                   |
+| `src/pages/Explore.jsx`                 | 探索、詳情、我的報名、通知                           |
+| `src/pages/Hosting.jsx`                 | 活動表單、主辦工作台及審核                           |
+| `src/pages/Account.jsx`                 | 註冊／登入／驗證／重設及開發工具                     |
+| `src/domain.js`                         | 前端欄位檢查、顯示狀態、篩選；後端仍重新驗證         |
+| `src/mock-repository.js`、`src/seed.js` | 舊本機資料層，只供回歸測試，不載入網站               |
+| `src/ui.jsx`、`src/styles.css`          | 共用元件與響應式樣式                                 |
+
+公開人數與個人候補順位由 API 回傳，前端不需要下載全站的報名者個資。API 的 `{message, fields}` 錯誤會顯示在表單或操作對話框。登入後與資料異動後會重新讀取，背景每 15 秒刷新一次。
+
+## 檢查
 
 ```powershell
 npm test
 npm run build
-npm run preview
 ```
 
-`build` 產生 `dist/`；`preview` 用於本機確認正式建置，並非正式部署伺服器。頁面使用 hash 路由，重新整理子頁面不需要伺服器額外處理路由。
+13 項前端規則與舊 mock 回歸測試已通過；後端另有 12 項使用真實 MySQL／SMTP 的整合測試。Playwright CLI 用於實際操作網頁、核對 `/api` 請求與顯示結果。截圖位於根目錄 `output/playwright/`，不納入 git。
 
-## 流程 A 驗收
+`npm run preview` 可以預覽 build 並代理 API；不是正式部署伺服器。尚未部署 Railway。私人房間、完整邀請／遞補、簽到、投票、評價、管理後台仍不在本次範圍。
 
-左側「前端試用工具」可切換測試帳號、查看示範收件匣、重置本機資料；手機版請先開啟右上選單。資料重置只影響本專案的 localStorage / sessionStorage key。
-
-| 帳號                | 用途                                 |
-| ------------------- | ------------------------------------ |
-| `luffy@example.com` | 魯夫，出海一日遊與冒險裝備工作坊主辦 |
-| `zoro@example.com`  | 索隆，參與者                         |
-| `nami@example.com`  | 娜美，海岸健走與讀書會主辦           |
-| `sanji@example.com` | 香吉士，其他活動主辦及預設待審者     |
-
-預設密碼均為 `JoinPal-demo-2026!`。試用工具可直接切換上述帳號，亦可從登入頁輸入帳密；若重設過密碼，應使用新密碼。
-
-1. **註冊與驗證**：建立新帳號，填寫真實姓名、暱稱、Email、密碼、生日、性別。到試用工具的示範收件匣開啟驗證連結，再確認驗證。未驗證前無法建立或報名活動。
-2. **主辦建立發布**：以魯夫或已驗證的新帳號進入「發起一場活動」，填寫分類、地區、地點、時間、容量及 Auto / Manual 模式；可先存草稿，再發布。發布後會出現在探索頁及主辦工作台。
-3. **搜尋與 Auto 報名**：切換索隆，以分類／關鍵字／地區／日期尋找活動；報名「出海一日遊」，確認後應顯示已核准，且人數增加。在「我的報名」及「通知中心」可看到結果。
-4. **Manual 待審與核准**：索隆報名「冒險裝備工作坊」，狀態為待審核且不占名額。切換魯夫 → 主辦工作台 → 管理該活動 → 核准索隆。切回索隆後查看已核准與通知。拒絕時必須填寫原因，報名者可看到原因。
-5. **額滿候補**：索隆報名已滿 2 人的「海岸健走，慢慢走就好」，應進入候補並顯示順位，不增加已核准人數。Manual 核准時若已額滿，也會轉候補。
-6. **忘記密碼**：登入頁申請重設密碼，在示範收件匣開啟連結；成功後原登入狀態失效，使用新密碼重新登入。驗證與重設連結限一次使用、30 分鐘有效，重新寄發會撤銷舊連結。
-
-預設活動日期依首次初始化當日產生。若過幾天再演練導致報名截止，可由試用工具重置。
-
-## 已實作的主要規則
-
-- FORM 欄位驗證：18 歲、密碼 15–64 字元、分類 1–3 項、容量 1–9,999，以及必填、字數、日期與 Email 格式。
-- 台灣時間 UTC+8：報名開始 < 報名截止 ≤ 活動開始前 90 分鐘；活動開始 < 結束。審核與發布後可編輯範圍另依活動開始前 30 分鐘截止判定。
-- 主辦／協辦不能報名自己的活動；有效報名不得重複。待審與候補不占正式名額。
-- 活動列表的多分類採 OR 篩選且去重，支援關鍵字、地區、活動類型、日期範圍及排序。
-- 已發布活動限制修改開始／結束時間、報名開始及核准方式；容量不能小於已核准人數；報名截止可在規定時間內延長。地點／地區異動會產生通知。
-- 主辦名單提供真實姓名、暱稱、Email、性別；不顯示生日。
-
-## 程式分工與後續串接
-
-| 檔案                           | 用途                                         |
-| ------------------------------ | -------------------------------------------- |
-| `src/App.jsx`                  | 路由、登入狀態、導覽與操作回饋               |
-| `src/pages/Explore.jsx`        | 探索、活動詳情、我的報名、通知               |
-| `src/pages/Hosting.jsx`        | 活動表單、工作台、名單審核                   |
-| `src/pages/Account.jsx`        | 註冊／登入／驗證／密碼重設、試用工具         |
-| `src/domain.js`                | 表單規則、時間、狀態及純函式                 |
-| `src/repository.js`            | 本機資料操作介面，未來替換成 Python API 呼叫 |
-| `src/seed.js`                  | 測試帳號與情境資料                           |
-| `src/ui.jsx`、`src/styles.css` | 共用元件及響應式樣式                         |
-| `tests/flow-a.test.js`         | 13 項規則與流程測試                          |
-
-後端串接時，將 `register`、`login`、`requestMail`、`verify`、`resetPassword`、`saveEvent`、`apply`、`review`、`markRead` 等操作對應到伺服器 API，並將現在同步的讀取／操作改為非同步狀態。API 路徑與 schema 尚未凍結。
-
-目前權限與容量檢查只是讓前端演練符合規則，不能作為正式安全控制；localStorage 不提供跨裝置同步或多使用者交易鎖定。正式帳密驗證、寄信、token、授權、MySQL 交易及併發名額檢查均須由 Python 後端實作。正式部署時須移除示範收件匣與直接切換帳號功能。
-
-本次不包含完整私人房間／邀請、候補邀請遞補、簽到、投票、評價、後台管理、個人資料修改與換信箱。
-
-## 規格與驗證紀錄
+## 規格
 
 - [PRD](../../_bmad-output/planning-artifacts/prds/prd-SE-final-project-2026-10-24/prd.md)
-- [FORM 欄位規格](../../_bmad-output/planning-artifacts/prds/prd-SE-final-project-2026-10-24/form-field-spec.md)
-- [原始介面參考](../../_bmad-output/planning-artifacts/ux-designs/ux-SE-final-project-2026-10-25/mockups/index.html)
-- [視覺設計決策](DESIGN-NOTES.md)
-
-自動化測試涵蓋註冊／驗證、重複報名與主協辦限制、Auto、Manual、候補、拒絕再報名、截止邊界、欄位格式、活動編輯通知、篩選、密碼重設與 token 有效期。實際瀏覽器另走過註冊驗證、新建並發布活動、搜尋及 Auto 報名、Manual 審核與通知、額滿候補；檢查桌機 1440px、平板 768px、手機 390px 的畫面。檢查截圖在根目錄 `output/playwright/`，不納入 git。
+- [FORM](../../_bmad-output/planning-artifacts/prds/prd-SE-final-project-2026-10-24/form-field-spec.md)
+- [原始介面](../../_bmad-output/planning-artifacts/ux-designs/ux-SE-final-project-2026-10-25/mockups/index.html)
+- [視覺設計紀錄](DESIGN-NOTES.md)
 
 ## 圖片與字型
 

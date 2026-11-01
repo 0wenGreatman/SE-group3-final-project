@@ -1,0 +1,184 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
+from .config import Settings
+from .db import Database
+from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput
+from .mail import deliver_pending
+from .service import Service
+
+COOKIE = "joinpal_session"
+logger = logging.getLogger(__name__)
+
+
+def create_app(settings=None):
+    settings = settings or Settings()
+    settings.validate()
+    db = Database(settings.database_url)
+    service = Service(db, settings)
+
+    async def mail_worker():
+        while True:
+            try:
+                await run_in_threadpool(deliver_pending, db, settings)
+            except SQLAlchemyError:
+                logger.warning("Mail worker cannot reach database; will retry")
+            await asyncio.sleep(5)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        db.reflect()
+        require("api_session" in db.meta.tables, "Run python -m app.cli migrate first", 503)
+        worker = asyncio.create_task(mail_worker())
+        yield
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+        db.engine.dispose()
+
+    app = FastAPI(title="JoinPal API", version="0.1.0", lifespan=lifespan)
+    app.state.db, app.state.service, app.state.settings = db, service, settings
+
+    @app.exception_handler(Problem)
+    async def problem(_, error):
+        return JSONResponse(status_code=error.status, content={"message": error.message, "fields": error.fields})
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_, error):
+        # Do not return Pydantic's `input`: it can contain passwords or tokens.
+        fields = {str(e["loc"][-1]): "欄位格式不正確或包含不支援的欄位" for e in error.errors()}
+        return JSONResponse(status_code=422, content={"message": "請檢查表單欄位", "fields": fields})
+
+    @app.exception_handler(IntegrityError)
+    async def conflict(_, error):
+        return JSONResponse(status_code=409, content={"message": "資料已存在或狀態已變更，請重新整理後再試"})
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(_, error):
+        logger.warning("Database operation failed (%s)", type(error).__name__)
+        return JSONResponse(status_code=503, content={"message": "資料庫暫時無法使用，請稍後重試"})
+
+    @app.middleware("http")
+    async def guard(request, call_next):
+        if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            if request.headers.get("x-joinpal-request") != "1" or (origin and origin not in settings.allowed_origins):
+                return JSONResponse(status_code=403, content={"message": "請從 JoinPal 網站操作"})
+            if int(request.headers.get("content-length", "0") or 0) > 65536:
+                return JSONResponse(status_code=413, content={"message": "請求內容過大"})
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        return response
+
+    def token(request):
+        return request.cookies.get(COOKIE)
+
+    def throttle(request, label, maximum=30):
+        ip = request.client.host if request.client else "unknown"
+        require(service.rate(f"{label}:{ip}", maximum, 300), "操作太頻繁，請稍後再試", 429)
+
+    def set_session(response, value):
+        response.set_cookie(COOKIE, value, max_age=7 * 86400, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/api")
+
+    @app.get("/api/health")
+    def health():
+        with db.engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"status": "ok", "database": "mysql"}
+
+    @app.get("/api/state")
+    def state(request: Request):
+        return service.snapshot(token(request))
+
+    @app.post("/api/auth/register", status_code=201)
+    def register(values: RegistrationInput, request: Request, response: Response):
+        throttle(request, "register", 60)
+        session = service.register(values)
+        service.logout(token(request))
+        set_session(response, session)
+        return {"ok": True}
+
+    @app.post("/api/auth/login")
+    def login(values: LoginInput, request: Request, response: Response):
+        throttle(request, "login", 60)
+        session = service.login(values)
+        service.logout(token(request))
+        set_session(response, session)
+        return {"ok": True}
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request, response: Response):
+        service.logout(token(request))
+        response.delete_cookie(COOKIE, path="/api")
+        return {"ok": True}
+
+    @app.post("/api/auth/verification-email")
+    def verification_email(values: MailInput, request: Request):
+        throttle(request, "mail", 60)
+        service.request_mail(values.email, "VERIFY")
+        return {"message": "若此信箱符合條件，驗證信已排入寄送"}
+
+    @app.post("/api/auth/password-email")
+    def password_email(values: MailInput, request: Request):
+        throttle(request, "mail", 60)
+        service.request_mail(values.email, "RESET")
+        return {"message": "若此信箱符合條件，重設信已排入寄送"}
+
+    @app.post("/api/auth/verify")
+    def verify(values: TokenInput, request: Request):
+        throttle(request, "token", 60)
+        service.consume(values.token)
+        return {"ok": True}
+
+    @app.post("/api/auth/reset-password")
+    def reset_password(values: ResetInput, request: Request, response: Response):
+        throttle(request, "token", 60)
+        service.consume(values.token, values)
+        response.delete_cookie(COOKIE, path="/api")
+        return {"ok": True}
+
+    @app.post("/api/events", status_code=201)
+    def create_event(values: EventWrite, request: Request):
+        return {"id": service.save_event(token(request), values.values, values.publish)}
+
+    @app.put("/api/events/{event_id}")
+    def edit_event(event_id: str, values: EventWrite, request: Request):
+        return {"id": service.save_event(token(request), values.values, values.publish, event_id)}
+
+    @app.post("/api/events/{event_id}/registrations", status_code=201)
+    def apply(event_id: str, request: Request):
+        return service.apply(token(request), event_id)
+
+    @app.post("/api/registrations/{registration_id}/review")
+    def review(registration_id: str, values: ReviewInput, request: Request):
+        return {"status": service.review(token(request), registration_id, values.decision, values.reason)}
+
+    @app.post("/api/notifications/read-all")
+    def read_all(request: Request):
+        service.mark_read(token(request))
+        return {"ok": True}
+
+    @app.post("/api/notifications/{notification_id}/read")
+    def read_one(notification_id: str, request: Request):
+        service.mark_read(token(request), notification_id)
+        return {"ok": True}
+
+    # Optional same-origin production serving after `npm run build`.
+    frontend = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if frontend.exists():
+        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
+    return app
+
+
+app = create_app()

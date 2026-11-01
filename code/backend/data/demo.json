@@ -1,0 +1,257 @@
+{
+  "schema": 1,
+  "users": [
+    {
+      "id": "luffy",
+      "name": "蒙其 D 魯夫",
+      "nickname": "魯夫",
+      "email": "luffy@example.com",
+      "gender": "MALE",
+      "birthday": "2000-05-05",
+      "tint": "sage",
+      "verified": true,
+      "active": true,
+      "demo": true,
+      "sessionVersion": 0
+    },
+    {
+      "id": "zoro",
+      "name": "羅羅亞 索隆",
+      "nickname": "索隆",
+      "email": "zoro@example.com",
+      "gender": "MALE",
+      "birthday": "2000-11-11",
+      "tint": "blue",
+      "verified": true,
+      "active": true,
+      "demo": true,
+      "sessionVersion": 0
+    },
+    {
+      "id": "nami",
+      "name": "娜美",
+      "nickname": "娜美",
+      "email": "nami@example.com",
+      "gender": "FEMALE",
+      "birthday": "2000-07-03",
+      "tint": "peach",
+      "verified": true,
+      "active": true,
+      "demo": true,
+      "sessionVersion": 0
+    },
+    {
+      "id": "sanji",
+      "name": "香吉士",
+      "nickname": "香吉士",
+      "email": "sanji@example.com",
+      "gender": "MALE",
+      "birthday": "2000-03-02",
+      "tint": "lilac",
+      "verified": true,
+      "active": true,
+      "demo": true,
+      "sessionVersion": 0
+    }
+  ],
+  "events": [
+    {
+      "id": "sea",
+      "title": "出海一日遊",
+      "subtitle": "把城市留在身後，一起去看看海。",
+      "region": "基隆市",
+      "location": "八斗子漁港集合處",
+      "categories": [
+        "CAT-006",
+        "CAT-007"
+      ],
+      "approvalMode": "AUTO",
+      "capacity": 8,
+      "art": "sea",
+      "ownerId": "luffy",
+      "cohostIds": [],
+      "description": "沿著海岸出發，把忙碌留在岸上。這是一場給喜歡海、也想認識新朋友的人的輕旅行。\n\n09:00 八斗子漁港集合、自我介紹\n09:30 沿岸散步，觀察潮間帶與港灣\n12:00 自備午餐與交流\n14:00 自由拍照後返回集合處\n\n請自備飲水、防曬與舒適的鞋。活動免費，交通與餐食請自行安排；天候不佳時由主辦另行通知。",
+      "type": "SOCIAL",
+      "visibility": "PUBLIC",
+      "startAt": 1794099600000,
+      "endAt": 1794121200000,
+      "regStartAt": 1793322000000,
+      "regEndAt": 1794092400000,
+      "publishedAt": 1793376000000,
+      "status": null
+    },
+    {
+      "id": "workshop",
+      "title": "冒險裝備工作坊",
+      "subtitle": "在下一段旅程之前，先學會好好準備。",
+      "region": "臺北市",
+      "location": "大安區和平東路二段 50 號，共享空間",
+      "categories": [
+        "CAT-001",
+        "CAT-006",
+        "CAT-003"
+      ],
+      "approvalMode": "MANUAL",
+      "capacity": 12,
+      "art": "camp",
+      "ownerId": "luffy",
+      "cohostIds": [],
+      "description": "一起認識戶外活動的基礎裝備，從背包整理到行前規劃，交換各自的經驗。\n\n帶上你的背包與平常使用的裝備即可，沒有裝備也歡迎旁聽。現場分組交流，不需要事先具備登山經驗。\n\n本活動採人工審核，送出報名後請留意站內通知。",
+      "type": "FORMAL",
+      "visibility": "PUBLIC",
+      "startAt": 1794186000000,
+      "endAt": 1794207600000,
+      "regStartAt": 1793322000000,
+      "regEndAt": 1794178800000,
+      "publishedAt": 1793289600000,
+      "status": null
+    },
+    {
+      "id": "hike",
+      "title": "海岸健走，慢慢走就好",
+      "subtitle": "一段不趕路的海岸線，幾個聊得來的人。",
+      "region": "新北市",
+      "location": "福隆車站前廣場",
+      "categories": [
+        "CAT-005",
+        "CAT-006"
+      ],
+      "approvalMode": "AUTO",
+      "capacity": 2,
+      "art": "hike",
+      "ownerId": "nami",
+      "cohostIds": [],
+      "description": "沿著海岸步道輕鬆走走，單程約 3 公里，沿途安排休息與拍照。\n\n請自備水壺、帽子與雨具。活動適合一般體力的成年人，目前正取已額滿，仍可登記候補。",
+      "type": "SOCIAL",
+      "visibility": "PUBLIC",
+      "startAt": 1794272400000,
+      "endAt": 1794294000000,
+      "regStartAt": 1793322000000,
+      "regEndAt": 1794265200000,
+      "publishedAt": 1793203200000,
+      "status": null
+    },
+    {
+      "id": "books",
+      "title": "讀書會：在故事裡相遇",
+      "subtitle": "帶一本最近喜歡的書，也帶一點你的故事。",
+      "region": "臺中市",
+      "location": "西區向上路一段 20 號，二樓閱讀室",
+      "categories": [
+        "CAT-008",
+        "CAT-007"
+      ],
+      "approvalMode": "MANUAL",
+      "capacity": 10,
+      "art": "books",
+      "ownerId": "nami",
+      "cohostIds": [],
+      "description": "沒有指定書單，每個人帶一本想分享的書。從一段打動你的文字開始，認識彼此不同的生活。\n\n每人約 10 分鐘分享，接著自由討論。歡迎只想聆聽的新朋友，飲料請自備。",
+      "type": "FORMAL",
+      "visibility": "PUBLIC",
+      "startAt": 1794358800000,
+      "endAt": 1794380400000,
+      "regStartAt": 1793322000000,
+      "regEndAt": 1794351600000,
+      "publishedAt": 1793116800000,
+      "status": null
+    },
+    {
+      "id": "games",
+      "title": "揪團放鬆，桌遊開一局",
+      "subtitle": "放下工作訊息，抽一張新的冒險。",
+      "region": "臺北市",
+      "location": "中山區民生西路 45 號，社區活動室",
+      "categories": [
+        "CAT-004",
+        "CAT-007"
+      ],
+      "approvalMode": "AUTO",
+      "capacity": 16,
+      "art": "games",
+      "ownerId": "sanji",
+      "cohostIds": [],
+      "description": "從簡單的破冰遊戲開始，再分桌體驗策略與合作桌遊。新手不用擔心，現場有人教學。\n\n桌遊由主辦提供，不收場地費。請準時到場，讓每一桌都能順利開始。",
+      "type": "SOCIAL",
+      "visibility": "PUBLIC",
+      "startAt": 1794531600000,
+      "endAt": 1794553200000,
+      "regStartAt": 1793322000000,
+      "regEndAt": 1794524400000,
+      "publishedAt": 1793030400000,
+      "status": null
+    },
+    {
+      "id": "talk",
+      "title": "旅行故事交換所",
+      "subtitle": "不用走得很遠，也能聽見很大的世界。",
+      "region": "高雄市",
+      "location": "鹽埕區大勇路 18 號，交流空間",
+      "categories": [
+        "CAT-002",
+        "CAT-007",
+        "CAT-009"
+      ],
+      "approvalMode": "AUTO",
+      "capacity": 20,
+      "art": "talk",
+      "ownerId": "sanji",
+      "cohostIds": [],
+      "description": "每個人的旅程都有一段值得分享的故事。這次我們從台灣的小旅行聊起，交換路線、照片與難忘的相遇。\n\n自由分享，不需準備簡報。歡迎一個人來，帶著新靈感回家。",
+      "type": "FORMAL",
+      "visibility": "PUBLIC",
+      "startAt": 1794704400000,
+      "endAt": 1794726000000,
+      "regStartAt": 1793322000000,
+      "regEndAt": 1794697200000,
+      "publishedAt": 1792944000000,
+      "status": null
+    }
+  ],
+  "registrations": [
+    {
+      "id": "seed-1",
+      "eventId": "sea",
+      "userId": "nami",
+      "status": "APPROVED",
+      "appliedAt": 1793433600000,
+      "reason": ""
+    },
+    {
+      "id": "seed-2",
+      "eventId": "sea",
+      "userId": "sanji",
+      "status": "APPROVED",
+      "appliedAt": 1793437200000,
+      "reason": ""
+    },
+    {
+      "id": "seed-3",
+      "eventId": "hike",
+      "userId": "luffy",
+      "status": "APPROVED",
+      "appliedAt": 1793440800000,
+      "reason": ""
+    },
+    {
+      "id": "seed-4",
+      "eventId": "hike",
+      "userId": "sanji",
+      "status": "APPROVED",
+      "appliedAt": 1793444400000,
+      "reason": ""
+    },
+    {
+      "id": "seed-5",
+      "eventId": "workshop",
+      "userId": "sanji",
+      "status": "PENDING",
+      "appliedAt": 1793448000000,
+      "reason": ""
+    }
+  ],
+  "notifications": [],
+  "mails": [],
+  "mailRequests": {},
+  "createdAt": 1793462400000
+}

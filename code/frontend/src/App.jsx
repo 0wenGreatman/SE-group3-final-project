@@ -36,7 +36,7 @@ import { Hosting, ManageEvent, EventEditor } from "./pages/Hosting.jsx";
 import { AuthPage, DemoTools } from "./pages/Account.jsx";
 
 function Shell({ route, children }) {
-  const { state, api, refresh, toast } = useApp();
+  const { state, api, run } = useApp();
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [route]);
   const unread = state.notifications.filter(
@@ -113,10 +113,12 @@ function Shell({ route, children }) {
               總有人想和你一起。
             </p>
           </div>
-          <a href="#/demo" className="demo-link">
-            <FlaskConical size={16} />
-            前端試用工具 <ArrowUpRight size={14} />
-          </a>
+          {state.devTools && (
+            <a href="#/demo" className="demo-link">
+              <FlaskConical size={16} />
+              開發測試工具 <ArrowUpRight size={14} />
+            </a>
+          )}
           {state.user ? (
             <div className="user-row">
               <Avatar user={state.user} />
@@ -129,11 +131,8 @@ function Shell({ route, children }) {
               <button
                 className="icon-button"
                 aria-label="登出"
-                onClick={() => {
-                  api.logout();
-                  refresh();
-                  toast("已登出");
-                  go("/");
+                onClick={async () => {
+                  if (await run(() => api.logout(), "已登出")) go("/");
                 }}
               >
                 <LogOut size={17} />
@@ -161,10 +160,12 @@ function Shell({ route, children }) {
                 ? "主辦"
                 : "你的旅程"}
           </span>
-          <a href="#/demo">
-            <span className="demo-dot" />
-            前端試用版<span className="desktop-only">・資料僅存於此瀏覽器</span>
-          </a>
+          {state.devTools && (
+            <a href="#/demo">
+              <span className="demo-dot" />
+              開發測試版<span className="desktop-only">・資料已連線</span>
+            </a>
+          )}
         </div>
         {children}
         <footer>
@@ -185,23 +186,31 @@ function Shell({ route, children }) {
 }
 export default function App() {
   const [route, setRoute] = useState(() => location.hash.slice(1) || "/");
-  const [api] = useState(() => createRepository(localStorage, sessionStorage));
+  const [api] = useState(() => createRepository());
   const [state, setState] = useState(null);
   const [fatal, setFatal] = useState("");
   const [now, setNow] = useState(Date.now());
   const [message, setMessage] = useState("");
   const [operationError, setOperationError] = useState("");
   const toastTimer = useRef(null);
+  const refreshSequence = useRef(0);
+  const clockOffset = useRef(0);
   const toast = (text) => {
     setMessage(text);
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setMessage(""), 4500);
   };
-  const refresh = () => {
+  const refresh = async () => {
+    const sequence = ++refreshSequence.current;
     try {
-      setState(api.snapshot());
+      const next = await api.snapshot();
+      if (sequence !== refreshSequence.current) return;
+      clockOffset.current = next.serverTime - Date.now();
+      setNow(next.serverTime);
+      setState(next);
       setFatal("");
     } catch (e) {
+      if (sequence !== refreshSequence.current) return;
       setFatal(e.message);
     }
   };
@@ -213,7 +222,7 @@ export default function App() {
       window.scrollTo({ top: 0 });
     };
     const timer = setInterval(() => {
-      setNow(Date.now());
+      setNow(Date.now() + clockOffset.current);
       refresh();
     }, 15000);
     window.addEventListener("storage", listener);
@@ -240,14 +249,14 @@ export default function App() {
       verify: "驗證信箱",
       forgot: "忘記密碼",
       reset: "重設密碼",
-      demo: "前端試用工具",
+      demo: "開發測試工具",
     };
     document.title = `${titles[route.split("/")[1]?.split("?")[0]] || "活動與揪團"} | JoinPal`;
   }, [route]);
   const run = async (fn, success) => {
     try {
       const result = await fn();
-      refresh();
+      await refresh();
       if (success) toast(success);
       return result;
     } catch (e) {
@@ -258,22 +267,9 @@ export default function App() {
   if (fatal)
     return (
       <div className="fatal">
-        <h1>暫時無法讀取本機資料</h1>
+        <h1>暫時無法連線到伺服器</h1>
         <Notice error>{fatal}</Notice>
-        <Button
-          onClick={() => {
-            if (window.confirm("這會清除本機示範資料，確定重置？")) {
-              try {
-                api.resetDemo();
-                refresh();
-              } catch (e) {
-                setFatal(e.message);
-              }
-            }
-          }}
-        >
-          重置本機示範資料
-        </Button>
+        <Button onClick={refresh}>重新連線</Button>
       </div>
     );
   if (!state)
@@ -323,7 +319,7 @@ export default function App() {
     );
   else if (/^\/(login|register|forgot|reset|verify)(\/|$)/.test(path))
     page = <AuthPage route={route} />;
-  else if (path === "/demo") page = <DemoTools />;
+  else if (path === "/demo" && state.devTools) page = <DemoTools />;
   else
     page = (
       <Empty

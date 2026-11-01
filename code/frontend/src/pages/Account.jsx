@@ -76,29 +76,29 @@ export function AuthPage({ route }) {
     try {
       if (registration) {
         await api.register(values);
-        refresh();
+        await refresh();
         go("/verify");
       } else if (forgot) {
-        api.requestMail(values.email, "RESET");
-        refresh();
+        await api.requestMail(values.email, "RESET");
+        await refresh();
         setSent(true);
       } else if (reset) {
         await api.resetPassword(token, values.password, values.confirmPassword);
-        refresh();
+        await refresh();
         setDone(true);
       } else if (verify) {
         if (token) {
-          api.verify(token);
-          refresh();
+          await api.verify(token);
+          await refresh();
           setDone(true);
         } else {
-          api.requestMail(state.user?.email || values.email, "VERIFY");
-          refresh();
+          await api.requestMail(state.user?.email || values.email, "VERIFY");
+          await refresh();
           setSent(true);
         }
       } else {
         await api.login(values.email, values.password);
-        refresh();
+        await refresh();
         toast("登入成功");
         const next = new URLSearchParams(route.split("?")[1]).get("next");
         go(next && /^\/events\/[a-zA-Z0-9-]+$/.test(next) ? next : "/");
@@ -139,7 +139,11 @@ export function AuthPage({ route }) {
                     : "登入 JoinPal，把想參加的事變成真的。"}
           </p>
           {error && <Notice error>{error}</Notice>}
-          {error && (verify || reset) && <a className="text-button" href={verify ? '#/verify' : '#/forgot'}>重新申請{verify ? '驗證信' : '重設連結'}</a>}
+          {error && (verify || reset) && (
+            <a className="text-button" href={verify ? "#/verify" : "#/forgot"}>
+              重新申請{verify ? "驗證信" : "重設連結"}
+            </a>
+          )}
           {done ? (
             <div className="auth-success">
               <CheckCircle2 size={42} />
@@ -158,10 +162,17 @@ export function AuthPage({ route }) {
               <Notice>
                 若此 Email 符合寄送條件，將收到信件。請稍候並檢查收件匣。
               </Notice>
-              <a href="#/demo" className="button secondary wide">
-                <Mail size={17} />
-                開啟示範收件匣
-              </a>
+              {state.devTools && (
+                <a
+                  href={state.mailpitUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="button secondary wide"
+                >
+                  <Mail size={17} />
+                  開啟本機收件匣
+                </a>
+              )}
               <button className="text-button" onClick={() => setSent(false)}>
                 返回
               </button>
@@ -267,12 +278,15 @@ export function AuthPage({ route }) {
               </Button>
             </form>
           )}
-          {verify && !done && (
+          {(verify || forgot) && !done && state.devTools && (
             <div className="auth-demo-note">
               <FlaskConical size={16} />
               <p>
-                目前為前端試用，信件會出現在<a href="#/demo">示範收件匣</a>
-                ，不會寄到真實信箱。
+                後端會把信件寄到
+                <a href={state.mailpitUrl} target="_blank" rel="noreferrer">
+                  本機 Mailpit 收件匣
+                </a>
+                ，不會寄到外部信箱。
               </p>
             </div>
           )}
@@ -291,7 +305,7 @@ export function AuthPage({ route }) {
               )}
             </div>
           )}
-          {!registration && !verify && !forgot && !reset && (
+          {!registration && !verify && !forgot && !reset && state.devTools && (
             <div className="demo-login">
               <span>只想先逛逛？</span>
               <a href="#/demo">
@@ -321,163 +335,82 @@ export function AuthPage({ route }) {
   );
 }
 export function DemoTools() {
-  const { state, api, run, refresh, toast } = useApp();
-  const [reset, setReset] = useState(false);
-  const [mailFilter, setMailFilter] = useState(state.user?.email || "");
+  const { state, api, run } = useApp();
+  const [busy, setBusy] = useState(false);
   const login = async (email) => {
-    const result = await run(async () => {
-      await api.login(email, DEMO_PASSWORD);
-      return true;
-    }, "已登入示範帳號");
+    setBusy(true);
+    const result = await run(
+      () => api.login(email, DEMO_PASSWORD),
+      "已登入測試帳號",
+    );
+    setBusy(false);
     if (result) go("/");
   };
-  const mails = state.mails.filter(
-    (m) => !mailFilter || m.email === mailFilter,
-  );
   return (
     <>
       <PageTitle
-        title="前端試用工具"
-        subtitle="僅用於本機演練；與正式產品功能分開。"
+        title="開發測試工具"
+        subtitle="切換角色，測試公開招募與報名流程。"
       />
       <Notice>
-        目前尚未串接 Python、MySQL
-        或寄信服務。資料只存在此瀏覽器，可自行修改或清除；請勿輸入真實個資或慣用密碼。下方收件匣是可跨示範帳號查看的測試工具。
+        已連接 Python API 與
+        MySQL。資料會保留在伺服器，重新整理或換瀏覽器不會清空。驗證與重設信由後端寄到本機
+        Mailpit，不會寄至外部信箱。
       </Notice>
       <section className="demo-section">
         <h2>01　選一個角色，開始試走</h2>
         <p className="muted">
-          帳號皆已驗證。共用初始密碼：<code>{DEMO_PASSWORD}</code>
-          ；若曾重設密碼，請使用新密碼登入。
+          測試帳號皆已驗證。初始密碼：<code>{DEMO_PASSWORD}</code>
+          ；若已改密碼，請至登入頁輸入新密碼。
         </p>
         <div className="demo-accounts">
-          {state.users
-            .filter((u) => u.demo)
-            .map((u) => (
-              <button
-                key={u.id}
-                onClick={() => login(u.email)}
-                className={`demo-account ${state.user?.id === u.id ? "selected" : ""}`}
-              >
-                <Avatar user={u} />
-                <strong>{u.nickname}</strong>
-                <span>
-                  {u.id === "luffy"
-                    ? "主要主辦人"
-                    : u.id === "zoro"
-                      ? "參與者"
-                      : "其他示範會員"}
-                </span>
-                <small>{u.email}</small>
-                {state.user?.id === u.id && <Check size={16} />}
-              </button>
-            ))}
+          {state.demoAccounts.map((u) => (
+            <button
+              key={u.id}
+              disabled={busy}
+              onClick={() => login(u.email)}
+              className={`demo-account ${state.user?.id === u.id ? "selected" : ""}`}
+            >
+              <Avatar user={u} />
+              <strong>{u.nickname}</strong>
+              <span>
+                {u.id === "luffy"
+                  ? "主要主辦人"
+                  : u.id === "zoro"
+                    ? "參與者"
+                    : "其他測試會員"}
+              </span>
+              <small>{u.email}</small>
+              {state.user?.id === u.id && <Check size={16} />}
+            </button>
+          ))}
         </div>
         <div className="demo-walkthrough">
           <h3>流程 A 試走</h3>
           <ol>
-            <li>註冊新帳號 → 下方開啟驗證信 → 驗證 Email。</li>
-            <li>登入魯夫 → 主辦工作台 → 建立並發布公開活動。</li>
-            <li>登入索隆 → 依分類搜尋 → 報名 Auto 活動，查看已核准。</li>
+            <li>註冊新帳號 → 開啟本機收件匣 → 點擊驗證信連結。</li>
+            <li>登入魯夫 → 發起並發布公開活動。</li>
+            <li>登入索隆 → 搜尋分類 → 報名 Auto 活動，查看已核准。</li>
             <li>報名 Manual 活動 → 切回魯夫審核 → 索隆查看報名與通知。</li>
-            <li>報名已額滿的「海岸健走」，確認候補狀態與順位。</li>
+            <li>報名已額滿的海岸健走，確認候補狀態與順位。</li>
           </ol>
         </div>
       </section>
       <section className="demo-section">
-        <div className="list-heading">
-          <div>
-            <h2>02　示範收件匣</h2>
-            <p>
-              信件沒有真正寄出。驗證／重設連結 30 分鐘內有效，且只能使用一次。
-            </p>
-          </div>
-          <select
-            aria-label="篩選示範收件人"
-            value={mailFilter}
-            onChange={(e) => setMailFilter(e.target.value)}
-          >
-            <option value="">所有示範帳號</option>
-            {state.users.map((u) => (
-              <option key={u.id} value={u.email}>
-                {u.email}
-              </option>
-            ))}
-          </select>
-        </div>
-        {mails.length ? (
-          <div className="mail-list">
-            {mails.map((m) => (
-              <article key={m.id}>
-                <Mail size={22} />
-                <div>
-                  <h3>
-                    {m.purpose === "VERIFY"
-                      ? "驗證你的 JoinPal 電子信箱"
-                      : m.purpose === "RESET"
-                        ? "重設你的 JoinPal 密碼"
-                        : "你的密碼已重設"}
-                  </h3>
-                  <p>收件人：{m.email}</p>
-                  <small>
-                    {formatTime(m.createdAt)}
-                    {m.expiresAt
-                      ? ` · 有效至 ${formatTime(m.expiresAt)}`
-                      : ""}{" "}
-                    {m.usedAt ? "· 已使用" : m.revoked ? "· 已失效" : ""}
-                  </small>
-                </div>
-                {m.token && (
-                  <a
-                    className="button secondary compact"
-                    href={`#/${m.purpose === "VERIFY" ? "verify" : "reset"}/${m.token}`}
-                  >
-                    開啟連結
-                    <ArrowUpRight size={15} />
-                  </a>
-                )}
-              </article>
-            ))}
-          </div>
-        ) : (
-          <Empty icon={Mail} title="收件匣目前是空的">
-            註冊、重寄驗證信或申請忘記密碼後，信件會出現在這裡。
-          </Empty>
-        )}
+        <h2>02　本機測試收件匣</h2>
+        <p>
+          註冊或申請重設後，信件通常會在數秒內送達。驗證／重設連結一次有效，30
+          分鐘後過期。
+        </p>
+        <a
+          className="button secondary"
+          href={state.mailpitUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          開啟 Mailpit 收件匣 <ArrowUpRight size={16} />
+        </a>
       </section>
-      <section className="demo-section reset-section">
-        <div>
-          <h2>重新開始演練</h2>
-          <p>
-            刪除這個瀏覽器的示範帳號、活動、報名與信件，還原預設資料。其他專案資料不受影響。
-          </p>
-        </div>
-        <Button secondary onClick={() => setReset(true)}>
-          重置示範資料
-        </Button>
-      </section>
-      {reset && (
-        <Dialog title="確定重置示範資料？" onClose={() => setReset(false)}>
-          <p>你在這個前端建立的活動、帳號及報名會被清除，無法復原。</p>
-          <div className="dialog-actions">
-            <Button secondary onClick={() => setReset(false)}>
-              取消
-            </Button>
-            <Button
-              danger
-              onClick={() => {
-                api.resetDemo();
-                refresh();
-                setReset(false);
-                setMailFilter("");
-                toast("已還原示範資料");
-              }}
-            >
-              確認重置
-            </Button>
-          </div>
-        </Dialog>
-      )}
     </>
   );
 }

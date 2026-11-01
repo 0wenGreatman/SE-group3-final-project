@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRepository, STORAGE_KEY } from "../src/repository.js";
+import { createRepository, STORAGE_KEY } from "../src/mock-repository.js";
 import {
   DEMO_PASSWORD,
   MINUTE,

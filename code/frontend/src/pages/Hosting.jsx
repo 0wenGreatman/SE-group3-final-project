@@ -441,12 +441,12 @@ export function EventEditor({ id }) {
     setErrors((s) => ({ ...s, [k]: "" }));
     setError("");
   };
-  const save = (publish) => {
+  const save = async (publish) => {
     setBusy(true);
     setError("");
     try {
-      const eventId = api.saveEvent(values, id, publish);
-      refresh();
+      const eventId = await api.saveEvent(values, id, publish);
+      await refresh();
       toast(
         original?.publishedAt
           ? "活動已更新"

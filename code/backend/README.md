@@ -1,0 +1,116 @@
+# JoinPal Python 後端
+
+FastAPI + SQLAlchemy Core + MySQL。React 已切換成 HTTP API，不再讀寫 localStorage 的活動或帳號資料。此版本完成第一週公開招募與報名流程；寄信先使用本機 Mailpit，Railway 尚未部署。
+
+## 本機啟動
+
+需要 Python 3.11 以上、Node.js 與已啟動的 Docker Desktop。首次設定：
+
+```powershell
+cd C:\Code\SE-group3-final-project\code\backend
+.\setup.ps1
+.\run.ps1
+```
+
+`setup.ps1` 建立隔離的 `.venv`，安裝鎖定版本、產生本機隨機資料庫密碼，啟動 Docker，再建立資料表及測試資料。既有 `.env`、帳號與活動會保留。若 PowerShell 政策不允許執行腳本，可在終端機用 `powershell -ExecutionPolicy Bypass -File .\setup.ps1` 執行本專案腳本；不需要改全機政策。
+
+另開一個終端機啟動前端：
+
+```powershell
+cd C:\Code\SE-group3-final-project\code\frontend
+npm run dev
+```
+
+之後日常啟動只需要後端 `run.ps1` 與前端 `npm run dev`。前端如尚未安裝依賴，先停止 Vite 再執行 `npm ci`。
+
+| 服務 | 網址／連線 |
+| --- | --- |
+| React 網站 | http://127.0.0.1:5173 |
+| API 文件 | http://127.0.0.1:8000/docs |
+| 健康檢查 | http://127.0.0.1:8000/api/health |
+| 本機信件收件匣 | http://127.0.0.1:8025 |
+| MySQL | `127.0.0.1:3307`，資料庫 `joinpal`，使用者 `joinpal`，密碼見本機 `.env` |
+
+Vite 將 `/api` 代理到 `127.0.0.1:8000`，登入 Cookie 為同源 HttpOnly Cookie。測試時請統一從 `127.0.0.1:5173` 開啟網站，與信件連結一致。
+
+結束時在前後端終端機按 `Ctrl+C`；`docker compose stop` 可停止資料庫與收件匣。MySQL 資料存在命名 volume，停止／重啟不會清空。Mailpit 未設定持久 volume，重建容器會清空測試信件。
+
+## 驗收方式
+
+測試帳號為 `luffy@example.com`、`zoro@example.com`、`nami@example.com`、`sanji@example.com`，初始密碼皆為 `JoinPal-demo-2026!`。可在「開發測試工具」切換角色；這些按鈕仍透過真正的登入 API 驗證密碼。
+
+1. 註冊新帳號 → 開啟 Mailpit → 找到對應收件人的驗證信 → 開啟信件連結 → 確認驗證。
+2. 以已驗證帳號建立、儲存草稿或發布公開活動；重新整理頁面，確認資料仍在。
+3. 切換索隆，以分類／關鍵字找到活動，報名 Auto 活動後應顯示已核准。
+4. 索隆報名「冒險裝備工作坊」→ 待審核；切換魯夫至主辦工作台核准／拒絕，再切回索隆查看報名與通知。
+5. 索隆報名「海岸健走，慢慢走就好」→ 額滿候補，顯示順位，不增加已核准人數。
+6. 忘記密碼 → Mailpit 開啟重設連結 → 設定新密碼；舊密碼與舊 Session 應失效。
+
+信件由 Python 經 SMTP 寄到本機 Mailpit，通常在 5 秒內出現，沒有寄到外部 Email。若 SMTP 暫時失敗，信件留在 outbox，背景工作會重試（上限 20 次），不會撤銷已建立的帳號。修復 SMTP 後可重新申請驗證／重設信。`python -m app.cli send-mail` 可立即處理尚可重試的信件。
+
+## API 與權限
+
+| 方法／路徑 | 用途 |
+| --- | --- |
+| `GET /api/state` | 前端初始化／刷新：公開活動、必要公開暱稱、本人或主辦可見的報名、本人通知 |
+| `POST /api/auth/register` | 註冊、建立未驗證 Session、排入驗證信 |
+| `POST /api/auth/login`、`logout` | 登入／登出 |
+| `POST /api/auth/verification-email`、`password-email` | 重寄驗證／申請密碼重設；回覆不揭露帳號是否存在 |
+| `POST /api/auth/verify`、`reset-password` | 消耗一次性憑證 |
+| `POST /api/events` | 建立草稿或發布；`{values, publish}` |
+| `PUT /api/events/{id}` | 完整編輯表單；`{values, publish}`，非部分 PATCH |
+| `POST /api/events/{id}/registrations` | 公開報名 |
+| `POST /api/registrations/{id}/review` | 主辦審核；`{decision, reason}` |
+| `POST /api/notifications/read-all` | 本人全部已讀 |
+| `POST /api/notifications/{id}/read` | 本人單筆已讀 |
+
+所有寫入請求須帶 `X-JoinPal-Request: 1`；瀏覽器 Origin 須符合 `.env` 的 `ALLOWED_ORIGINS`。API 文件可查看 schema，手動呼叫寫入 API 時也須提供此 header。錯誤使用 `{message, fields}`；不回傳密碼、雜湊、Session 或信件 token。
+
+公開回應只提供會員 ID、暱稱與顯示色。活動人數由資料庫彙總；不以公開全部報名者資料的方式計算。本人可見自己的資料；主辦／協辦可見自己活動報名者的真實姓名、Email 與性別，但看不到生日。草稿只對主辦團隊顯示。
+
+密碼使用 Argon2 雜湊。登入 Session 與驗證／重設 token 僅存 SHA-256 雜湊；信件 outbox 寄送前暫存完整信文，成功後清除信文。驗證／重設 token 30 分鐘到期且限用一次；重寄撤銷前一連結；重設密碼撤銷該帳號全部 Session，並保留停權狀態。
+
+報名、審核與修改容量均使用 MySQL 交易，先 `SELECT ... FOR UPDATE` 鎖定活動列，再檢查重複報名與當下名額；正取及尚未到期的保留名額都納入容量計算。Manual 待審不占名額；核准時額滿則候補。候補順位依原始報名時間與 ID 排序。日期輸入及 MySQL DATETIME 遵循既有 schema 的台灣時間，API 回傳 Unix 毫秒值。
+
+## 資料庫與專案結構
+
+初始化沿用 [schema.sql](../database/schema.sql) 的 28 張表及初始選項。**不要直接執行該檔：其開頭包含 DROP DATABASE。** `python -m app.cli migrate` 只取 CREATE TABLE 與種子 INSERT，改成非破壞式建立／插入；不執行 DROP、CREATE DATABASE 或 USE。它不會自動替既有資料表變更欄位型別；未來 schema 更動須新增明確 migration。
+
+後端另加 `api_session`、`api_rate_limit`、`api_mail_outbox`、`api_schema_migration` 四張技術資料表，未更動隊友的原始 schema。`seed` 僅補不存在的固定測試帳號／活動，不覆寫密碼、日期或報名紀錄，也不提供 HTTP 清空資料庫功能。
+
+```mermaid
+flowchart LR
+  Browser[React 瀏覽器] -->|同源 /api| Vite[Vite 開發代理]
+  Vite --> API[Python FastAPI]
+  API -->|SQLAlchemy / 交易與列鎖| DB[(MySQL)]
+  DB --> Outbox[Python 信件背景工作]
+  Outbox -->|SMTP| Mailpit[本機 Mailpit 收件匣]
+```
+
+- `app/domain.py`：欄位及狀態規則。
+- `app/service.py`：權限、交易、資料裁切、帳號／報名操作。
+- `app/main.py`：HTTP API、Cookie、錯誤處理、寄信背景工作。
+- `app/db.py`：資料庫連線與非破壞式初始化。
+- `app/mail.py`：SMTP outbox 寄送。
+- `app/cli.py`、`data/demo.json`：初始化與本機種子資料。
+
+## 測試
+
+```powershell
+cd C:\Code\SE-group3-final-project\code\backend
+.\.venv\Scripts\python -m pytest -q
+```
+
+整合測試會使用 `.env` 的本機 root 密碼建立隨機 `joinpal_test_<uuid>` 資料庫，完成後只移除該測試資料庫，不清除 `joinpal`。測試需要 MySQL 與 Mailpit 開啟，並會在 Mailpit 留下測試信件。
+
+12 項整合測試涵蓋資料裁切、SMTP 驗證、密碼重設、未知欄位及跨站請求、Auto／Manual、並行搶最後名額、重複提交、草稿與編輯、過期憑證、初始化保留資料、正式模式關閉測試入口、獨立截止時間、協辦權限、拒絕保留歷史、重寄冷卻及 Email 唯一性。
+
+目前依賴的 Starlette TestClient 對 httpx 相容層會出現一則 deprecation warning，不影響測試結果；鎖定版本在 `requirements.lock.txt`。前端仍保留原有 13 項 domain／舊 mock 回歸測試，實際網站只載入 HTTP adapter。
+
+## 之後上線
+
+這次只完成本機前後端整合。尚未設定 Railway、正式 SMTP／寄信網域、正式資料庫或公開網址。上線時使用獨立正式資料庫，不執行 demo seed，設定 `APP_ENV=production`、`DEV_TOOLS=false`、`COOKIE_SECURE=true`，以及 HTTPS 的 `FRONTEND_URL`／`ALLOWED_ORIGINS`。關閉測試工具不會刪除已存在的測試帳號。
+
+後端可在前端 build 完成後直接提供 `code/frontend/dist`，方便未來使用同源 HTTPS 部署；目前尚未建立 Railway 部署設定。完整私人房間、邀請、遞補邀請處理、簽到、投票、評價及管理後台仍不在本次範圍。
+
+實作參考：[FastAPI Cookie](https://fastapi.tiangolo.com/advanced/response-cookies/)、[SQLAlchemy MySQL](https://docs.sqlalchemy.org/en/20/dialects/mysql.html)、[SQLAlchemy SELECT / FOR UPDATE](https://docs.sqlalchemy.org/en/20/core/selectable.html)。

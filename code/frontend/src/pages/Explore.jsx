@@ -285,9 +285,15 @@ export function Explore() {
         <div className="filter-panel">
           <div className="mobile-region-filter">
             <Field label="活動地區" name="filter-region">
-              <select id="filter-region" value={filters.region} onChange={e => update('region', e.target.value)}>
+              <select
+                id="filter-region"
+                value={filters.region}
+                onChange={(e) => update("region", e.target.value)}
+              >
                 <option value="">所有地區</option>
-                {REGIONS.map(region => <option key={region}>{region}</option>)}
+                {REGIONS.map((region) => (
+                  <option key={region}>{region}</option>
+                ))}
               </select>
             </Field>
           </div>
@@ -680,12 +686,7 @@ export function Notifications() {
         action={
           <Button
             secondary
-            onClick={() =>
-              run(() => {
-                api.markRead();
-                return true;
-              }, "通知已全部標為已讀")
-            }
+            onClick={() => run(() => api.markRead(), "通知已全部標為已讀")}
             disabled={!mine.some((n) => !n.readAt)}
           >
             <CheckCheck size={16} />
@@ -730,12 +731,7 @@ export function Notifications() {
                   <button
                     className="icon-button"
                     aria-label={`將${n.title}標為已讀`}
-                    onClick={() =>
-                      run(() => {
-                        api.markRead(n.id);
-                        return true;
-                      })
-                    }
+                    onClick={() => run(() => api.markRead(n.id))}
                   >
                     <Check size={18} />
                   </button>
@@ -744,12 +740,7 @@ export function Notifications() {
                   className="icon-button"
                   href={`#/events/${n.eventId}`}
                   aria-label="查看相關活動"
-                  onClick={() =>
-                    run(() => {
-                      api.markRead(n.id);
-                      return true;
-                    })
-                  }
+                  onClick={() => run(() => api.markRead(n.id))}
                 >
                   <ArrowUpRight size={18} />
                 </a>

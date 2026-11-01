@@ -91,7 +91,7 @@ export function eventStatus(event, now = Date.now()) {
   if (now >= event.endAt) return "ENDED";
   if (now >= event.startAt) return "ONGOING";
   if (now >= event.startAt - 30 * MINUTE) return "CHECKIN_OPEN";
-  if (now >= event.regEndAt) return "CLOSED";
+  if (event.registrationClosedEarlyAt || now >= event.regEndAt) return "CLOSED";
   if (now < event.regStartAt) return "SCHEDULED";
   return "OPEN";
 }
@@ -102,11 +102,13 @@ export const canReview = (event, now = Date.now()) =>
 export const canEdit = (event, now = Date.now()) =>
   !event.publishedAt || canReview(event, now);
 export const approvedCount = (state, eventId) =>
+  state.events?.find((e) => e.id === eventId)?.approvedCount ??
   state.registrations.filter(
     (r) => r.eventId === eventId && r.status === "APPROVED",
   ).length;
 export function waitlistRank(state, row) {
   if (row.status !== "WAITLISTED") return null;
+  if (row.rank != null) return row.rank;
   return (
     state.registrations
       .filter((r) => r.eventId === row.eventId && r.status === "WAITLISTED")
