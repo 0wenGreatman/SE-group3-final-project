@@ -1,0 +1,24 @@
+name: Database schema tests
+
+on:
+  pull_request:
+    paths:
+      - 'code/database/**'
+      - '.github/workflows/database.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'code/database/**'
+      - '.github/workflows/database.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify MySQL schema and constraints
+        run: python3 code/database/test_constraints.py
