@@ -96,3 +96,7 @@ npm run preview
 - 書架：<https://images.unsplash.com/photo-1507842217343-583bb7270b66>
 
 其他 SVG 圖像為本次專案繪製。
+
+視覺調整後，工作坊、健走、桌遊與交流活動改用對應主題的情境照片；作者與來源見 [圖片來源](public/image-credits.html)。原本的公路、森林照片與桌遊／旅行插畫保留於專案，但不再用於這四場活動。全部照片皆不代表實際示範活動的場地或參與者。
+
+改版前的可回復版本為 commit `1310e90`，備份分支 `checkpoint/frontend-before-visual-refinement`。目前首頁縮短介紹區，手機使用「全部分類」展開全部選項；分類仍為多選 OR，收合不會清除篩選條件。

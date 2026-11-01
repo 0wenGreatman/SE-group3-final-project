@@ -24,11 +24,11 @@ export const go = (path) => {
 };
 export const images = {
   sea: "/images/coast.jpg",
-  camp: "/images/camp.jpg",
-  hike: "/images/forest.jpg",
+  camp: "/images/equipment.jpg",
+  hike: "/images/coastal-walk.jpg",
   books: "/images/books.jpg",
-  games: "/images/games.svg",
-  talk: "/images/talk.svg",
+  games: "/images/board-games.jpg",
+  talk: "/images/conversation.jpg",
   custom: "/images/custom.svg",
 };
 export function Brand() {

@@ -27,3 +27,19 @@ Readability revision, based on user feedback: body text, navigation and form inp
 Source lint has 0 failures. Its warnings identify the three actual form sections and demo instructions, the decorative intro kicker, hex conversion in password hashing, and shadows limited to transient dialogs/toasts. These do not add fake hierarchy or resting card elevation.
 
 Browser verification covers registration and email verification, publishing a new event, finding it and receiving Auto approval, Manual pending/approval/rejection and notifications, and a full event's waitlist rank. The mobile registration list was also inspected. `npm test` passes all 13 domain/repository scenarios and `npm run build` succeeds. The browser console reported zero errors and zero warnings.
+
+Visual refinement after checkpoint `1310e90`: keep the sage/teal identity and date-ticket signature, replace the scenic greeting with a compact task title, and make the event cards the primary visual material. Event titles precede their time and location; availability and approval mode are grouped. Mobile categories use an explicit expandable control with multi-selection preserved. Form headings are direct nouns without numbering. Semantic text tokens retain 16px body copy and 13–14px secondary text; headline sizes are consolidated. Four new topic-specific photographs replace unrelated landscapes/illustrations, with attribution at `/image-credits.html`; images remain illustrative demo content. No style redraw or business rule change.
+
+### Refinement verification
+
+ROUND 2
+Seen in one second: explore activities, then dated activity photographs.
+Idea (one sentence): date tickets and availability make shared activities easy to compare.
+Live thing: working category, location and date filters; registration state from the existing repository.
+Layout words by section: title / search / categories / event grid / invitation; editor=form/preview.
+Scores (subjective): design 7.5 · usability 8 · creativity 6.5 · content 7 → overall 7.4.
+Caps applied: no remaining page-only caps are applied to these app screens; the identity is still a familiar community-event approach.
+Top three prior problems addressed: (1) first desktop cards move from about y=612 to y=434, and the first mobile card now fits in the 390×844 viewport; (2) equipment, coastal walking, board games and conversation now have topic-specific photographs; (3) mobile has an explicit expandable category selector, with multi-selection and retained state verified in the browser.
+Remaining limitations: photographs illustrate the activity types rather than actual events; long location strings truncate within list cards and are fully available on detail pages. No business logic or schema changes.
+
+Production inspector: 0 FAIL, 1 WARN (previously 0 FAIL, 2 WARN). The remaining below-fold warning concerns the continuing event catalogue; the first complete row is visible, so further compression is not needed. Source lint: 0 FAIL, 3 WARN (previously 11): password hex padding and two legitimate overlay shadows. Viewed every production screenshot at 1440/768/390, plus expanded mobile categories, detail and form screens. Node tests: 13/13. Production build succeeds. Browser console: 0 errors, 0 warnings. Final screenshots: `output/playwright/style-refined/`.

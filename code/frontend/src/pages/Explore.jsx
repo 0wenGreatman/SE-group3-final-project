@@ -5,6 +5,7 @@ import {
   Bell,
   BookOpen,
   CalendarDays,
+  ChevronDown,
   Check,
   CheckCheck,
   Clock3,
@@ -77,6 +78,7 @@ function EventCard({ event }) {
       >
         <img
           className="event-image"
+          data-art={event.art}
           src={images[event.art] || images.custom}
           alt=""
           loading="lazy"
@@ -101,19 +103,17 @@ function EventCard({ event }) {
         </span>
       </a>
       <div className="event-card-body">
-        <div className="card-meta">
-          <span>
-            <MapPin size={13} />
-            {event.region}
-          </span>
-          <span>{event.approvalMode === "AUTO" ? "自動核准" : "主辦審核"}</span>
-        </div>
         <h2>
           <a href={`#/events/${event.id}`}>{event.title}</a>
         </h2>
         <p className="event-time">
           <CalendarDays size={14} />
           {formatTime(event.startAt, { weekday: "short" })}
+        </p>
+        <p className="event-place">
+          <MapPin size={14} />
+          {event.region}
+          <span>{event.location}</span>
         </p>
         <div className="tags">
           {event.categories.map((c) => (
@@ -125,19 +125,26 @@ function EventCard({ event }) {
             <Avatar user={owner} small />
             <span>{owner?.nickname} 發起</span>
           </div>
-          <span className={`capacity ${count >= event.capacity ? "full" : ""}`}>
-            {eventStatus(event, now) !== "OPEN" ? (
-              STATUS[eventStatus(event, now)]
-            ) : count >= event.capacity ? (
-              "額滿・可候補"
-            ) : (
-              <>
-                <Users size={14} />
-                {count}
-                <span> / {event.capacity} 人</span>
-              </>
-            )}
-          </span>
+          <div className="card-availability">
+            <span
+              className={`capacity ${count >= event.capacity ? "full" : ""}`}
+            >
+              {eventStatus(event, now) !== "OPEN" ? (
+                STATUS[eventStatus(event, now)]
+              ) : count >= event.capacity ? (
+                "額滿・可候補"
+              ) : (
+                <>
+                  <Users size={14} />
+                  {count}
+                  <span> / {event.capacity} 人</span>
+                </>
+              )}
+            </span>
+            <span className="card-approval">
+              {event.approvalMode === "AUTO" ? "自動核准" : "需主辦審核"}
+            </span>
+          </div>
         </div>
       </div>
     </article>
@@ -156,6 +163,7 @@ export function Explore() {
   };
   const [filters, setFilters] = useState(defaults);
   const [more, setMore] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const update = (key, value) => setFilters((f) => ({ ...f, [key]: value }));
   const events = filterEvents(state.events, filters, now);
   const invalidDates = filters.from && filters.to && filters.from > filters.to;
@@ -169,27 +177,8 @@ export function Explore() {
     <>
       <section className="explore-intro">
         <div className="intro-copy">
-          <p className="intro-kicker">
-            <span />
-            為生活，留一點一起的時間
-          </p>
-          <h1>
-            把喜歡的事，
-            <br />
-            變成<span className="accent-word">一起。</span>
-          </h1>
-          <p>
-            走進山海、交換故事，或只是好好聚一聚。
-            <br className="desktop-only" />
-            下一段好時光，從這裡開始。
-          </p>
-        </div>
-        <div className="intro-photo">
-          <img src="/images/coast.jpg" alt="海岸與開闊的大海，活動情境示意" />
-          <div className="photo-caption">
-            <span>下一站，去看看世界</span>
-            <ArrowUpRight size={22} />
-          </div>
+          <h1>探索活動</h1>
+          <p>找一場喜歡的活動，和新朋友一起出發。</p>
         </div>
       </section>
       <form
@@ -221,9 +210,30 @@ export function Explore() {
           <ArrowRight size={20} />
         </button>
       </form>
-      <div className="category-row" aria-label="活動分類，可複選">
+      <div className="category-toolbar">
+        <span>
+          {filters.categories.length
+            ? `已選 ${filters.categories.length} 個分類`
+            : "依興趣探索"}
+        </span>
+        <button
+          className="category-toggle"
+          aria-expanded={categoriesOpen}
+          aria-controls="activity-categories"
+          onClick={() => setCategoriesOpen(!categoriesOpen)}
+        >
+          {categoriesOpen ? "收合分類" : "全部分類"}
+          <ChevronDown size={16} />
+        </button>
+      </div>
+      <div
+        id="activity-categories"
+        className={`category-row ${categoriesOpen ? "expanded" : ""}`}
+        aria-label="活動分類，可複選"
+      >
         <button
           className={!filters.categories.length ? "selected" : ""}
+          aria-pressed={!filters.categories.length}
           onClick={() => update("categories", [])}
         >
           <Compass size={22} />
@@ -235,6 +245,7 @@ export function Explore() {
             <button
               key={c.id}
               className={filters.categories.includes(c.id) ? "selected" : ""}
+              data-selected={filters.categories.includes(c.id)}
               aria-pressed={filters.categories.includes(c.id)}
               onClick={() =>
                 update(
@@ -254,13 +265,12 @@ export function Explore() {
       <div className="list-heading">
         <div>
           <h2>
-            找一場，心動的活動 <span>{events.length}</span>
+            {filters.query || filters.categories.length || countFilters
+              ? "搜尋結果"
+              : "即將出發"}{" "}
+            <span>{events.length} 場</span>
           </h2>
-          <p>
-            {filters.categories.length
-              ? "符合任一所選分類的活動"
-              : "每一次出發，都有新的可能。"}
-          </p>
+          {filters.categories.length > 0 && <p>符合任一所選分類的活動</p>}
         </div>
         <div className="list-controls">
           <button
@@ -285,9 +295,15 @@ export function Explore() {
         <div className="filter-panel">
           <div className="mobile-region-filter">
             <Field label="活動地區" name="filter-region">
-              <select id="filter-region" value={filters.region} onChange={e => update('region', e.target.value)}>
+              <select
+                id="filter-region"
+                value={filters.region}
+                onChange={(e) => update("region", e.target.value)}
+              >
                 <option value="">所有地區</option>
-                {REGIONS.map(region => <option key={region}>{region}</option>)}
+                {REGIONS.map((region) => (
+                  <option key={region}>{region}</option>
+                ))}
               </select>
             </Field>
           </div>
