@@ -1,0 +1,323 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRepository, STORAGE_KEY } from "../src/repository.js";
+import {
+  DEMO_PASSWORD,
+  MINUTE,
+  approvedCount,
+  canReview,
+  eventStatus,
+  filterEvents,
+  taipeiInput,
+  timestamp,
+  validateEvent,
+  validateRegistration,
+  waitlistRank,
+} from "../src/domain.js";
+
+function memory() {
+  const data = new Map();
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, val) => data.set(key, val),
+    removeItem: (key) => data.delete(key),
+  };
+}
+function setup() {
+  let now = Date.parse("2026-11-01T10:00:00+08:00");
+  const storage = memory(),
+    session = memory();
+  const api = createRepository(storage, session, () => now);
+  return {
+    api,
+    storage,
+    session,
+    time: (value) => {
+      now = value;
+    },
+    now: () => now,
+    login: (name) => api.login(`${name}@example.com`, DEMO_PASSWORD),
+    edit: (fn) => {
+      const data = JSON.parse(storage.getItem(STORAGE_KEY));
+      fn(data);
+      storage.setItem(STORAGE_KEY, JSON.stringify(data));
+    },
+  };
+}
+const registration = {
+  name: "測試會員",
+  nickname: "小林",
+  email: "person@example.com",
+  password: "這是有效的測試密碼12345678",
+  confirmPassword: "這是有效的測試密碼12345678",
+  birthday: "2000-01-01",
+  gender: "OTHER",
+};
+const form = {
+  title: "週末散步",
+  description: "一起散步，帶好水壺。",
+  location: "車站廣場",
+  region: "臺北市",
+  type: "SOCIAL",
+  approvalMode: "AUTO",
+  categories: ["CAT-006"],
+  capacity: "2",
+  startAt: "2026-11-10T10:00",
+  endAt: "2026-11-10T15:00",
+  regStartAt: "2026-11-01T00:00",
+  regEndAt: "2026-11-10T08:30",
+};
+
+test("註冊生日18歲邊界、Unicode密碼與不裁切", () => {
+  const now = Date.parse("2026-11-01T00:00:00+08:00");
+  assert.deepEqual(
+    validateRegistration({ ...registration, birthday: "2008-11-01" }, now),
+    {},
+  );
+  assert.ok(
+    validateRegistration({ ...registration, birthday: "2008-11-02" }, now)
+      .birthday,
+  );
+  assert.ok(
+    validateRegistration({ ...registration, birthday: "2000-02-30" }, now)
+      .birthday,
+  );
+  assert.ok(
+    validateRegistration({ ...registration, password: "短密碼" }, now).password,
+  );
+});
+test("未驗證會員被阻擋；Email驗證只成功一次；Email不分大小寫唯一", async () => {
+  const s = setup();
+  await s.api.register(registration);
+  assert.throws(() => s.api.apply("sea"), /驗證/);
+  const token = s.api.snapshot().mails[0].token;
+  s.api.verify(token);
+  assert.equal(s.api.snapshot().user.verified, true);
+  assert.throws(() => s.api.verify(token), /已使用/);
+  await assert.rejects(
+    s.api.register({ ...registration, email: "PERSON@example.com" }),
+    /已註冊/,
+  );
+  assert.equal(s.api.apply("sea").status, "APPROVED");
+});
+test("Auto成功、有效報名唯一、禁止主辦與共辦自報", async () => {
+  const s = setup();
+  await s.login("zoro");
+  const row = s.api.apply("sea");
+  assert.equal(row.status, "APPROVED");
+  assert.equal(approvedCount(s.api.snapshot(), "sea"), 3);
+  assert.throws(() => s.api.apply("sea"), /已經報名/);
+  await s.login("luffy");
+  assert.throws(() => s.api.apply("sea"), /主辦團隊/);
+  s.edit((d) => d.events.find((e) => e.id === "sea").cohostIds.push("zoro"));
+  await s.login("zoro");
+  assert.throws(() => s.api.apply("sea"), /主辦團隊/);
+});
+test("Manual待審不佔名額、他人無權審核、核准後本人通知", async () => {
+  const s = setup();
+  await s.login("zoro");
+  const row = s.api.apply("workshop");
+  assert.equal(row.status, "PENDING");
+  assert.equal(approvedCount(s.api.snapshot(), "workshop"), 0);
+  assert.throws(() => s.api.review(row.id, "APPROVED"), /管理權限/);
+  await s.login("luffy");
+  assert.equal(s.api.review(row.id, "APPROVED"), "APPROVED");
+  assert.throws(() => s.api.review(row.id, "APPROVED"), /已經處理/);
+  assert.equal(
+    s.api
+      .snapshot()
+      .notifications.filter(
+        (n) => n.userId === "zoro" && n.source === `review:${row.id}`,
+      ).length,
+    1,
+  );
+});
+test("額滿Auto及Manual轉候補，順位使用原始申請時間", async () => {
+  const s = setup();
+  await s.login("zoro");
+  const row = s.api.apply("hike");
+  assert.equal(row.status, "WAITLISTED");
+  assert.equal(waitlistRank(s.api.snapshot(), row), 1);
+  s.edit((d) => (d.events.find((e) => e.id === "workshop").capacity = 1));
+  const zoro = s.api.apply("workshop");
+  await s.login("luffy");
+  assert.equal(s.api.review(zoro.id, "APPROVED"), "APPROVED");
+  assert.equal(s.api.review("seed-5", "APPROVED"), "WAITLISTED");
+  assert.equal(approvedCount(s.api.snapshot(), "workshop"), 1);
+});
+test("拒絕原因必填、儲存給本人、歷史保留且允許重新申請", async () => {
+  const s = setup();
+  await s.login("zoro");
+  const row = s.api.apply("workshop");
+  await s.login("luffy");
+  assert.throws(() => s.api.review(row.id, "REJECTED", "  "), /1～500/);
+  assert.equal(
+    s.api.review(row.id, "REJECTED", "名單調整，歡迎下次參加"),
+    "REJECTED",
+  );
+  await s.login("zoro");
+  const next = s.api.apply("workshop");
+  assert.notEqual(next.id, row.id);
+  assert.equal(
+    s.api.snapshot().registrations.find((r) => r.id === row.id).reason,
+    "名單調整，歡迎下次參加",
+  );
+});
+test("報名截止與審核截止分開；恰好簽到開啟時不可核准", async () => {
+  const s = setup();
+  await s.login("zoro");
+  const row = s.api.apply("workshop");
+  const event = s.api.snapshot().events.find((e) => e.id === "workshop");
+  s.time(event.regEndAt);
+  assert.throws(() => s.api.apply("workshop"), /報名期間/);
+  assert.equal(eventStatus(event, s.now()), "CLOSED");
+  assert.ok(canReview(event, s.now()));
+  await s.login("luffy");
+  assert.equal(s.api.review(row.id, "APPROVED"), "APPROVED");
+  s.time(event.startAt - 30 * MINUTE);
+  assert.equal(eventStatus(event, s.now()), "CHECKIN_OPEN");
+  assert.throws(() => s.api.review("seed-5", "APPROVED"), /簽到/);
+});
+test("草稿名稱最低必填，發布完整欄位、分類及90分鐘邊界", async () => {
+  const s = setup();
+  await s.login("luffy");
+  assert.deepEqual(validateEvent(form), {});
+  assert.ok(validateEvent({ ...form, categories: [] }).categories);
+  assert.ok(
+    validateEvent({
+      ...form,
+      categories: ["CAT-001", "CAT-002", "CAT-003", "CAT-004"],
+    }).categories,
+  );
+  assert.ok(validateEvent({ ...form, capacity: "1e2" }).capacity);
+  assert.ok(validateEvent({ ...form, regEndAt: "2026-11-10T08:31" }).regEndAt);
+  const draft = s.api.saveEvent(
+    { title: "待整理的想法", categories: [], capacity: "" },
+    undefined,
+    false,
+  );
+  assert.ok(s.api.snapshot().events.find((e) => e.id === draft));
+  assert.throws(() =>
+    s.api.saveEvent(
+      { title: "待整理的想法", categories: [], capacity: "" },
+      draft,
+      true,
+    ),
+  );
+  const id = s.api.saveEvent(form, undefined, true);
+  assert.equal(
+    eventStatus(
+      s.api.snapshot().events.find((e) => e.id === id),
+      s.now(),
+    ),
+    "OPEN",
+  );
+});
+test("發布後時間及模式鎖定、容量不可低於核准數、地點異動只通知有效報名", async () => {
+  const s = setup();
+  await s.login("luffy");
+  const event = s.api.snapshot().events.find((e) => e.id === "sea");
+  const values = {
+    ...event,
+    capacity: String(event.capacity),
+    ...Object.fromEntries(
+      ["startAt", "endAt", "regStartAt", "regEndAt"].map((k) => [
+        k,
+        taipeiInput(event[k]),
+      ]),
+    ),
+  };
+  assert.throws(
+    () => s.api.saveEvent({ ...values, approvalMode: "MANUAL" }, "sea", true),
+    /發布後/,
+  );
+  assert.throws(
+    () => s.api.saveEvent({ ...values, capacity: "1" }, "sea", true),
+    /人數上限/,
+  );
+  s.api.saveEvent({ ...values, location: "新集合處" }, "sea", true);
+  assert.equal(
+    s.api.snapshot().notifications.filter((n) => n.title === "活動地點更新")
+      .length,
+    2,
+  );
+});
+test("分類OR、結果去重、私人/草稿/下架排除、日期含兩端", () => {
+  const s = setup();
+  const events = s.api.snapshot().events;
+  const result = filterEvents(
+    events,
+    { categories: ["CAT-001", "CAT-006"] },
+    s.now(),
+  );
+  assert.equal(result.length, 3);
+  assert.equal(new Set(result.map((e) => e.id)).size, 3);
+  assert.equal(
+    filterEvents([
+      { ...events[0], visibility: "PRIVATE_ROOM" },
+      { ...events[0], publishedAt: null },
+      { ...events[0], status: "TAKEN_DOWN" },
+    ]).length,
+    0,
+  );
+  const day = taipeiInput(events[0].startAt).slice(0, 10);
+  assert.equal(filterEvents(events, { from: day, to: day }, s.now()).length, 1);
+});
+test("密碼重設錯誤不消耗連結、成功撤銷跨session登入、舊密碼與舊連結不可用", async () => {
+  const s = setup();
+  await s.login("zoro");
+  const session2 = memory();
+  const second = createRepository(s.storage, session2, s.now);
+  await second.login("zoro@example.com", DEMO_PASSWORD);
+  s.api.requestMail("zoro@example.com", "RESET");
+  const token = s.api.snapshot().mails[0].token;
+  await assert.rejects(s.api.resetPassword(token, "invalid", "invalid"));
+  assert.equal(s.api.snapshot().mails[0].usedAt, null);
+  const password = "更新的密碼1234567890";
+  await s.api.resetPassword(token, password, password);
+  assert.equal(second.snapshot().user, null);
+  await assert.rejects(s.api.login("zoro@example.com", DEMO_PASSWORD));
+  await s.api.login("zoro@example.com", password);
+  await assert.rejects(s.api.resetPassword(token, password, password));
+});
+test("驗證連結30分鐘到期，重設重寄撤銷舊鏈，通知只能標記本人", async () => {
+  const s = setup();
+  await s.api.register(registration);
+  const token = s.api.snapshot().mails[0].token;
+  s.time(s.now() + 30 * MINUTE);
+  assert.throws(() => s.api.verify(token), /過期/);
+  s.api.requestMail(registration.email, "VERIFY");
+  s.api.verify(s.api.snapshot().mails[0].token);
+  s.api.apply("sea");
+  const hostNotice = s.api
+    .snapshot()
+    .notifications.find((n) => n.userId === "luffy");
+  s.api.markRead(hostNotice.id);
+  assert.equal(
+    s.api.snapshot().notifications.find((n) => n.id === hostNotice.id).readAt,
+    null,
+  );
+  s.api.requestMail(registration.email, "RESET");
+  const old = s.api.snapshot().mails[0].token;
+  s.time(s.now() + MINUTE);
+  s.api.requestMail(registration.email, "RESET");
+  await assert.rejects(
+    s.api.resetPassword(
+      old,
+      "新的有效密碼1234567890",
+      "新的有效密碼1234567890",
+    ),
+    /無效/,
+  );
+});
+test("台灣時間不依瀏覽器時區漂移，非法日期拒絕", () => {
+  assert.equal(
+    taipeiInput(Date.parse("2026-11-01T00:00:00Z")),
+    "2026-11-01T08:00",
+  );
+  assert.equal(
+    timestamp("2026-11-01T08:00"),
+    Date.parse("2026-11-01T00:00:00Z"),
+  );
+  assert.ok(Number.isNaN(timestamp("2026-02-30T08:00")));
+});
