@@ -1,0 +1,91 @@
+// The application always uses the Python API. The old local adapter is test-only.
+export function createRepository() {
+  async function request(
+    path,
+    body,
+    method = body === undefined ? "GET" : "POST",
+  ) {
+    let response;
+    try {
+      response = await fetch(`/api${path}`, {
+        method,
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-JoinPal-Request": "1",
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      throw new Error("無法連線到伺服器，請確認後端服務已啟動後重試。");
+    }
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("伺服器暫時沒有回應，請確認後端服務後重試。");
+    }
+    if (!response.ok) {
+      const error = new Error(data.message || "操作未完成，請稍後重試。");
+      error.fields = data.fields || {};
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+  return {
+    snapshot: () => request("/state"),
+    register: (values) => request("/auth/register", values),
+    login: (email, password) => request("/auth/login", { email, password }),
+    logout: () => request("/auth/logout", {}),
+    requestMail: (email, purpose) =>
+      request(
+        purpose === "VERIFY"
+          ? "/auth/verification-email"
+          : "/auth/password-email",
+        { email },
+      ),
+    verify: (token) => request("/auth/verify", { token }),
+    resetPassword: (token, password, confirmPassword) =>
+      request("/auth/reset-password", { token, password, confirmPassword }),
+    saveEvent: async (values, id, publish) => {
+      // Send only editable form fields, never computed totals or owner identifiers.
+      const fields = [
+        "title",
+        "description",
+        "location",
+        "region",
+        "type",
+        "approvalMode",
+        "categories",
+        "capacity",
+        "startAt",
+        "endAt",
+        "regStartAt",
+        "regEndAt",
+      ];
+      const payload = Object.fromEntries(fields.map((k) => [k, values[k]]));
+      const result = await request(
+        id ? `/events/${encodeURIComponent(id)}` : "/events",
+        { values: payload, publish },
+        id ? "PUT" : "POST",
+      );
+      return result.id;
+    },
+    apply: (id) =>
+      request(`/events/${encodeURIComponent(id)}/registrations`, {}),
+    review: (id, decision, reason) =>
+      request(`/registrations/${encodeURIComponent(id)}/review`, {
+        decision,
+        reason,
+      }),
+    markRead: (id) =>
+      request(
+        id
+          ? `/notifications/${encodeURIComponent(id)}/read`
+          : "/notifications/read-all",
+        {},
+      ),
+  };
+}

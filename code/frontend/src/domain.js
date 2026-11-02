@@ -1,0 +1,243 @@
+import isEmail from "validator/lib/isEmail.js";
+
+export const CATEGORIES = [
+  "工作坊",
+  "講座",
+  "課程",
+  "桌遊",
+  "運動",
+  "戶外",
+  "聚會",
+  "讀書會",
+  "其他",
+].map((name, i) => ({ id: `CAT-00${i + 1}`, name }));
+export const REGIONS = [
+  "臺北市",
+  "新北市",
+  "桃園市",
+  "臺中市",
+  "臺南市",
+  "高雄市",
+  "基隆市",
+  "新竹市",
+  "嘉義市",
+  "新竹縣",
+  "苗栗縣",
+  "彰化縣",
+  "南投縣",
+  "雲林縣",
+  "嘉義縣",
+  "屏東縣",
+  "宜蘭縣",
+  "花蓮縣",
+  "臺東縣",
+  "澎湖縣",
+  "金門縣",
+  "連江縣",
+  "其他地區",
+];
+export const STATUS = {
+  DRAFT: "草稿",
+  SCHEDULED: "即將開放",
+  OPEN: "報名中",
+  CLOSED: "報名截止",
+  CHECKIN_OPEN: "開放簽到",
+  ONGOING: "進行中",
+  ENDED: "已結束",
+  CANCELLED: "已取消",
+  TAKEN_DOWN: "已下架",
+  PENDING: "待審核",
+  APPROVED: "已核准",
+  WAITLISTED: "候補中",
+  REJECTED: "未通過",
+};
+export const ACTIVE = ["PENDING", "WAITLISTED", "APPROVED"];
+export const MINUTE = 60000;
+export const DEMO_PASSWORD = "JoinPal-demo-2026!";
+export const length = (s) => [...String(s ?? "")].length;
+export const normalizeText = (s) =>
+  String(s ?? "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+export const emailKey = (s) =>
+  String(s ?? "")
+    .trim()
+    .toLowerCase();
+export const validEmail = (s) =>
+  length(s) <= 254 &&
+  isEmail(s, { allow_display_name: false, allow_utf8_local_part: true });
+export function taipeiInput(time = Date.now()) {
+  return new Date(time + 8 * 3600000).toISOString().slice(0, 16);
+}
+export function timestamp(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value ?? "")) return NaN;
+  const ms = Date.parse(`${value}:00+08:00`);
+  return Number.isFinite(ms) && taipeiInput(ms) === value ? ms : NaN;
+}
+export function formatTime(time, options = {}) {
+  return new Intl.DateTimeFormat("zh-TW", {
+    timeZone: "Asia/Taipei",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    ...options,
+  }).format(new Date(time));
+}
+export function eventStatus(event, now = Date.now()) {
+  if (!event.publishedAt) return "DRAFT";
+  if (["CANCELLED", "TAKEN_DOWN"].includes(event.status)) return event.status;
+  if (now >= event.endAt) return "ENDED";
+  if (now >= event.startAt) return "ONGOING";
+  if (now >= event.startAt - 30 * MINUTE) return "CHECKIN_OPEN";
+  if (event.registrationClosedEarlyAt || now >= event.regEndAt) return "CLOSED";
+  if (now < event.regStartAt) return "SCHEDULED";
+  return "OPEN";
+}
+export const canReview = (event, now = Date.now()) =>
+  Boolean(event.publishedAt) &&
+  !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
+  now < event.startAt - 30 * MINUTE;
+export const canEdit = (event, now = Date.now()) =>
+  !event.publishedAt || canReview(event, now);
+export const approvedCount = (state, eventId) =>
+  state.events?.find((e) => e.id === eventId)?.approvedCount ??
+  state.registrations.filter(
+    (r) => r.eventId === eventId && r.status === "APPROVED",
+  ).length;
+export function waitlistRank(state, row) {
+  if (row.status !== "WAITLISTED") return null;
+  if (row.rank != null) return row.rank;
+  return (
+    state.registrations
+      .filter((r) => r.eventId === row.eventId && r.status === "WAITLISTED")
+      .sort((a, b) => a.appliedAt - b.appliedAt || a.id.localeCompare(b.id))
+      .findIndex((r) => r.id === row.id) + 1
+  );
+}
+export function textError(value, min, max, multiline = false) {
+  const s = normalizeText(value);
+  if (length(s) < min || length(s) > max)
+    return `請輸入 ${min}～${max.toLocaleString()} 字`;
+  if (
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(s) ||
+    (!multiline && s.includes("\n"))
+  )
+    return "請移除換行或不支援的控制字元";
+  return "";
+}
+export function passwordError(value) {
+  return length(value) < 15 || length(value) > 64 || !value.trim()
+    ? "密碼須為 15～64 字，且不能全部是空白；空格會保留。"
+    : "";
+}
+export function validateRegistration(values, now = Date.now()) {
+  const errors = {};
+  for (const [key, max] of [
+    ["name", 50],
+    ["nickname", 30],
+  ]) {
+    const error = textError(values[key], 1, max);
+    if (error) errors[key] = error;
+  }
+  if (!validEmail(String(values.email ?? "").trim()))
+    errors.email = "請輸入有效的單一 Email（最多 254 字）";
+  if (passwordError(values.password ?? ""))
+    errors.password = passwordError(values.password ?? "");
+  if (values.password !== values.confirmPassword)
+    errors.confirmPassword = "兩次密碼不一致";
+  if (!["MALE", "FEMALE", "OTHER"].includes(values.gender))
+    errors.gender = "請選擇性別";
+  const birthday = timestamp(`${values.birthday}T00:00`);
+  const today = taipeiInput(now).slice(0, 10);
+  const threshold = `${Number(today.slice(0, 4)) - 18}${today.slice(4)}`;
+  if (!Number.isFinite(birthday) || values.birthday > threshold)
+    errors.birthday = "請填寫有效生日；註冊當日須年滿 18 歲";
+  return errors;
+}
+export function validateEvent(values, publish = true) {
+  const errors = {};
+  for (const [key, max, multiline] of [
+    ["title", 100, false],
+    ["description", 5000, true],
+    ["location", 200, false],
+  ]) {
+    const needed = key === "title" || publish;
+    if (needed || values[key]) {
+      const error = textError(values[key], needed ? 1 : 0, max, multiline);
+      if (error) errors[key] = error;
+    }
+  }
+  if ((publish || values.region) && !REGIONS.includes(values.region))
+    errors.region = "請選擇活動縣市";
+  if ((publish || values.type) && !["FORMAL", "SOCIAL"].includes(values.type))
+    errors.type = "請選擇活動類型";
+  if (
+    (publish || values.approvalMode) &&
+    !["AUTO", "MANUAL"].includes(values.approvalMode)
+  )
+    errors.approvalMode = "請選擇審核方式";
+  const categories = [...new Set(values.categories ?? [])];
+  if (
+    (publish && !categories.length) ||
+    categories.length > 3 ||
+    categories.some((c) => !CATEGORIES.some((v) => v.id === c))
+  )
+    errors.categories = "請選擇 1～3 個不同的活動分類";
+  if (
+    (publish || values.capacity !== "") &&
+    (!/^\d+$/.test(String(values.capacity)) ||
+      Number(values.capacity) < 1 ||
+      Number(values.capacity) > 9999)
+  )
+    errors.capacity = "人數上限須為 1～9,999 的整數";
+  const times = {};
+  for (const key of ["startAt", "endAt", "regStartAt", "regEndAt"]) {
+    times[key] = timestamp(values[key]);
+    if ((publish || values[key]) && !Number.isFinite(times[key]))
+      errors[key] = "請填寫有效的日期與時間";
+  }
+  if (times.endAt <= times.startAt) errors.endAt = "活動結束須晚於開始時間";
+  if (times.regEndAt <= times.regStartAt)
+    errors.regEndAt = "報名結束須晚於報名開始";
+  if (times.regEndAt > times.startAt - 90 * MINUTE)
+    errors.regEndAt = "報名須在活動開始至少 90 分鐘前截止";
+  return errors;
+}
+export function filterEvents(events, filters = {}, now = Date.now()) {
+  return events
+    .filter(
+      (e) =>
+        e.publishedAt &&
+        e.visibility === "PUBLIC" &&
+        eventStatus(e, now) !== "TAKEN_DOWN",
+    )
+    .filter(
+      (e) =>
+        !filters.query ||
+        `${e.title} ${e.description} ${e.location}`
+          .toLowerCase()
+          .includes(filters.query.trim().toLowerCase()),
+    )
+    .filter((e) => !filters.region || e.region === filters.region)
+    .filter((e) => !filters.type || e.type === filters.type)
+    .filter(
+      (e) =>
+        !filters.categories?.length ||
+        filters.categories.some((c) => e.categories.includes(c)),
+    )
+    .filter(
+      (e) =>
+        !filters.from || taipeiInput(e.startAt).slice(0, 10) >= filters.from,
+    )
+    .filter(
+      (e) => !filters.to || taipeiInput(e.startAt).slice(0, 10) <= filters.to,
+    )
+    .sort(
+      (a, b) =>
+        (filters.sort === "newest"
+          ? b.publishedAt - a.publishedAt
+          : a.startAt - b.startAt) || a.id.localeCompare(b.id),
+    );
+}

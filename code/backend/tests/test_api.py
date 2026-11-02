@@ -1,0 +1,293 @@
+"""Integration tests against an isolated, disposable MySQL database and local SMTP."""
+import os
+import re
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import timedelta
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text, select
+from sqlalchemy.engine import make_url
+from app.config import Settings
+from app.main import create_app
+from app.domain import now
+from app.cli import seed
+from app.service import DEMO_PASSWORD, digest
+from app.mail import deliver_pending
+
+HEADERS = {"X-JoinPal-Request": "1"}
+
+
+@pytest.fixture(scope="module")
+def app():
+    settings = Settings()
+    # Never inherit a real provider or SMTP credentials from the developer's .env.
+    settings = replace(settings, mail_transport="smtp", smtp_host="127.0.0.1", smtp_port=1025,
+                       smtp_starttls=False, smtp_username="", smtp_password="",
+                       smtp_from="JoinPal <noreply@joinpal.test>")
+    assert settings.environment == "development", "Run tests only with local development configuration"
+    name = "joinpal_test_" + uuid.uuid4().hex
+    root = create_engine(make_url(settings.database_url).set(username="root", password=os.environ["MYSQL_ROOT_PASSWORD"], database=None))
+    with root.begin() as conn:
+        conn.execute(text(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
+    test_settings = replace(settings, database_url=make_url(settings.database_url).set(username="root", password=os.environ["MYSQL_ROOT_PASSWORD"], database=name).render_as_string(hide_password=False))
+    instance = create_app(test_settings)
+    instance.state.db.migrate()
+    seed(instance.state.db, test_settings)
+    yield instance
+    instance.state.db.engine.dispose()
+    assert re.fullmatch(r"joinpal_test_[a-f0-9]{32}", name)
+    with root.begin() as conn:
+        conn.execute(text(f"DROP DATABASE `{name}`"))
+    root.dispose()
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app, headers=HEADERS) as client:
+        yield client
+
+
+def post(client, path, data=None, expected=200):
+    response = client.post("/api" + path, json=data or {})
+    assert response.status_code == expected, response.text
+    return response.json()
+
+
+def login(client, who="luffy", password=DEMO_PASSWORD):
+    post(client, "/auth/login", {"email": who + "@example.com", "password": password})
+
+
+def form(mode="AUTO", capacity=2):
+    day = (now() + timedelta(days=10)).replace(hour=9, minute=0, second=0)
+    return dict(title="API 整合驗收活動", description="這是後端整合測試建立的活動。", region="臺北市", location="測試集合處",
+                type="SOCIAL", approvalMode=mode, categories=["CAT-006"], capacity=str(capacity),
+                startAt=day.strftime("%Y-%m-%dT%H:%M"), endAt=(day + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+                regStartAt=(now() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"), regEndAt=(day - timedelta(minutes=90)).strftime("%Y-%m-%dT%H:%M"))
+
+
+def create_event(client, mode="AUTO", capacity=2):
+    login(client)
+    return post(client, "/events", {"values": form(mode, capacity), "publish": True}, 201)["id"]
+
+
+def registration():
+    return dict(name="測試會員", nickname="測試夥伴", email=f"test-{uuid.uuid4().hex}@example.com",
+                password="測試密碼 with spaces 2026!", confirmPassword="測試密碼 with spaces 2026!", birthday="2000-01-01", gender="OTHER")
+
+
+def email_token(app, address, route):
+    deliver_pending(app.state.db, app.state.settings)
+    for _ in range(30):
+        messages = httpx.get("http://127.0.0.1:8025/api/v1/messages", params={"limit": 200}).json()["messages"]
+        for message in messages:
+            if any(to["Address"] == address for to in message["To"]):
+                content = httpx.get(f"http://127.0.0.1:8025/api/v1/message/{message['ID']}").json()["Text"]
+                match = re.search(r"/#/" + route + r"/([\w-]+)", content)
+                if match:
+                    return match[1]
+        time.sleep(0.1)
+    pytest.fail("SMTP verification message not delivered to Mailpit")
+
+
+def test_public_snapshot_has_totals_without_member_pii(client):
+    response = client.get("/api/state")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["source"] == "api" and len(data["events"]) >= 6
+    assert data["registrations"] == [] and data["notifications"] == []
+    assert all(set(u) == {"id", "nickname", "tint"} for u in data["users"])
+    assert next(e for e in data["events"] if e["id"] == "hike")["approvedCount"] == 2
+    assert "no-store" in response.headers["cache-control"]
+
+
+def test_registration_smtp_verification_cookie_and_password_reset(app, client):
+    values = registration()
+    response = client.post("/api/auth/register", json=values)
+    assert response.status_code == 201, response.text
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie and "path=/api" in cookie
+    assert client.get("/api/state").json()["user"]["verified"] is False
+    post(client, "/events/sea/registrations", expected=403)
+    verify_token = email_token(app, values["email"], "verify")
+    post(client, "/auth/verify", {"token": verify_token})
+    post(client, "/auth/verify", {"token": verify_token}, 400)
+    assert client.get("/api/state").json()["user"]["verified"]
+    post(client, "/auth/password-email", {"email": values["email"]})
+    reset_token = email_token(app, values["email"], "reset")
+    post(client, "/auth/reset-password", {"token": reset_token, "password": "brand-new-password-2026!", "confirmPassword": "wrong"}, 422)
+    # The first failure must not consume the token; all other sessions are revoked on success.
+    with TestClient(app, headers=HEADERS) as second:
+        post(second, "/auth/login", {"email": values["email"], "password": values["password"]})
+        post(client, "/auth/reset-password", {"token": reset_token, "password": "brand-new-password-2026!", "confirmPassword": "brand-new-password-2026!"})
+        assert second.get("/api/state").json()["user"] is None
+    post(client, "/auth/login", {"email": values["email"], "password": values["password"]}, 401)
+    post(client, "/auth/login", {"email": values["email"], "password": "brand-new-password-2026!"})
+    post(client, "/auth/reset-password", {"token": reset_token, "password": "another-password-2026!", "confirmPassword": "another-password-2026!"}, 400)
+
+
+def test_validation_unknown_fields_and_csrf(client):
+    values = registration()
+    values["birthday"] = now().strftime("%Y-%m-%d")
+    assert "birthday" in post(client, "/auth/register", values, 422)["fields"]
+    values["ownerId"] = "luffy"
+    response = client.post("/api/auth/register", json=values)
+    assert response.status_code == 422
+    assert values["password"] not in response.text
+    response = client.post("/api/auth/login", json={"email": "luffy@example.com", "password": DEMO_PASSWORD}, headers={"Origin": "https://evil.example"})
+    assert response.status_code == 403
+    response = client.post("/api/auth/logout", headers={"X-JoinPal-Request": ""})
+    assert response.status_code == 403
+
+
+def test_manual_ownership_privacy_and_notifications(client):
+    event_id = create_event(client, "MANUAL", 1)
+    post(client, f"/events/{event_id}/registrations", expected=403)
+    login(client, "zoro")
+    row = post(client, f"/events/{event_id}/registrations", expected=201)
+    assert row["status"] == "PENDING"
+    post(client, f"/registrations/{row['id']}/review", {"decision": "APPROVED"}, 403)
+    post(client, f"/events/{event_id}/registrations", expected=409)
+    login(client, "luffy")
+    state = client.get("/api/state").json()
+    person = next(u for u in state["users"] if u["id"] == "zoro")
+    assert person["email"] == "zoro@example.com" and "birthday" not in person
+    assert post(client, f"/registrations/{row['id']}/review", {"decision": "APPROVED"})["status"] == "APPROVED"
+    login(client, "zoro")
+    state = client.get("/api/state").json()
+    assert any(n["eventId"] == event_id and n["title"] == "報名已核准" for n in state["notifications"])
+    assert all(r["userId"] == "zoro" for r in state["registrations"] if r["eventId"] == event_id)
+    post(client, "/notifications/read-all")
+    assert all(n["readAt"] for n in client.get("/api/state").json()["notifications"])
+    login(client, "nami")
+    waiting = post(client, f"/events/{event_id}/registrations", expected=201)
+    login(client)
+    assert post(client, f"/registrations/{waiting['id']}/review", {"decision": "APPROVED"})["status"] == "WAITLISTED"
+    login(client, "nami")
+    assert next(r for r in client.get("/api/state").json()["registrations"] if r["id"] == waiting["id"])["rank"] == 1
+
+
+def test_concurrent_last_seat_and_duplicate_request(app, client):
+    event_id = create_event(client, capacity=1)
+    def apply_as(who):
+        # Independent HTTP clients/sessions and SQL connections.
+        with TestClient(app, headers=HEADERS) as other:
+            login(other, who)
+            return post(other, f"/events/{event_id}/registrations", expected=201)["status"]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        outcomes = list(pool.map(apply_as, ["zoro", "nami", "sanji"]))
+    assert sorted(outcomes) == ["APPROVED", "WAITLISTED", "WAITLISTED"]
+    event_id = create_event(client, capacity=2)
+    login(client, "zoro")
+    session_cookie = client.cookies.get("joinpal_session")
+    def duplicate(_):
+        with TestClient(app, headers=HEADERS) as other:
+            other.cookies.set("joinpal_session", session_cookie, path="/api")
+            return other.post(f"/api/events/{event_id}/registrations", json={}).status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(duplicate, range(2))) == [201, 409]
+
+
+def test_drafts_edit_constraints_and_location_notification(client):
+    login(client)
+    event_id = post(client, "/events", {"values": {"title": "僅標題草稿"}}, 201)["id"]
+    post(client, "/auth/logout")
+    assert event_id not in [e["id"] for e in client.get("/api/state").json()["events"]]
+    login(client)
+    values = form()
+    assert client.put(f"/api/events/{event_id}", json={"values": values, "publish": True}).status_code == 200
+    login(client, "zoro")
+    post(client, f"/events/{event_id}/registrations", expected=201)
+    login(client)
+    values["location"] = "更改後的集合處"
+    assert client.put(f"/api/events/{event_id}", json={"values": values, "publish": True}).status_code == 200
+    values["approvalMode"] = "MANUAL"
+    assert client.put(f"/api/events/{event_id}", json={"values": values, "publish": True}).status_code == 400
+    login(client, "zoro")
+    assert any(n["title"] == "活動地點更新" and n["eventId"] == event_id for n in client.get("/api/state").json()["notifications"])
+
+
+def test_expired_verification_is_rejected(app, client):
+    values = registration()
+    post(client, "/auth/register", values, 201)
+    token = email_token(app, values["email"], "verify")
+    table = app.state.db.table("email_verification")
+    with app.state.db.engine.begin() as conn:
+        conn.execute(table.update().where(table.c.token_hash == digest(token)).values(expires_at=now()))
+    post(client, "/auth/verify", {"token": token}, 400)
+    assert not client.get("/api/state").json()["user"]["verified"]
+
+
+def test_seed_and_migration_preserve_existing_data(app, client):
+    event_id = create_event(client)
+    app.state.db.migrate()
+    seed(app.state.db, app.state.settings)
+    assert event_id in [e["id"] for e in client.get("/api/state").json()["events"]]
+
+
+def test_production_config_has_no_demo_access(app):
+    production = create_app(replace(app.state.settings, environment="production", dev_tools=False, cookie_secure=True))
+    with TestClient(production, headers=HEADERS) as client:
+        data = client.get("/api/state").json()
+        assert data["demoAccounts"] == [] and data["mailpitUrl"] is None and data["devTools"] is False
+
+
+def test_review_cutoff_is_independent_of_registration_cutoff(app, client):
+    event_id = create_event(client, "MANUAL")
+    login(client, "zoro")
+    registration_id = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    events = app.state.db.table("event")
+    with app.state.db.engine.begin() as conn:
+        conn.execute(events.update().where(events.c.event_id == event_id).values(registration_end_at=now() - timedelta(minutes=1)))
+    login(client)
+    # Registration closed, but review is still allowed until start - 30m.
+    post(client, f"/registrations/{registration_id}/review", {"decision": "APPROVED"})
+    second = create_event(client, "MANUAL")
+    login(client, "zoro")
+    pending = post(client, f"/events/{second}/registrations", expected=201)["id"]
+    with app.state.db.engine.begin() as conn:
+        conn.execute(events.update().where(events.c.event_id == second).values(start_at=now() + timedelta(minutes=29),
+                     registration_end_at=now() - timedelta(hours=2)))
+    login(client)
+    post(client, f"/registrations/{pending}/review", {"decision": "APPROVED"}, 400)
+    assert next(r for r in client.get("/api/state").json()["registrations"] if r["id"] == pending)["status"] == "PENDING"
+
+
+def test_cohost_cannot_apply_and_rejection_keeps_history(app, client):
+    event_id = create_event(client, "MANUAL")
+    orgs = app.state.db.table("event_organizer")
+    with app.state.db.engine.begin() as conn:
+        conn.execute(orgs.insert().values(organizer_id=str(uuid.uuid4()), event_id=event_id, user_id="zoro", assigned_by="luffy", assigned_at=now()))
+    login(client, "zoro")
+    post(client, f"/events/{event_id}/registrations", expected=403)
+    login(client, "nami")
+    row = post(client, f"/events/{event_id}/registrations", expected=201)
+    login(client, "zoro")
+    post(client, f"/registrations/{row['id']}/review", {"decision": "REJECTED", "reason": " "}, 422)
+    post(client, f"/registrations/{row['id']}/review", {"decision": "REJECTED", "reason": "本次名單不符合條件"})
+    login(client, "nami")
+    post(client, f"/events/{event_id}/registrations", expected=201)
+    rows = [r for r in client.get("/api/state").json()["registrations"] if r["eventId"] == event_id]
+    assert sorted(r["status"] for r in rows) == ["PENDING", "REJECTED"]
+
+
+def test_resend_cooldown_revokes_old_token_and_email_is_case_insensitive(app, client):
+    values = registration()
+    post(client, "/auth/register", values, 201)
+    old_token = email_token(app, values["email"], "verify")
+    duplicate = {**values, "email": values["email"].upper()}
+    post(client, "/auth/register", duplicate, 409)
+    post(client, "/auth/verification-email", {"email": values["email"]})
+    table, rates = app.state.db.table("email_verification"), app.state.db.table("api_rate_limit")
+    with app.state.db.engine.begin() as conn:
+        row = conn.execute(select(table).where(table.c.token_hash == digest(old_token))).mappings().one()
+        assert row["expires_at"] > now()
+        conn.execute(rates.update().where(rates.c.rate_key == digest("mail:VERIFY:" + values["email"].lower())).values(expires_at=now() - timedelta(seconds=1)))
+    post(client, "/auth/verification-email", {"email": values["email"]})
+    post(client, "/auth/verify", {"token": old_token}, 400)
+    new_token = email_token(app, values["email"], "verify")
+    assert new_token != old_token
+    post(client, "/auth/verify", {"token": new_token})

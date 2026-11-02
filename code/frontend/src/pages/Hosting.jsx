@@ -1,0 +1,743 @@
+import { useState } from "react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Eye,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
+import {
+  CATEGORIES,
+  REGIONS,
+  approvedCount,
+  canEdit,
+  canReview,
+  eventStatus,
+  formatTime,
+  length,
+  taipeiInput,
+  waitlistRank,
+} from "../domain.js";
+import {
+  Avatar,
+  Back,
+  Button,
+  Dialog,
+  Empty,
+  Field,
+  Notice,
+  PageTitle,
+  Status,
+  go,
+  images,
+  useApp,
+} from "../ui.jsx";
+
+export function Hosting() {
+  const { state, now } = useApp();
+  const [filter, setFilter] = useState("ALL");
+  const mine = state.events.filter(
+    (e) => e.ownerId === state.user?.id || e.cohostIds.includes(state.user?.id),
+  );
+  const rows = mine.filter(
+    (e) =>
+      filter === "ALL" || (filter === "DRAFT" ? !e.publishedAt : e.publishedAt),
+  );
+  const pending = state.registrations.filter(
+    (r) =>
+      r.status === "PENDING" &&
+      mine.some((e) => e.id === r.eventId && canReview(e, now)),
+  ).length;
+  return (
+    <>
+      <PageTitle
+        title="主辦工作台"
+        subtitle={
+          pending
+            ? `有 ${pending} 筆報名等待你的回覆。`
+            : "從一個想法開始，讓一場相聚發生。"
+        }
+        action={
+          <a href="#/create" className="button primary">
+            <Plus size={17} />
+            建立活動
+          </a>
+        }
+      />
+      <div className="host-summary">
+        <div>
+          <span>我主辦的活動</span>
+          <strong>{mine.length}</strong>
+        </div>
+        <div>
+          <span>等待審核</span>
+          <strong className={pending ? "accent-text" : ""}>
+            {pending}
+            <small>筆</small>
+          </strong>
+        </div>
+        <div>
+          <span>已核准參與者</span>
+          <strong>
+            {mine.reduce((n, e) => n + approvedCount(state, e.id), 0)}
+            <small>人次</small>
+          </strong>
+        </div>
+      </div>
+      <div className="tabs">
+        {[
+          ["ALL", "全部活動"],
+          ["PUBLISHED", "已發布"],
+          ["DRAFT", "草稿"],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            className={filter === key ? "active" : ""}
+            onClick={() => setFilter(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {rows.length ? (
+        <div className="host-events">
+          {rows.map((e) => {
+            const queue = state.registrations.filter(
+              (r) => r.eventId === e.id && r.status === "PENDING",
+            ).length;
+            return (
+              <article className="host-event" key={e.id}>
+                <img src={images[e.art] || images.custom} alt="" />
+                <div>
+                  <Status value={eventStatus(e, now)} />
+                  <h2>{e.title}</h2>
+                  <p>
+                    {e.startAt ? formatTime(e.startAt) : "活動時間尚未設定"} ·{" "}
+                    {e.region || "地區待設定"}
+                  </p>
+                  <small>
+                    {e.approvalMode === "AUTO"
+                      ? "自動核准"
+                      : e.approvalMode === "MANUAL"
+                        ? "人工審核"
+                        : "審核方式待設定"}
+                    {queue > 0 && canReview(e, now) && (
+                      <span className="queue-label">{queue} 筆待審核</span>
+                    )}
+                  </small>
+                </div>
+                <div className="host-event-count">
+                  <strong>{approvedCount(state, e.id)}</strong>
+                  <span> / {e.capacity || "—"} 人</span>
+                </div>
+                <a
+                  className="button secondary compact"
+                  href={e.publishedAt ? `#/hosting/${e.id}` : `#/edit/${e.id}`}
+                >
+                  {e.publishedAt ? "管理" : "繼續編輯"}
+                  <ArrowRight size={15} />
+                </a>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <Empty
+          icon={Plus}
+          title="把你的點子，變成一場活動"
+          action={
+            <a href="#/create" className="button primary">
+              建立第一場活動
+            </a>
+          }
+        >
+          先存成草稿也沒關係，準備好了再發布。
+        </Empty>
+      )}
+    </>
+  );
+}
+export function ManageEvent({ id }) {
+  const { state, now, api, run } = useApp();
+  const [filter, setFilter] = useState("ALL");
+  const [query, setQuery] = useState("");
+  const [review, setReview] = useState(null);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const event = state.events.find((e) => e.id === id);
+  if (!event || ![event.ownerId, ...event.cohostIds].includes(state.user?.id))
+    return (
+      <Empty icon={ShieldCheck} title="無法管理這場活動">
+        你沒有這場活動的管理權限。
+      </Empty>
+    );
+  const all = state.registrations.filter((r) => r.eventId === id);
+  const rows = all.filter(
+    (r) =>
+      (filter === "ALL" || r.status === filter) &&
+      state.users.find((u) => u.id === r.userId)?.nickname.includes(query),
+  );
+  const submit = async () => {
+    if (
+      review.decision === "REJECTED" &&
+      (!reason.trim() || length(reason.trim()) > 500)
+    ) {
+      setError("請填寫 1～500 字的拒絕原因");
+      return;
+    }
+    const result = await run(
+      () => api.review(review.row.id, review.decision, reason),
+      "審核完成，已通知報名者",
+    );
+    if (result) setReview(null);
+  };
+  return (
+    <>
+      <Back href="#/hosting">返回主辦工作台</Back>
+      <PageTitle
+        title={event.title}
+        subtitle={`${formatTime(event.startAt)} · ${event.region}`}
+        action={
+          <div className="actions">
+            <a className="button secondary compact" href={`#/events/${id}`}>
+              <Eye size={15} />
+              活動頁
+            </a>
+            <a className="button secondary compact" href={`#/edit/${id}`}>
+              <Pencil size={15} />
+              編輯活動
+            </a>
+          </div>
+        }
+      />
+      <div className="host-summary">
+        <div>
+          <span>已核准 / 容量</span>
+          <strong>
+            {approvedCount(state, id)}
+            <small>/ {event.capacity} 人</small>
+          </strong>
+        </div>
+        <div>
+          <span>待審核</span>
+          <strong>
+            {all.filter((r) => r.status === "PENDING").length}
+            <small>筆</small>
+          </strong>
+        </div>
+        <div>
+          <span>候補中</span>
+          <strong>
+            {all.filter((r) => r.status === "WAITLISTED").length}
+            <small>人</small>
+          </strong>
+        </div>
+      </div>
+      {!canReview(event, now) && (
+        <Notice>
+          目前不能審核報名。簽到開啟後，待審與候補紀錄會保留，但不能再核准。
+        </Notice>
+      )}
+      <div className="list-heading">
+        <h2>報名名單</h2>
+        <label className="mini-search">
+          <Search size={16} />
+          <input
+            aria-label="搜尋報名者暱稱"
+            placeholder="搜尋暱稱"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="tabs">
+        {[
+          ["ALL", "全部"],
+          ["PENDING", "待審核"],
+          ["APPROVED", "已核准"],
+          ["WAITLISTED", "候補中"],
+          ["REJECTED", "未通過"],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            className={filter === key ? "active" : ""}
+            onClick={() => setFilter(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {rows.length ? (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>報名者</th>
+                <th>報名時間</th>
+                <th>狀態</th>
+                <th>審核操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const user = state.users.find((u) => u.id === row.userId);
+                return (
+                  <tr key={row.id}>
+                    <td>
+                      <div className="person-cell">
+                        <Avatar user={user} />
+                        <div>
+                          <strong>
+                            {user.nickname}{" "}
+                            <span className="muted">/ {user.name}</span>
+                          </strong>
+                          <small>{user.email}</small>
+                          <small>
+                            {
+                              { MALE: "男", FEMALE: "女", OTHER: "其它" }[
+                                user.gender
+                              ]
+                            }
+                          </small>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="tabular">{formatTime(row.appliedAt)}</td>
+                    <td>
+                      <Status value={row.status} />
+                      {row.status === "WAITLISTED" && (
+                        <small className="block muted">
+                          順位 {waitlistRank(state, row)}
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      {row.status === "PENDING" && canReview(event, now) ? (
+                        <div className="actions">
+                          <Button
+                            secondary
+                            className="compact"
+                            onClick={() => {
+                              setReview({ row, decision: "REJECTED" });
+                              setReason("");
+                              setError("");
+                            }}
+                          >
+                            拒絕
+                          </Button>
+                          <Button
+                            className="compact"
+                            onClick={() => {
+                              setReview({ row, decision: "APPROVED" });
+                              setError("");
+                            }}
+                          >
+                            核准
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="muted">
+                          {row.reason ||
+                            (row.status === "PENDING" ? "已關閉" : "—")}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <Empty icon={Users} title="目前沒有符合條件的報名">
+          有新的申請時，就能在這裡查看與處理。
+        </Empty>
+      )}
+      <p className="privacy-note">
+        <ShieldCheck size={15} />
+        報名資料僅供本場活動管理；不提供參與者生日。
+      </p>
+      {review && (
+        <Dialog
+          title={
+            review.decision === "REJECTED"
+              ? "拒絕這筆報名"
+              : approvedCount(state, id) >= event.capacity
+                ? "審核通過並加入候補"
+                : "核准這筆報名"
+          }
+          onClose={() => setReview(null)}
+        >
+          <p>
+            {review.decision === "REJECTED"
+              ? "請說明原因，報名者會收到這段內容。"
+              : approvedCount(state, id) >= event.capacity
+                ? "目前正取已額滿，通過後會加入候補，尚未取得正式名額。"
+                : "確認後即正式加入，系統會傳送站內通知。"}
+          </p>
+          {review.decision === "REJECTED" && (
+            <Field label="拒絕原因" name="reason" errors={{ reason: error }}>
+              <textarea
+                id="reason"
+                rows={4}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                autoFocus
+              />
+            </Field>
+          )}
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setReview(null)}>
+              取消
+            </Button>
+            <Button onClick={submit}>
+              確認{review.decision === "REJECTED" ? "拒絕" : "核准"}
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+export function EventEditor({ id }) {
+  const { state, now, api, refresh, toast } = useApp();
+  const original = state.events.find((e) => e.id === id);
+  const [values, setValues] = useState(() =>
+    original
+      ? {
+          ...original,
+          capacity: original.capacity ?? "",
+          ...Object.fromEntries(
+            ["startAt", "endAt", "regStartAt", "regEndAt"].map((k) => [
+              k,
+              original[k] ? taipeiInput(original[k]) : "",
+            ]),
+          ),
+        }
+      : {
+          title: "",
+          description: "",
+          location: "",
+          region: "",
+          categories: [],
+          type: "SOCIAL",
+          approvalMode: "AUTO",
+          capacity: "",
+          startAt: "",
+          endAt: "",
+          regStartAt: "",
+          regEndAt: "",
+        },
+  );
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const update = (k, v) => {
+    setValues((s) => ({ ...s, [k]: v }));
+    setErrors((s) => ({ ...s, [k]: "" }));
+    setError("");
+  };
+  const save = async (publish) => {
+    setBusy(true);
+    setError("");
+    try {
+      const eventId = await api.saveEvent(values, id, publish);
+      await refresh();
+      toast(
+        original?.publishedAt
+          ? "活動已更新"
+          : publish
+            ? "活動已發布，邀請大家一起參加吧"
+            : "草稿已儲存",
+      );
+      go(publish || original?.publishedAt ? `/events/${eventId}` : "/hosting");
+    } catch (e) {
+      setErrors(e.fields || {});
+      setError(e.message);
+      requestAnimationFrame(() =>
+        document
+          .querySelector(
+            ".invalid input,.invalid textarea,.invalid select,.editor-error",
+          )
+          ?.focus(),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (
+    id &&
+    (!original ||
+      ![original.ownerId, ...original.cohostIds].includes(state.user?.id))
+  )
+    return <Empty title="無法編輯這場活動">你沒有此活動的編輯權限。</Empty>;
+  const locked = !!original?.publishedAt;
+  const disabled = original && !canEdit(original, now);
+  const bind = (key) => ({
+    value: values[key],
+    onChange: (e) => update(key, e.target.value),
+    errors,
+    name: key,
+  });
+  return (
+    <>
+      <Back href="#/hosting">返回主辦工作台</Back>
+      <PageTitle
+        title={id ? "編輯活動" : "一起，從你的想法開始"}
+        subtitle={
+          locked
+            ? "更新活動資訊，讓參與者準備好下一次相聚。"
+            : "一場散步、一次分享，都值得有人一起。"
+        }
+      />
+      <div className="editor-layout">
+        <form
+          className="editor-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(true);
+          }}
+          noValidate
+        >
+          {error && (
+            <div className="editor-error" tabIndex={-1}>
+              <Notice error>{error}</Notice>
+            </div>
+          )}
+          {disabled && <Notice>活動已鎖定，無法繼續編輯。</Notice>}
+          <fieldset disabled={disabled || busy}>
+            <section className="form-section">
+              <div className="section-label">
+                <span>01</span>
+                <h2>這是一場什麼活動？</h2>
+              </div>
+              <Field
+                label="活動名稱 *"
+                {...bind("title")}
+                placeholder="例如：週末，一起去海邊走走"
+                hint={`${length(values.title)} / 100 字`}
+              />
+              <Field
+                label="活動介紹 *"
+                name="description"
+                errors={errors}
+                hint={`${length(values.description)} / 5,000 字・純文字`}
+              >
+                <textarea
+                  id="description"
+                  rows={6}
+                  placeholder="介紹活動內容、流程，以及參與者需要準備的事物。"
+                  value={values.description}
+                  onChange={(e) => update("description", e.target.value)}
+                  aria-invalid={!!errors.description}
+                />
+              </Field>
+              <div className="form-grid">
+                <Field label="活動類型 *" name="type" errors={errors}>
+                  <select
+                    id="type"
+                    value={values.type}
+                    onChange={(e) => update("type", e.target.value)}
+                  >
+                    <option value="SOCIAL">社交揪團</option>
+                    <option value="FORMAL">正式活動</option>
+                  </select>
+                </Field>
+                <Field
+                  label="公開範圍"
+                  name="visibility"
+                  value="公開活動"
+                  readOnly
+                  hint="本階段開放建立 Public 公開活動"
+                />
+              </div>
+              <Field
+                label="活動分類 *"
+                name="categories"
+                errors={errors}
+                hint="選擇 1～3 個；分類不影響審核規則。"
+              >
+                <div className="category-checkboxes" id="categories">
+                  {CATEGORIES.map((c) => (
+                    <label
+                      key={c.id}
+                      className={
+                        values.categories.includes(c.id) ? "selected" : ""
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        checked={values.categories.includes(c.id)}
+                        onChange={() =>
+                          update(
+                            "categories",
+                            values.categories.includes(c.id)
+                              ? values.categories.filter((v) => v !== c.id)
+                              : [...values.categories, c.id],
+                          )
+                        }
+                      />
+                      {c.name}
+                    </label>
+                  ))}
+                </div>
+              </Field>
+            </section>
+            <section className="form-section">
+              <div className="section-label">
+                <span>02</span>
+                <h2>在哪裡，什麼時候相聚？</h2>
+              </div>
+              <div className="form-grid">
+                <Field label="活動地區 *" name="region" errors={errors}>
+                  <select
+                    id="region"
+                    value={values.region}
+                    onChange={(e) => update("region", e.target.value)}
+                  >
+                    <option value="">選擇縣市</option>
+                    {REGIONS.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field
+                  label="活動地點 *"
+                  {...bind("location")}
+                  placeholder="集合地址或場所"
+                  hint="最多 200 字"
+                />
+              </div>
+              <div className="form-grid">
+                <Field
+                  label="活動開始 *"
+                  type="datetime-local"
+                  {...bind("startAt")}
+                  disabled={locked}
+                />
+                <Field
+                  label="活動結束 *"
+                  type="datetime-local"
+                  {...bind("endAt")}
+                  disabled={locked}
+                />
+              </div>
+              <p className="field-note">
+                所有時間皆為台灣時間（UTC+8），可跨日。發布後無法變更活動起迄時間。
+              </p>
+            </section>
+            <section className="form-section">
+              <div className="section-label">
+                <span>03</span>
+                <h2>準備好，邀請大家加入</h2>
+              </div>
+              <div className="form-grid">
+                <Field
+                  label="報名開始 *"
+                  type="datetime-local"
+                  {...bind("regStartAt")}
+                  disabled={locked}
+                />
+                <Field
+                  label="報名截止 *"
+                  type="datetime-local"
+                  {...bind("regEndAt")}
+                  disabled={
+                    locked &&
+                    (eventStatus(original, now) !== "OPEN" ||
+                      original.ownerId !== state.user.id)
+                  }
+                  hint={
+                    locked
+                      ? "報名中僅能由主辦延後截止"
+                      : "最晚為活動開始前 90 分鐘"
+                  }
+                />
+              </div>
+              <div className="form-grid">
+                <Field
+                  label="人數上限 *"
+                  {...bind("capacity")}
+                  inputMode="numeric"
+                  placeholder="例如 12"
+                  hint="1～9,999 人；候補與待審不占正式名額"
+                />
+                <Field label="審核方式 *" name="approvalMode" errors={errors}>
+                  <select
+                    id="approvalMode"
+                    value={values.approvalMode}
+                    onChange={(e) => update("approvalMode", e.target.value)}
+                    disabled={locked}
+                  >
+                    <option value="AUTO">Auto 自動核准</option>
+                    <option value="MANUAL">Manual 人工審核</option>
+                  </select>
+                </Field>
+              </div>
+              <Notice>
+                {values.approvalMode === "AUTO"
+                  ? "符合資格且有名額即可核准；額滿時加入候補。"
+                  : "報名先進入待審核，不占名額。主辦核准時，依當下名額決定正式加入或候補。"}
+                發布後不能變更審核方式。
+              </Notice>
+            </section>
+            <div className="editor-actions">
+              {!locked && (
+                <Button secondary type="button" onClick={() => save(false)}>
+                  儲存草稿
+                </Button>
+              )}
+              <Button type="submit" disabled={busy || disabled}>
+                {busy && <LoaderCircle className="spin" size={16} />}{" "}
+                {locked ? "儲存變更" : "發布活動"}
+                <ArrowUpRight size={17} />
+              </Button>
+            </div>
+          </fieldset>
+        </form>
+        <aside className="editor-preview">
+          <div className="preview-label">
+            <Eye size={16} />
+            活動卡片預覽
+          </div>
+          <div className="preview-art">
+            <img src="/images/custom.svg" alt="" />
+          </div>
+          <div className="preview-body">
+            <span className="muted">
+              {values.region || "活動地區"} ·{" "}
+              {values.type === "SOCIAL" ? "社交揪團" : "正式活動"}
+            </span>
+            <h2>{values.title || "你的活動名稱"}</h2>
+            <p>
+              {values.startAt
+                ? values.startAt.replace("T", " ")
+                : "活動時間待設定"}
+            </p>
+            <div className="tags">
+              {values.categories.map((c) => (
+                <span key={c}>{CATEGORIES.find((x) => x.id === c)?.name}</span>
+              ))}
+            </div>
+            <div className="owner">
+              <Avatar user={state.user} small />
+              {state.user.nickname} 發起
+            </div>
+          </div>
+          <div className="preview-help">
+            <ShieldCheck size={20} />
+            <p>
+              發布前請確認時間與審核方式。
+              <br />
+              尚未準備好？先儲存草稿。
+            </p>
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}

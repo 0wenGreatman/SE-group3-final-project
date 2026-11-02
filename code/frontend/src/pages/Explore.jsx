@@ -1,0 +1,761 @@
+import { useState } from "react";
+import {
+  ArrowUpRight,
+  ArrowRight,
+  Bell,
+  BookOpen,
+  CalendarDays,
+  Check,
+  CheckCheck,
+  Clock3,
+  Compass,
+  Coffee,
+  Dices,
+  Ellipsis,
+  Footprints,
+  GraduationCap,
+  Mail,
+  MapPin,
+  Mic2,
+  Mountain,
+  Plus,
+  Search,
+  Settings2,
+  Ticket,
+  Users,
+  Wrench,
+} from "lucide-react";
+import {
+  ACTIVE,
+  CATEGORIES,
+  REGIONS,
+  STATUS,
+  approvedCount,
+  canReview,
+  eventStatus,
+  filterEvents,
+  formatTime,
+  waitlistRank,
+} from "../domain.js";
+import {
+  Avatar,
+  Back,
+  Button,
+  Dialog,
+  Empty,
+  Field,
+  Notice,
+  PageTitle,
+  Status,
+  go,
+  images,
+  useApp,
+} from "../ui.jsx";
+const categoryIcons = [
+  Wrench,
+  Mic2,
+  GraduationCap,
+  Dices,
+  Footprints,
+  Mountain,
+  Coffee,
+  BookOpen,
+  Ellipsis,
+];
+
+function EventCard({ event }) {
+  const { state, now } = useApp();
+  const owner = state.users.find((u) => u.id === event.ownerId);
+  const count = approvedCount(state, event.id);
+  return (
+    <article className="event-card">
+      <a
+        href={`#/events/${event.id}`}
+        className="event-image-link"
+        tabIndex={-1}
+        aria-hidden="true"
+      >
+        <img
+          className="event-image"
+          src={images[event.art] || images.custom}
+          alt=""
+          loading="lazy"
+        />
+        <div className="date-ticket">
+          <strong>
+            {new Intl.DateTimeFormat("en", {
+              timeZone: "Asia/Taipei",
+              day: "2-digit",
+            }).format(event.startAt)}
+          </strong>
+          <span>
+            {new Intl.DateTimeFormat("en", {
+              timeZone: "Asia/Taipei",
+              month: "short",
+            }).format(event.startAt)}
+            .
+          </span>
+        </div>
+        <span className="image-tag">
+          {event.type === "SOCIAL" ? "社交揪團" : "正式活動"}
+        </span>
+      </a>
+      <div className="event-card-body">
+        <div className="card-meta">
+          <span>
+            <MapPin size={13} />
+            {event.region}
+          </span>
+          <span>{event.approvalMode === "AUTO" ? "自動核准" : "主辦審核"}</span>
+        </div>
+        <h2>
+          <a href={`#/events/${event.id}`}>{event.title}</a>
+        </h2>
+        <p className="event-time">
+          <CalendarDays size={14} />
+          {formatTime(event.startAt, { weekday: "short" })}
+        </p>
+        <div className="tags">
+          {event.categories.map((c) => (
+            <span key={c}>{CATEGORIES.find((v) => v.id === c)?.name}</span>
+          ))}
+        </div>
+        <div className="card-bottom">
+          <div className="owner">
+            <Avatar user={owner} small />
+            <span>{owner?.nickname} 發起</span>
+          </div>
+          <span className={`capacity ${count >= event.capacity ? "full" : ""}`}>
+            {eventStatus(event, now) !== "OPEN" ? (
+              STATUS[eventStatus(event, now)]
+            ) : count >= event.capacity ? (
+              "額滿・可候補"
+            ) : (
+              <>
+                <Users size={14} />
+                {count}
+                <span> / {event.capacity} 人</span>
+              </>
+            )}
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}
+export function Explore() {
+  const { state, now } = useApp();
+  const defaults = {
+    query: "",
+    categories: [],
+    region: "",
+    type: "",
+    from: "",
+    to: "",
+    sort: "date",
+  };
+  const [filters, setFilters] = useState(defaults);
+  const [more, setMore] = useState(false);
+  const update = (key, value) => setFilters((f) => ({ ...f, [key]: value }));
+  const events = filterEvents(state.events, filters, now);
+  const invalidDates = filters.from && filters.to && filters.from > filters.to;
+  const countFilters = [
+    filters.region,
+    filters.type,
+    filters.from,
+    filters.to,
+  ].filter(Boolean).length;
+  return (
+    <>
+      <section className="explore-intro">
+        <div className="intro-copy">
+          <p className="intro-kicker">
+            <span />
+            為生活，留一點一起的時間
+          </p>
+          <h1>
+            把喜歡的事，
+            <br />
+            變成<span className="accent-word">一起。</span>
+          </h1>
+          <p>
+            走進山海、交換故事，或只是好好聚一聚。
+            <br className="desktop-only" />
+            下一段好時光，從這裡開始。
+          </p>
+        </div>
+        <div className="intro-photo">
+          <img src="/images/coast.jpg" alt="海岸與開闊的大海，活動情境示意" />
+          <div className="photo-caption">
+            <span>下一站，去看看世界</span>
+            <ArrowUpRight size={22} />
+          </div>
+        </div>
+      </section>
+      <form
+        className="search-bar"
+        onSubmit={(e) => e.preventDefault()}
+        role="search"
+      >
+        <Search size={21} />
+        <input
+          aria-label="搜尋活動"
+          placeholder="搜尋活動、地點或關鍵字"
+          value={filters.query}
+          maxLength={100}
+          onChange={(e) => update("query", e.target.value)}
+        />
+        <div className="search-divider" />
+        <MapPin size={18} />
+        <select
+          aria-label="活動地區"
+          value={filters.region}
+          onChange={(e) => update("region", e.target.value)}
+        >
+          <option value="">所有地區</option>
+          {REGIONS.map((r) => (
+            <option key={r}>{r}</option>
+          ))}
+        </select>
+        <button className="search-submit" type="submit" aria-label="搜尋">
+          <ArrowRight size={20} />
+        </button>
+      </form>
+      <div className="category-row" aria-label="活動分類，可複選">
+        <button
+          className={!filters.categories.length ? "selected" : ""}
+          onClick={() => update("categories", [])}
+        >
+          <Compass size={22} />
+          <span>全部活動</span>
+        </button>
+        {CATEGORIES.map((c, i) => {
+          const Icon = categoryIcons[i];
+          return (
+            <button
+              key={c.id}
+              className={filters.categories.includes(c.id) ? "selected" : ""}
+              aria-pressed={filters.categories.includes(c.id)}
+              onClick={() =>
+                update(
+                  "categories",
+                  filters.categories.includes(c.id)
+                    ? filters.categories.filter((v) => v !== c.id)
+                    : [...filters.categories, c.id],
+                )
+              }
+            >
+              <Icon size={22} strokeWidth={1.5} />
+              <span>{c.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="list-heading">
+        <div>
+          <h2>
+            找一場，心動的活動 <span>{events.length}</span>
+          </h2>
+          <p>
+            {filters.categories.length
+              ? "符合任一所選分類的活動"
+              : "每一次出發，都有新的可能。"}
+          </p>
+        </div>
+        <div className="list-controls">
+          <button
+            className={`button secondary compact ${more ? "pressed" : ""}`}
+            onClick={() => setMore(!more)}
+            aria-expanded={more}
+          >
+            <Settings2 size={15} />
+            篩選{countFilters ? ` (${countFilters})` : ""}
+          </button>
+          <select
+            aria-label="活動排序"
+            value={filters.sort}
+            onChange={(e) => update("sort", e.target.value)}
+          >
+            <option value="date">活動日期：近到遠</option>
+            <option value="newest">發布時間：新到舊</option>
+          </select>
+        </div>
+      </div>
+      {more && (
+        <div className="filter-panel">
+          <div className="mobile-region-filter">
+            <Field label="活動地區" name="filter-region">
+              <select
+                id="filter-region"
+                value={filters.region}
+                onChange={(e) => update("region", e.target.value)}
+              >
+                <option value="">所有地區</option>
+                {REGIONS.map((region) => (
+                  <option key={region}>{region}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field
+            label="活動日期起"
+            name="from"
+            type="date"
+            value={filters.from}
+            onChange={(e) => update("from", e.target.value)}
+          />
+          <Field
+            label="活動日期迄"
+            name="to"
+            type="date"
+            value={filters.to}
+            onChange={(e) => update("to", e.target.value)}
+          />
+          <Field label="活動類型" name="filter-type">
+            <select
+              id="filter-type"
+              value={filters.type}
+              onChange={(e) => update("type", e.target.value)}
+            >
+              <option value="">不限類型</option>
+              <option value="SOCIAL">社交揪團</option>
+              <option value="FORMAL">正式活動</option>
+            </select>
+          </Field>
+          <Button ghost onClick={() => setFilters(defaults)}>
+            清除條件
+          </Button>
+        </div>
+      )}
+      {invalidDates ? (
+        <Notice error>結束日期不能早於開始日期，請調整篩選條件。</Notice>
+      ) : events.length ? (
+        <div className="events-grid">
+          {events.map((event) => (
+            <EventCard key={event.id} event={event} />
+          ))}
+        </div>
+      ) : (
+        <Empty icon={Search} title="還沒找到合適的活動">
+          試試其他關鍵字、分類或日期，讓更多可能出現。
+        </Empty>
+      )}
+      <div className="host-invitation">
+        <div>
+          <h2>你想做的事，也許有人也想。</h2>
+          <p>發起一場免費活動，邀請同樣喜歡的人一起。</p>
+        </div>
+        <a href="#/create" className="button secondary">
+          成為主辦人 <ArrowUpRight size={17} />
+        </a>
+      </div>
+    </>
+  );
+}
+export function EventDetail({ id }) {
+  const { state, now, run, api } = useApp();
+  const [confirm, setConfirm] = useState(false);
+  const event = state.events.find((e) => e.id === id);
+  const owner = state.users.find((u) => u.id === event?.ownerId);
+  if (
+    !event ||
+    !event.publishedAt ||
+    event.visibility !== "PUBLIC" ||
+    eventStatus(event, now) === "TAKEN_DOWN"
+  )
+    return (
+      <Empty
+        title="找不到這場活動"
+        action={
+          <a href="#/" className="button secondary">
+            返回探索
+          </a>
+        }
+      >
+        活動可能尚未發布或已停止公開。
+      </Empty>
+    );
+  const count = approvedCount(state, id);
+  const row = state.registrations.find(
+    (r) =>
+      r.eventId === id &&
+      r.userId === state.user?.id &&
+      ACTIVE.includes(r.status),
+  );
+  const managing = [event.ownerId, ...event.cohostIds].includes(state.user?.id);
+  const open = eventStatus(event, now) === "OPEN";
+  const actionLabel = !state.user
+    ? "登入後報名"
+    : !state.user.verified
+      ? "驗證 Email 後報名"
+      : managing
+        ? "前往管理活動"
+        : row
+          ? "查看我的報名"
+          : !open
+            ? STATUS[eventStatus(event, now)]
+            : event.approvalMode === "MANUAL"
+              ? "申請報名"
+              : count >= event.capacity
+                ? "加入候補"
+                : "我要參加";
+  const apply = async () => {
+    const result = await run(() => api.apply(id), "報名結果已更新");
+    if (result) setConfirm(false);
+  };
+  return (
+    <>
+      <Back />
+      <div className="detail-cover">
+        <img src={images[event.art] || images.custom} alt="活動情境示意" />
+        <span className="image-tag">
+          {event.type === "SOCIAL" ? "社交揪團" : "正式活動"}
+        </span>
+      </div>
+      <div className="detail-columns">
+        <section>
+          <div className="detail-heading">
+            <Status value={eventStatus(event, now)} />
+            <span className="muted">免費活動</span>
+          </div>
+          <h1 className="detail-title">{event.title}</h1>
+          <div className="tags">
+            {event.categories.map((c) => (
+              <span key={c}>{CATEGORIES.find((v) => v.id === c)?.name}</span>
+            ))}
+          </div>
+          <div className="facts">
+            <div>
+              <CalendarDays />
+              <span>
+                <small>活動時間</small>
+                {formatTime(event.startAt, {
+                  year: "numeric",
+                  weekday: "short",
+                })}
+                <br />
+                <span className="muted">
+                  至 {formatTime(event.endAt, { year: "numeric" })}
+                </span>
+              </span>
+            </div>
+            <div>
+              <MapPin />
+              <span>
+                <small>活動地點</small>
+                {event.region}・{event.location}
+              </span>
+            </div>
+            <div>
+              <Clock3 />
+              <span>
+                <small>報名期間</small>
+                {formatTime(event.regStartAt)} — {formatTime(event.regEndAt)}
+              </span>
+            </div>
+          </div>
+          <section className="description">
+            <h2>關於這場相聚</h2>
+            <p>{event.description}</p>
+          </section>
+          <div className="host-profile">
+            <Avatar user={owner} />
+            <div>
+              <small>這場活動由</small>
+              <h3>{owner?.nickname} 發起</h3>
+              <p>一起把喜歡的事，變成生活中的好時光。</p>
+            </div>
+          </div>
+        </section>
+        <aside className="registration-panel">
+          <div className="panel-top">
+            <h2>一起參加吧</h2>
+            <ArrowUpRight size={22} />
+          </div>
+          <p>
+            {event.approvalMode === "AUTO"
+              ? "自動核准・有名額即加入"
+              : "人工審核・由主辦確認資格"}
+          </p>
+          <div className="capacity-big">
+            <strong>{count}</strong>
+            <span>/ {event.capacity} 人已加入</span>
+          </div>
+          <div className="capacity-track">
+            <span
+              style={{
+                width: `${Math.min(100, (count / event.capacity) * 100)}%`,
+              }}
+            />
+          </div>
+          <div className="registration-meta">
+            <span>參加費用</span>
+            <strong>免費</strong>
+          </div>
+          <div className="registration-meta">
+            <span>報名截止</span>
+            <strong>{formatTime(event.regEndAt)}</strong>
+          </div>
+          {row && (
+            <Notice>
+              <Status value={row.status} />
+              <p>
+                {row.status === "WAITLISTED"
+                  ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
+                  : row.status === "PENDING"
+                    ? "申請已送出，請等候主辦審核。"
+                    : "你已正式加入這場活動。"}
+              </p>
+            </Notice>
+          )}
+          <Button
+            className="wide"
+            disabled={!open && !row && !managing && !!state.user?.verified}
+            onClick={() =>
+              !state.user
+                ? go(`/login?next=/events/${id}`)
+                : !state.user.verified
+                  ? go("/verify")
+                  : managing
+                    ? go(`/hosting/${id}`)
+                    : row
+                      ? go("/registrations")
+                      : setConfirm(true)
+            }
+          >
+            {actionLabel}
+            <ArrowRight size={17} />
+          </Button>
+          <small className="muted registration-note">
+            {managing
+              ? "主辦團隊不能報名自己管理的活動。"
+              : "額滿後可候補；以「已核准」為正式加入。"}
+          </small>
+        </aside>
+      </div>
+      {confirm && (
+        <Dialog
+          title={
+            event.approvalMode === "MANUAL"
+              ? "確認送出報名申請"
+              : count >= event.capacity
+                ? "確認加入候補"
+                : "確認參加這場活動"
+          }
+          onClose={() => setConfirm(false)}
+        >
+          <p className="dialog-event">{event.title}</p>
+          <p>
+            {event.approvalMode === "MANUAL"
+              ? "送出後為待審核，不占正式名額。審核後會透過站內通知告知結果。"
+              : count >= event.capacity
+                ? "目前正取已額滿，加入候補不代表正式核准。"
+                : "確認後將自動核准，可在「我的報名」查看結果。"}
+          </p>
+          <Notice>
+            主辦可查看你的真實姓名、Email
+            與性別，用於活動管理；生日不會提供給主辦。
+          </Notice>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setConfirm(false)}>
+              再想一下
+            </Button>
+            <Button onClick={apply}>
+              確認送出 <Check size={16} />
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+export function Registrations() {
+  const { state, now } = useApp();
+  const [filter, setFilter] = useState("ALL");
+  const mine = state.registrations
+    .filter((r) => r.userId === state.user?.id)
+    .sort((a, b) => b.appliedAt - a.appliedAt);
+  const rows = mine.filter((r) => filter === "ALL" || r.status === filter);
+  return (
+    <>
+      <PageTitle
+        title="我的報名"
+        subtitle="每一場期待的相聚，都在這裡。"
+        action={
+          <a href="#/" className="button secondary">
+            繼續探索 <ArrowUpRight size={16} />
+          </a>
+        }
+      />
+      <div className="tabs" aria-label="篩選報名狀態">
+        {[
+          ["ALL", "全部"],
+          ["APPROVED", "已核准"],
+          ["PENDING", "待審核"],
+          ["WAITLISTED", "候補中"],
+          ["REJECTED", "未通過"],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setFilter(key)}
+            className={filter === key ? "active" : ""}
+          >
+            {label}
+            <span>
+              {key === "ALL"
+                ? mine.length
+                : mine.filter((r) => r.status === key).length}
+            </span>
+          </button>
+        ))}
+      </div>
+      {rows.length ? (
+        <div className="registration-list">
+          {rows.map((row) => {
+            const event = state.events.find((e) => e.id === row.eventId);
+            if (!event) return null;
+            const closed =
+              ["PENDING", "WAITLISTED"].includes(row.status) &&
+              !canReview(event, now);
+            return (
+              <article key={row.id} className="registration-row">
+                <img src={images[event.art] || images.custom} alt="" />
+                <div className="registration-info">
+                  <Status value={row.status}>
+                    {closed ? `${STATUS[row.status]}・已關閉` : null}
+                  </Status>
+                  <h2>
+                    <a href={`#/events/${event.id}`}>{event.title}</a>
+                  </h2>
+                  <p>
+                    {formatTime(event.startAt)} · {event.region}
+                  </p>
+                  <small>
+                    {row.reason
+                      ? `主辦說明：${row.reason}`
+                      : row.status === "WAITLISTED" && !closed
+                        ? `候補順位 ${waitlistRank(state, row)} · 尚未取得正式名額`
+                        : row.status === "PENDING" && !closed
+                          ? "等待主辦審核，結果會送到通知中心。"
+                          : closed
+                            ? "已達簽到開啟時間，無法再核准加入。"
+                            : `報名時間：${formatTime(row.appliedAt)}`}
+                  </small>
+                </div>
+                <a
+                  className="icon-button"
+                  aria-label={`查看${event.title}`}
+                  href={`#/events/${event.id}`}
+                >
+                  <ArrowUpRight size={20} />
+                </a>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <Empty
+          icon={Ticket}
+          title={
+            filter === "ALL"
+              ? "你的第一場相聚，還在前面"
+              : "目前沒有這個狀態的報名"
+          }
+          action={
+            <a href="#/" className="button secondary">
+              找一場活動 <ArrowRight size={16} />
+            </a>
+          }
+        >
+          探索感興趣的活動，報名後就會出現在這裡。
+        </Empty>
+      )}
+    </>
+  );
+}
+export function Notifications() {
+  const { state, api, run } = useApp();
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const mine = state.notifications.filter((n) => n.userId === state.user?.id);
+  const rows = mine.filter((n) => !onlyUnread || !n.readAt);
+  return (
+    <>
+      <PageTitle
+        title="通知中心"
+        subtitle="關於你的活動，每一個新消息。"
+        action={
+          <Button
+            secondary
+            onClick={() => run(() => api.markRead(), "通知已全部標為已讀")}
+            disabled={!mine.some((n) => !n.readAt)}
+          >
+            <CheckCheck size={16} />
+            全部已讀
+          </Button>
+        }
+      />
+      <div className="tabs">
+        <button
+          className={!onlyUnread ? "active" : ""}
+          onClick={() => setOnlyUnread(false)}
+        >
+          全部通知
+        </button>
+        <button
+          className={onlyUnread ? "active" : ""}
+          onClick={() => setOnlyUnread(true)}
+        >
+          未讀 <span>{mine.filter((n) => !n.readAt).length}</span>
+        </button>
+      </div>
+      {rows.length ? (
+        <div className="notification-list">
+          {rows.map((n) => (
+            <article
+              className={`notification ${!n.readAt ? "unread" : ""}`}
+              key={n.id}
+            >
+              <span className="notification-symbol">
+                <Bell size={20} />
+              </span>
+              <div>
+                <h2>
+                  {n.title}
+                  {!n.readAt && <span className="unread-dot" />}
+                </h2>
+                <p>{n.body}</p>
+                <small>{formatTime(n.createdAt, { year: "numeric" })}</small>
+              </div>
+              <div className="notification-actions">
+                {!n.readAt && (
+                  <button
+                    className="icon-button"
+                    aria-label={`將${n.title}標為已讀`}
+                    onClick={() => run(() => api.markRead(n.id))}
+                  >
+                    <Check size={18} />
+                  </button>
+                )}
+                <a
+                  className="icon-button"
+                  href={`#/events/${n.eventId}`}
+                  aria-label="查看相關活動"
+                  onClick={() => run(() => api.markRead(n.id))}
+                >
+                  <ArrowUpRight size={18} />
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <Empty
+          icon={Bell}
+          title={onlyUnread ? "所有消息都看過了" : "目前沒有新消息"}
+        >
+          報名結果與活動地點更新，會在這裡通知你。
+        </Empty>
+      )}
+    </>
+  );
+}

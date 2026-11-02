@@ -11,6 +11,8 @@
 *.key
 *.p12
 *.pfx
+/code/backend/.secrets/
+client_secret*.json
 /.aws/
 /.azure/
 
@@ -71,3 +73,10 @@ $RECYCLE.BIN/
 # Keep shared project assets under version control:
 # _bmad/, .agents/, .claude/agents/, _bmad-output/, and output/pdf/.
 # Commit dependency manifests and lockfiles when the application is added.
+
+# Local frontend browser verification artifacts
+/.playwright-cli/
+/.taste-skill/
+/output/playwright/
+/output/joinpal-public-*/
+/output/joinpal-app-*/

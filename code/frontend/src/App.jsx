@@ -1,0 +1,365 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  Bell,
+  CheckCircle2,
+  Compass,
+  FlaskConical,
+  LayoutDashboard,
+  LoaderCircle,
+  LogOut,
+  Menu,
+  Plus,
+  Ticket,
+  X,
+} from "lucide-react";
+import { createRepository } from "./repository.js";
+import {
+  Avatar,
+  Brand,
+  Button,
+  Context,
+  Dialog,
+  Empty,
+  Notice,
+  RequireMember,
+  go,
+  useApp,
+} from "./ui.jsx";
+import {
+  Explore,
+  EventDetail,
+  Registrations,
+  Notifications,
+} from "./pages/Explore.jsx";
+import { Hosting, ManageEvent, EventEditor } from "./pages/Hosting.jsx";
+import { AuthPage, DemoTools } from "./pages/Account.jsx";
+
+function Shell({ route, children }) {
+  const { state, api, run } = useApp();
+  const [menu, setMenu] = useState(false);
+  useEffect(() => setMenu(false), [route]);
+  const unread = state.notifications.filter(
+    (n) => n.userId === state.user?.id && !n.readAt,
+  ).length;
+  const navigation = [
+    ["/", Compass, "探索活動"],
+    ["/registrations", Ticket, "我的報名"],
+    ["/hosting", LayoutDashboard, "主辦工作台"],
+    ["/notifications", Bell, "通知中心"],
+  ];
+  return (
+    <div className="app-shell">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("main-content").focus();
+        }}
+      >
+        跳至主要內容
+      </a>
+      <div className="mobile-top">
+        <Brand />
+        <button
+          className="icon-button"
+          aria-label={menu ? "關閉選單" : "開啟選單"}
+          aria-expanded={menu}
+          onClick={() => setMenu(!menu)}
+        >
+          {menu ? <X /> : <Menu />}
+        </button>
+      </div>
+      <aside className={`sidebar ${menu ? "mobile-open" : ""}`}>
+        <div className="desktop-brand">
+          <Brand />
+        </div>
+        <div className="sidebar-label">你的下一個好時光</div>
+        <nav aria-label="主要導覽">
+          {navigation.map(([url, Icon, label]) => (
+            <a
+              key={url}
+              href={`#${url}`}
+              className={
+                (url === "/" ? route === "/" : route.startsWith(url))
+                  ? "active"
+                  : ""
+              }
+              aria-current={
+                (url === "/" ? route === "/" : route.startsWith(url))
+                  ? "page"
+                  : undefined
+              }
+            >
+              <Icon size={19} strokeWidth={1.7} />
+              {label}
+              {url === "/notifications" && unread > 0 && (
+                <span className="nav-count">{unread}</span>
+              )}
+            </a>
+          ))}
+        </nav>
+        <a className="create-link" href="#/create">
+          <Plus size={18} />
+          發起一場活動
+        </a>
+        <div className="sidebar-bottom">
+          <div className="side-note">
+            <span>一起，比一個人有意思。</span>
+            <p>
+              把喜歡的事分享出去，
+              <br />
+              總有人想和你一起。
+            </p>
+          </div>
+          {state.devTools && (
+            <a href="#/demo" className="demo-link">
+              <FlaskConical size={16} />
+              開發測試工具 <ArrowUpRight size={14} />
+            </a>
+          )}
+          {state.user ? (
+            <div className="user-row">
+              <Avatar user={state.user} />
+              <div>
+                <strong>{state.user.nickname}</strong>
+                <small>
+                  {state.user.verified ? "已驗證會員" : "等待信箱驗證"}
+                </small>
+              </div>
+              <button
+                className="icon-button"
+                aria-label="登出"
+                onClick={async () => {
+                  if (await run(() => api.logout(), "已登出")) go("/");
+                }}
+              >
+                <LogOut size={17} />
+              </button>
+            </div>
+          ) : (
+            <div className="guest-actions">
+              <a className="button primary" href="#/login">
+                登入
+              </a>
+              <a href="#/register">
+                建立帳號 <ArrowUpRight size={14} />
+              </a>
+            </div>
+          )}
+        </div>
+      </aside>
+      <main className="main" id="main-content" tabIndex={-1}>
+        <div className="workspace-line">
+          <span>
+            活動與揪團 /{" "}
+            {route === "/"
+              ? "探索"
+              : route.startsWith("/hosting")
+                ? "主辦"
+                : "你的旅程"}
+          </span>
+          {state.devTools && (
+            <a href="#/demo">
+              <span className="demo-dot" />
+              開發測試版<span className="desktop-only">・資料已連線</span>
+            </a>
+          )}
+        </div>
+        {children}
+        <footer>
+          <Brand />
+          <span>把喜歡的事，變成一起。</span>
+          <nav className="footer-info" aria-label="網站資訊">
+            <a href="/about/" target="_blank" rel="noreferrer" aria-label="關於 JoinPal（另開分頁）">關於 JoinPal ↗</a>
+            <a href="/privacy/" target="_blank" rel="noreferrer" aria-label="隱私權政策（另開分頁）">隱私權政策 ↗</a>
+            <a href="/terms/" target="_blank" rel="noreferrer" aria-label="服務條款（另開分頁）">服務條款 ↗</a>
+          </nav>
+          <small>
+            所有時間皆為台灣時間 UTC+8
+            <br />
+            情境照片：
+            <a href="https://unsplash.com" target="_blank" rel="noreferrer">
+              Unsplash
+            </a>
+          </small>
+        </footer>
+      </main>
+    </div>
+  );
+}
+export default function App() {
+  const [route, setRoute] = useState(() => location.hash.slice(1) || "/");
+  const [api] = useState(() => createRepository());
+  const [state, setState] = useState(null);
+  const [fatal, setFatal] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const [message, setMessage] = useState("");
+  const [operationError, setOperationError] = useState("");
+  const toastTimer = useRef(null);
+  const refreshSequence = useRef(0);
+  const clockOffset = useRef(0);
+  const toast = (text) => {
+    setMessage(text);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setMessage(""), 4500);
+  };
+  const refresh = async () => {
+    const sequence = ++refreshSequence.current;
+    try {
+      const next = await api.snapshot();
+      if (sequence !== refreshSequence.current) return;
+      clockOffset.current = next.serverTime - Date.now();
+      setNow(next.serverTime);
+      setState(next);
+      setFatal("");
+    } catch (e) {
+      if (sequence !== refreshSequence.current) return;
+      setFatal(e.message);
+    }
+  };
+  useEffect(() => {
+    refresh();
+    const listener = () => refresh();
+    const navigation = () => {
+      setRoute(location.hash.slice(1) || "/");
+      window.scrollTo({ top: 0 });
+    };
+    const timer = setInterval(() => {
+      setNow(Date.now() + clockOffset.current);
+      refresh();
+    }, 15000);
+    window.addEventListener("storage", listener);
+    window.addEventListener("hashchange", navigation);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(toastTimer.current);
+      window.removeEventListener("storage", listener);
+      window.removeEventListener("hashchange", navigation);
+    };
+  }, [api]);
+  useEffect(() => {
+    setOperationError("");
+    const titles = {
+      "": "探索活動",
+      events: "活動詳情",
+      hosting: "主辦工作台",
+      registrations: "我的報名",
+      notifications: "通知中心",
+      create: "發起活動",
+      edit: "編輯活動",
+      login: "登入",
+      register: "建立帳號",
+      verify: "驗證信箱",
+      forgot: "忘記密碼",
+      reset: "重設密碼",
+      demo: "開發測試工具",
+    };
+    document.title = `${titles[route.split("/")[1]?.split("?")[0]] || "活動與揪團"} | JoinPal`;
+  }, [route]);
+  const run = async (fn, success) => {
+    try {
+      const result = await fn();
+      await refresh();
+      if (success) toast(success);
+      return result;
+    } catch (e) {
+      setOperationError(e.message);
+      return false;
+    }
+  };
+  if (fatal)
+    return (
+      <div className="fatal">
+        <h1>暫時無法連線到伺服器</h1>
+        <Notice error>{fatal}</Notice>
+        <Button onClick={refresh}>重新連線</Button>
+      </div>
+    );
+  if (!state)
+    return (
+      <div className="loading-shell">
+        <Brand />
+        <p>
+          <LoaderCircle className="spin" size={18} />
+          正在準備下一場相聚…
+        </p>
+      </div>
+    );
+  let page;
+  const path = route.split("?")[0];
+  if (path === "/") page = <Explore />;
+  else if (path.startsWith("/events/"))
+    page = <EventDetail id={path.split("/")[2]} />;
+  else if (path === "/hosting")
+    page = (
+      <RequireMember>
+        <Hosting />
+      </RequireMember>
+    );
+  else if (path.startsWith("/hosting/"))
+    page = (
+      <RequireMember>
+        <ManageEvent id={path.split("/")[2]} />
+      </RequireMember>
+    );
+  else if (path === "/create" || path.startsWith("/edit/"))
+    page = (
+      <RequireMember>
+        <EventEditor id={path.split("/")[2]} />
+      </RequireMember>
+    );
+  else if (path === "/registrations")
+    page = (
+      <RequireMember>
+        <Registrations />
+      </RequireMember>
+    );
+  else if (path === "/notifications")
+    page = (
+      <RequireMember>
+        <Notifications />
+      </RequireMember>
+    );
+  else if (/^\/(login|register|forgot|reset|verify)(\/|$)/.test(path))
+    page = <AuthPage route={route} />;
+  else if (path === "/demo" && state.devTools) page = <DemoTools />;
+  else
+    page = (
+      <Empty
+        title="這個頁面不存在"
+        action={
+          <a href="#/" className="button secondary">
+            返回探索活動
+          </a>
+        }
+      >
+        回到探索，找找下一場想參加的活動。
+      </Empty>
+    );
+  return (
+    <Context.Provider value={{ state, api, refresh, run, toast, now }}>
+      <Shell route={path}>
+        <div key={route}>{page}</div>
+      </Shell>
+      {message && (
+        <div className="toast" role="status">
+          <CheckCircle2 size={18} />
+          {message}
+          <button onClick={() => setMessage("")} aria-label="關閉提示">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {operationError && (
+        <Dialog title="這次操作未完成" onClose={() => setOperationError("")}>
+          <Notice error>{operationError}</Notice>
+          <div className="dialog-actions">
+            <Button onClick={() => setOperationError("")}>知道了</Button>
+          </div>
+        </Dialog>
+      )}
+    </Context.Provider>
+  );
+}
