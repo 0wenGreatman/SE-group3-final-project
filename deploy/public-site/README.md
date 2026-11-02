@@ -1,5 +1,9 @@
 # JoinPal public information site
 
+This document describes the initial static-only deployment. The same service
+now hosts the full application; use [the application deployment
+guide](../app/README.md) for current deployment steps and environment settings.
+
 This first Railway service serves only the public introduction and policy pages. It does not expose the React app, API, database, registration, development accounts or mail queue. The same HTML is copied into the regular Vite build for later full-app hosting.
 
 ## Live deployment (2026-11-02)
