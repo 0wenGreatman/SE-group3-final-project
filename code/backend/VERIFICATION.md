@@ -1,5 +1,7 @@
 # 本機前後端驗收紀錄
 
+後續 2026-11-02 Railway 正式站與 Gmail 驗收，以及第一週規格缺口，見 [線上驗收紀錄](../../deploy/app/WEEK-ONE-ACCEPTANCE.md)。以下保留 11/01 本機測試當時的結果。
+
 驗收日期：2026-11-01（台灣時間）。環境為 React / Vite、Python 3.11、FastAPI、MySQL 8.4 與 Mailpit。這是本機整合驗收，尚未部署 Railway 或驗證外部信箱投遞。
 
 ## 自動檢查

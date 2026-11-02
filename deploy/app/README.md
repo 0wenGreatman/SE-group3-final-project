@@ -13,8 +13,8 @@ through the owner's Gmail API authorization (`gmail.send` only).
 - URL: https://joinpal-public-production.up.railway.app/
 - MySQL: `d5b74a4e-f186-4e12-8214-7ccc191b8a6a`, private host
   `mysql.railway.internal`, volume mounted at `/var/lib/mysql`.
-- Original `Soul` service is retained offline. No GitHub push or repository
-  auto-deploy connection is part of this deployment.
+- Original `Soul` service is retained offline. This deployment uses CLI upload;
+  GitHub pushes do not automatically deploy the service.
 
 Generate an allowlisted source package from the repository root:
 
@@ -107,9 +107,11 @@ Verified on 2026-11-02:
   and SameSite=Lax. The actual verification email arrived in Gmail; its public
   link opened the React page and completed verification. Login/logout passed.
 - Re-deployment preserved the account and its verified state. No local demo
-  accounts or activities were imported; no public test activities were created.
-- The current release does not claim to repeat every Auto/Manual workflow in
-  production; those existing application workflows were tested locally earlier.
+  accounts or activities were imported.
+- A subsequent live Computer Use acceptance run created two clearly labeled
+  test activities and verified the Public Auto and Manual workflows against
+  production MySQL. See [week-one acceptance](WEEK-ONE-ACCEPTANCE.md) for evidence,
+  test boundaries and outstanding requirements; see [architecture](ARCHITECTURE.md).
 
 The deployment-test account credentials are stored only in the Git-ignored
 backend `.secrets` directory. Its address uses `+deploycheck`, so it does not

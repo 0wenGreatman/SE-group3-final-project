@@ -1,6 +1,6 @@
 # JoinPal Python 後端
 
-FastAPI + SQLAlchemy Core + MySQL。React 已切換成 HTTP API，不再讀寫 localStorage 的活動或帳號資料。此版本完成第一週公開招募與報名流程；寄信預設使用本機 Mailpit，也可設定 Gmail API。Railway 已部署公開介紹與政策頁，完整前後端尚未部署。
+FastAPI + SQLAlchemy Core + MySQL。React 已切換成 HTTP API，不再讀寫 localStorage 的活動或帳號資料。此版本完成第一週公開招募與報名流程；寄信預設使用本機 Mailpit，也可設定 Gmail API。完整前後端已部署 Railway，使用私人 MySQL 與 Gmail API。正式網址與操作見 [部署說明](../../deploy/app/README.md)，[系統架構圖](../../deploy/app/ARCHITECTURE.md) 描述線上配置。第一週完整 FR 清單仍有缺口，不將公開流程完成等同全部 FR 完成。
 
 ## 本機啟動
 
