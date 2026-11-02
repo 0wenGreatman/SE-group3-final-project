@@ -1,6 +1,6 @@
 # JoinPal Python 後端
 
-FastAPI + SQLAlchemy Core + MySQL。React 已切換成 HTTP API，不再讀寫 localStorage 的活動或帳號資料。此版本完成第一週公開招募與報名流程；寄信先使用本機 Mailpit，Railway 尚未部署。
+FastAPI + SQLAlchemy Core + MySQL。React 已切換成 HTTP API，不再讀寫 localStorage 的活動或帳號資料。此版本完成第一週公開招募與報名流程；寄信預設使用本機 Mailpit，也可設定 Gmail API。Railway 已部署公開介紹與政策頁，完整前後端尚未部署。
 
 ## 本機啟動
 
@@ -46,7 +46,21 @@ Vite 將 `/api` 代理到 `127.0.0.1:8000`，登入 Cookie 為同源 HttpOnly Co
 5. 索隆報名「海岸健走，慢慢走就好」→ 額滿候補，顯示順位，不增加已核准人數。
 6. 忘記密碼 → Mailpit 開啟重設連結 → 設定新密碼；舊密碼與舊 Session 應失效。
 
-信件由 Python 經 SMTP 寄到本機 Mailpit，通常在 5 秒內出現，沒有寄到外部 Email。若 SMTP 暫時失敗，信件留在 outbox，背景工作會重試（上限 20 次），不會撤銷已建立的帳號。修復 SMTP 後可重新申請驗證／重設信。`python -m app.cli send-mail` 可立即處理尚可重試的信件。
+預設信件由 Python 經 SMTP 寄到本機 Mailpit，通常在 5 秒內出現，不會寄到外部 Email。若傳送暫時失敗，信件留在 outbox，背景工作會重試（上限 20 次），不會撤銷已建立的帳號。修復設定後可重新申請驗證／重設信。`python -m app.cli send-mail` 可立即處理尚可重試的信件。網路逾時可能發生在供應商已收信之後，因此重試可能造成重複寄送，並非 exactly-once。
+
+## Gmail API 寄信
+
+Google OAuth 應用程式已設為 Production；Google 應用程式驗證是另一個流程，目前未完成。僅系統信箱管理者需授權 `gmail.send`，一般註冊會員不需要授權 Google，也不讀取任何收件匣。
+
+1. 使用 Google Cloud 的電腦版 OAuth 用戶端，將憑證存至受 Git 忽略的 `.secrets/gmail-client.json`。請限制該目錄的作業系統權限為本人與系統帳號，勿分享或提交。桌面類型僅供管理者在本機完成一次授權，之後後端使用 refresh token 寄信。
+2. 執行 `.\.venv\Scripts\python scripts/authorize_gmail.py`，在瀏覽器開啟終端機列出的網址，以 `joinpalsystem@gmail.com` 授權。工具只監聽 `127.0.0.1:8765`，使用 state 與 PKCE，15 分鐘後逾時。完成後寫入 `.secrets/gmail-token.json`，不會自動啟用 Gmail，也不輸出憑證。
+3. **先停止後端，檢查既有 outbox 的待寄收件者。** 避免把舊開發信件透過 Gmail 寄出。不要自動刪除、標記已寄出或重新發送既有資料。
+4. 在本機 `.env` 設定 `MAIL_TRANSPORT=gmail`、`GMAIL_SENDER=joinpalsystem@gmail.com`、`GMAIL_CREDENTIALS_FILE=.secrets/gmail-token.json`，再啟動後端。驗證與重設連結仍由 `FRONTEND_URL` 產生；完整應用程式上線前保持本機網址，**不可改成只提供介紹頁的 Railway 網址**。
+5. Railway 後端上線時，使用私密環境變數 `GMAIL_CLIENT_ID`、`GMAIL_CLIENT_SECRET`、`GMAIL_REFRESH_TOKEN`，並將 `GMAIL_CREDENTIALS_FILE` 留空。切勿上傳本機 `.env`、OAuth JSON 或 `.secrets`；靜態網站服務也不需要這些憑證。
+
+Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，不會悄悄改用 SMTP。撤銷授權、變更 Gmail 密碼等情況仍可能讓 refresh token 失效，需要重新授權。再次授權請以 `--output .secrets/gmail-token-new.json` 保存，再檢查並更換設定；工具不覆寫既有憑證。切回 `MAIL_TRANSPORT=smtp` 並重啟即可使用原本 SMTP 設定。
+
+整合測試明確固定使用本機 SMTP，單元測試使用 HTTP 模擬，均不會因本機啟用 Gmail 而寄出真實測試信。
 
 ## API 與權限
 
@@ -91,7 +105,8 @@ flowchart LR
 - `app/service.py`：權限、交易、資料裁切、帳號／報名操作。
 - `app/main.py`：HTTP API、Cookie、錯誤處理、寄信背景工作。
 - `app/db.py`：資料庫連線與非破壞式初始化。
-- `app/mail.py`：SMTP outbox 寄送。
+- `app/mail.py`：SMTP／Gmail outbox 寄送；`app/gmail.py`：Gmail API 傳送。
+- `scripts/authorize_gmail.py`：管理者一次性本機 OAuth 授權工具。
 - `app/cli.py`、`data/demo.json`：初始化與本機種子資料。
 
 ## 測試
@@ -109,7 +124,7 @@ cd C:\Code\SE-group3-final-project\code\backend
 
 ## 之後上線
 
-這次只完成本機前後端整合。尚未設定 Railway、正式 SMTP／寄信網域、正式資料庫或公開網址。上線時使用獨立正式資料庫，不執行 demo seed，設定 `APP_ENV=production`、`DEV_TOOLS=false`、`COOKIE_SECURE=true`，以及 HTTPS 的 `FRONTEND_URL`／`ALLOWED_ORIGINS`。關閉測試工具不會刪除已存在的測試帳號。
+完整應用程式目前仍是本機前後端整合。Railway 的公開介紹頁部署見 [部署紀錄](../../deploy/public-site/README.md)，正式資料庫及完整應用程式尚未上線。上線時使用獨立正式資料庫，不執行 demo seed，設定 `APP_ENV=production`、`DEV_TOOLS=false`、`COOKIE_SECURE=true`，以及 HTTPS 的 `FRONTEND_URL`／`ALLOWED_ORIGINS`。關閉測試工具不會刪除已存在的測試帳號。
 
 後端可在前端 build 完成後直接提供 `code/frontend/dist`，方便未來使用同源 HTTPS 部署；目前尚未建立 Railway 部署設定。完整私人房間、邀請、遞補邀請處理、簽到、投票、評價及管理後台仍不在本次範圍。
 

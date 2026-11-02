@@ -3,6 +3,7 @@ import logging
 import smtplib
 from sqlalchemy import select
 from .domain import now
+from .gmail import GmailDeliveryError, send_gmail
 
 logger = logging.getLogger(__name__)
 
@@ -18,18 +19,22 @@ def deliver_pending(db, settings):
             if not row:
                 break
             message = EmailMessage()
-            message["Subject"], message["From"], message["To"] = row["subject"], settings.smtp_from, row["recipient"]
+            sender = f"JoinPal <{settings.gmail_sender}>" if settings.mail_transport == "gmail" else settings.smtp_from
+            message["Subject"], message["From"], message["To"] = row["subject"], sender, row["recipient"]
             message.set_content(row["body"])
             try:
-                with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=5) as smtp:
-                    if settings.smtp_starttls:
-                        smtp.starttls()
-                    if settings.smtp_username:
-                        smtp.login(settings.smtp_username, settings.smtp_password)
-                    smtp.send_message(message)
-            except (OSError, smtplib.SMTPException):
-                conn.execute(table.update().where(table.c.mail_id == row["mail_id"]).values(attempts=row["attempts"] + 1, last_error="SMTP delivery failed"))
-                logger.warning("SMTP delivery failed; message remains in outbox")
+                if settings.mail_transport == "gmail":
+                    send_gmail(message, settings)
+                else:
+                    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=5) as smtp:
+                        if settings.smtp_starttls:
+                            smtp.starttls()
+                        if settings.smtp_username:
+                            smtp.login(settings.smtp_username, settings.smtp_password)
+                        smtp.send_message(message)
+            except (OSError, smtplib.SMTPException, GmailDeliveryError):
+                conn.execute(table.update().where(table.c.mail_id == row["mail_id"]).values(attempts=row["attempts"] + 1, last_error="Mail delivery failed"))
+                logger.warning("Mail delivery failed; message remains in outbox")
                 break
             conn.execute(table.update().where(table.c.mail_id == row["mail_id"]).values(sent_at=now(), attempts=row["attempts"] + 1, last_error=None, body="[delivered]"))
             sent += 1

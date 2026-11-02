@@ -24,6 +24,10 @@ HEADERS = {"X-JoinPal-Request": "1"}
 @pytest.fixture(scope="module")
 def app():
     settings = Settings()
+    # Never inherit a real provider or SMTP credentials from the developer's .env.
+    settings = replace(settings, mail_transport="smtp", smtp_host="127.0.0.1", smtp_port=1025,
+                       smtp_starttls=False, smtp_username="", smtp_password="",
+                       smtp_from="JoinPal <noreply@joinpal.test>")
     assert settings.environment == "development", "Run tests only with local development configuration"
     name = "joinpal_test_" + uuid.uuid4().hex
     root = create_engine(make_url(settings.database_url).set(username="root", password=os.environ["MYSQL_ROOT_PASSWORD"], database=None))
