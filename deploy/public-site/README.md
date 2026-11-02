@@ -2,6 +2,18 @@
 
 This first Railway service serves only the public introduction and policy pages. It does not expose the React app, API, database, registration, development accounts or mail queue. The same HTML is copied into the regular Vite build for later full-app hosting.
 
+## Live deployment (2026-11-02)
+
+- URL: https://joinpal-public-production.up.railway.app/
+- Project: `JoinPal` (`08e8d077-20d7-4113-8d1e-5f9f3850a649`), renamed from Soul with owner approval. The original Soul service is retained and remains offline.
+- Service: `joinpal-public` (`06597b0a-3ee0-4256-8a31-9f1de05eeb37`), environment `production`.
+- Plan: Free; Serverless enabled. The existing project was reused because creating a second project exceeded the Free plan limit.
+- Domain targets port `8080`; healthcheck `/about/`. Deployment `1c405930-a246-4def-bfa2-9ce508e991f9` succeeded.
+- Uploaded the seven-file allowlisted package through the official CLI. GitHub is not connected to this service, and no Git push was performed.
+- Verified HTTPS responses: `/about/`, `/privacy/`, `/terms/`, `/info.css` return 200; `/.env` and `/api/state` return 404. Confirmed the live homepage in the built-in browser.
+
+For updates, generate a new package, link it to this project/environment, then run `railway up . --path-as-root --service joinpal-public --environment production --detach` from that package directory. Full-app hosting and Gmail authorization remain separate, unfinished steps.
+
 ## Build and inspect locally
 
 From the repository root:
