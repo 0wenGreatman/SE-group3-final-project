@@ -139,6 +139,11 @@ export function AuthPage({ route }) {
                     : "登入 JoinPal，把想參加的事變成真的。"}
           </p>
           {error && <Notice error>{error}</Notice>}
+          {registration && (
+            <p className="registration-policy">
+              建立帳號前，請閱讀我們的<a href="/privacy/" target="_blank" rel="noreferrer">隱私權政策</a>與<a href="/terms/" target="_blank" rel="noreferrer">服務條款</a>（另開分頁）。
+            </p>
+          )}
           {error && (verify || reset) && (
             <a className="text-button" href={verify ? "#/verify" : "#/forgot"}>
               重新申請{verify ? "驗證信" : "重設連結"}

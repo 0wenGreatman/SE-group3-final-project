@@ -171,6 +171,11 @@ function Shell({ route, children }) {
         <footer>
           <Brand />
           <span>把喜歡的事，變成一起。</span>
+          <nav className="footer-info" aria-label="網站資訊">
+            <a href="/about/" target="_blank" rel="noreferrer" aria-label="關於 JoinPal（另開分頁）">關於 JoinPal ↗</a>
+            <a href="/privacy/" target="_blank" rel="noreferrer" aria-label="隱私權政策（另開分頁）">隱私權政策 ↗</a>
+            <a href="/terms/" target="_blank" rel="noreferrer" aria-label="服務條款（另開分頁）">服務條款 ↗</a>
+          </nav>
           <small>
             所有時間皆為台灣時間 UTC+8
             <br />

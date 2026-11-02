@@ -76,3 +76,4 @@ $RECYCLE.BIN/
 /.playwright-cli/
 /.taste-skill/
 /output/playwright/
+/output/joinpal-public-*/

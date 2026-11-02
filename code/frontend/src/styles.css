@@ -1,4 +1,10 @@
 @layer base, shell, components, pages, responsive;
+@layer components {
+  footer { flex-wrap: wrap; }
+  .footer-info { display: flex; flex-wrap: wrap; gap: 10px 20px; font-size: 14px; }
+  .footer-info a, .registration-policy a { text-decoration: underline; text-underline-offset: 3px; }
+  .registration-policy { font-size: 15px; margin: 16px 0; color: var(--muted); }
+}
 @layer base {
   :root {
     /* Body and controls: 16px; supporting copy: 14px; compact metadata: 13px. */
