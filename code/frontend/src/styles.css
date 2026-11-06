@@ -2396,3 +2396,36 @@
     }
   }
 }
+
+.room-form {
+  max-width: 420px;
+  display: grid;
+  gap: 18px;
+}
+
+.room-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.room-panel > div {
+  display: grid;
+  gap: 4px;
+}
+
+.room-panel span,
+.room-panel small {
+  color: var(--muted);
+}
+
+.room-panel strong {
+  font-size: 1.5rem;
+  letter-spacing: 0.12em;
+}

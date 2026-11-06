@@ -206,6 +206,31 @@
       "regEndAt": 1794697200000,
       "publishedAt": 1792944000000,
       "status": null
+    },
+    {
+      "id": "crew",
+      "title": "草帽團私人出海",
+      "subtitle": "只給拿到房間碼的夥伴。",
+      "region": "基隆市",
+      "location": "八斗子漁港集合處",
+      "categories": [
+        "CAT-007"
+      ],
+      "approvalMode": "AUTO",
+      "capacity": 6,
+      "art": "sea",
+      "ownerId": "luffy",
+      "cohostIds": [],
+      "description": "已經約好的夥伴一起出海。輸入房間碼即可查看活動與報名。\n\n測試用房間碼：024680",
+      "type": "SOCIAL",
+      "visibility": "PRIVATE_ROOM",
+      "startAt": 1794099600000,
+      "endAt": 1794121200000,
+      "regStartAt": 1793322000000,
+      "regEndAt": 1794092400000,
+      "publishedAt": 1793376000000,
+      "status": null,
+      "roomCode": "024680"
     }
   ],
   "registrations": [

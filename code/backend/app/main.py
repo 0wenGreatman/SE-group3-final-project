@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from .config import Settings
 from .db import Database
-from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput
+from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput
 from .mail import deliver_pending
 from .service import Service
 
@@ -155,6 +155,17 @@ def create_app(settings=None):
     @app.put("/api/events/{event_id}")
     def edit_event(event_id: str, values: EventWrite, request: Request):
         return {"id": service.save_event(token(request), values.values, values.publish, event_id)}
+
+    @app.post("/api/events/{event_id}/room-code")
+    def change_room_code(event_id: str, values: RoomInput, request: Request):
+        throttle(request, "room", 60)
+        service.change_room_code(token(request), event_id, values.code)
+        return {"ok": True}
+
+    @app.post("/api/rooms/verify")
+    def verify_room(values: RoomInput, request: Request):
+        throttle(request, "room", 60)
+        return {"eventId": service.verify_room(token(request), values.code)}
 
     @app.post("/api/events/{event_id}/registrations", status_code=201)
     def apply(event_id: str, request: Request):

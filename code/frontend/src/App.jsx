@@ -4,6 +4,7 @@ import {
   Bell,
   CheckCircle2,
   Compass,
+  KeyRound,
   FlaskConical,
   LayoutDashboard,
   LoaderCircle,
@@ -27,6 +28,7 @@ import {
   useApp,
 } from "./ui.jsx";
 import {
+  EnterRoom,
   Explore,
   EventDetail,
   Registrations,
@@ -44,6 +46,7 @@ function Shell({ route, children }) {
   ).length;
   const navigation = [
     ["/", Compass, "探索活動"],
+    ["/room", KeyRound, "輸入房間碼"],
     ["/registrations", Ticket, "我的報名"],
     ["/hosting", LayoutDashboard, "主辦工作台"],
     ["/notifications", Bell, "通知中心"],
@@ -244,6 +247,7 @@ export default function App() {
     const titles = {
       "": "探索活動",
       events: "活動詳情",
+      room: "輸入房間碼",
       hosting: "主辦工作台",
       registrations: "我的報名",
       notifications: "通知中心",
@@ -308,6 +312,12 @@ export default function App() {
     page = (
       <RequireMember>
         <EventEditor id={path.split("/")[2]} />
+      </RequireMember>
+    );
+  else if (path === "/room")
+    page = (
+      <RequireMember>
+        <EnterRoom />
       </RequireMember>
     );
   else if (path === "/registrations")

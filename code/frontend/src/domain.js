@@ -156,6 +156,9 @@ export function validateRegistration(values, now = Date.now()) {
     errors.birthday = "請填寫有效生日；註冊當日須年滿 18 歲";
   return errors;
 }
+export const ROOM_CODE_ERROR = "房間碼須為 6 位數字";
+export const isRoomCode = (value) =>
+  /^[0-9]{6}$/.test(String(value ?? "").trim());
 export function validateEvent(values, publish = true) {
   const errors = {};
   for (const [key, max, multiline] of [
@@ -192,6 +195,12 @@ export function validateEvent(values, publish = true) {
       Number(values.capacity) > 9999)
   )
     errors.capacity = "人數上限須為 1～9,999 的整數";
+  if (
+    values.visibility === "PRIVATE_ROOM" &&
+    (publish || values.roomCode) &&
+    !isRoomCode(values.roomCode)
+  )
+    errors.roomCode = ROOM_CODE_ERROR;
   const times = {};
   for (const key of ["startAt", "endAt", "regStartAt", "regEndAt"]) {
     times[key] = timestamp(values[key]);

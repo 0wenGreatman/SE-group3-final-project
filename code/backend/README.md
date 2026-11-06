@@ -39,6 +39,8 @@ Vite 將 `/api` 代理到 `127.0.0.1:8000`，登入 Cookie 為同源 HttpOnly Co
 
 測試帳號為 `luffy@example.com`、`zoro@example.com`、`nami@example.com`、`sanji@example.com`，初始密碼皆為 `JoinPal-demo-2026!`。可在「開發測試工具」切換角色；這些按鈕仍透過真正的登入 API 驗證密碼。
 
+私人房間：以索隆到「輸入房間碼」輸入 `024680`，可查看「草帽團私人出海」並報名；魯夫在主辦工作台可看到房間碼並換碼。
+
 1. 註冊新帳號 → 開啟 Mailpit → 找到對應收件人的驗證信 → 開啟信件連結 → 確認驗證。
 2. 以已驗證帳號建立、儲存草稿或發布公開活動；重新整理頁面，確認資料仍在。
 3. 切換索隆，以分類／關鍵字找到活動，報名 Auto 活動後應顯示已核准。
@@ -73,7 +75,9 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 | `POST /api/auth/verify`、`reset-password` | 消耗一次性憑證 |
 | `POST /api/events` | 建立草稿或發布；`{values, publish}` |
 | `PUT /api/events/{id}` | 完整編輯表單；`{values, publish}`，非部分 PATCH |
-| `POST /api/events/{id}/registrations` | 公開報名 |
+| `POST /api/rooms/verify` | 會員輸入六位房間碼取得私人活動存取；`{code}`，每人 5 分鐘內最多 10 次 |
+| `POST /api/events/{id}/room-code` | 建立活動的現任 Owner 換碼；`{code}`，舊碼永久失效 |
+| `POST /api/events/{id}/registrations` | 報名；未取得存取資格的私人活動回傳 404 |
 | `POST /api/registrations/{id}/review` | 主辦審核；`{decision, reason}` |
 | `POST /api/notifications/read-all` | 本人全部已讀 |
 | `POST /api/notifications/{id}/read` | 本人單筆已讀 |
@@ -118,7 +122,7 @@ cd C:\Code\SE-group3-final-project\code\backend
 
 整合測試會使用 `.env` 的本機 root 密碼建立隨機 `joinpal_test_<uuid>` 資料庫，完成後只移除該測試資料庫，不清除 `joinpal`。測試需要 MySQL 與 Mailpit 開啟，並會在 Mailpit 留下測試信件。
 
-12 項整合測試涵蓋資料裁切、SMTP 驗證、密碼重設、未知欄位及跨站請求、Auto／Manual、並行搶最後名額、重複提交、草稿與編輯、過期憑證、初始化保留資料、正式模式關閉測試入口、獨立截止時間、協辦權限、拒絕保留歷史、重寄冷卻及 Email 唯一性。
+19 項整合測試涵蓋資料裁切、私人活動隱藏與房間碼（唯一、不回收、換碼、重試限制）、SMTP 驗證、密碼重設、未知欄位及跨站請求、Auto／Manual、並行搶最後名額、重複提交、草稿與編輯、過期憑證、初始化保留資料、正式模式關閉測試入口、獨立截止時間、協辦權限、拒絕保留歷史、重寄冷卻及 Email 唯一性。
 
 目前依賴的 Starlette TestClient 對 httpx 相容層會出現一則 deprecation warning，不影響測試結果；鎖定版本在 `requirements.lock.txt`。前端仍保留原有 13 項 domain／舊 mock 回歸測試，實際網站只載入 HTTP adapter。
 
@@ -126,6 +130,6 @@ cd C:\Code\SE-group3-final-project\code\backend
 
 完整應用程式目前仍是本機前後端整合。Railway 的公開介紹頁部署見 [部署紀錄](../../deploy/public-site/README.md)，正式資料庫及完整應用程式尚未上線。上線時使用獨立正式資料庫，不執行 demo seed，設定 `APP_ENV=production`、`DEV_TOOLS=false`、`COOKIE_SECURE=true`，以及 HTTPS 的 `FRONTEND_URL`／`ALLOWED_ORIGINS`。關閉測試工具不會刪除已存在的測試帳號。
 
-後端可在前端 build 完成後直接提供 `code/frontend/dist`，方便未來使用同源 HTTPS 部署；目前尚未建立 Railway 部署設定。完整私人房間、邀請、遞補邀請處理、簽到、投票、評價及管理後台仍不在本次範圍。
+後端可在前端 build 完成後直接提供 `code/frontend/dist`，方便未來使用同源 HTTPS 部署；目前尚未建立 Railway 部署設定。指定名單邀請、遞補邀請處理、簽到、投票、評價及管理後台仍不在本次範圍。
 
 實作參考：[FastAPI Cookie](https://fastapi.tiangolo.com/advanced/response-cookies/)、[SQLAlchemy MySQL](https://docs.sqlalchemy.org/en/20/dialects/mysql.html)、[SQLAlchemy SELECT / FOR UPDATE](https://docs.sqlalchemy.org/en/20/core/selectable.html)。

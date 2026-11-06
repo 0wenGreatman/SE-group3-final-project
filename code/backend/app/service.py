@@ -7,11 +7,13 @@ from argon2.exceptions import VerificationError, InvalidHashError
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
-                     registration_values, event_values, event_status, can_review, text_error)
+                     registration_values, event_values, event_status, can_review, text_error, room_code_error)
 
 hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash("Not-a-real-account-password")
 DEMO_PASSWORD = "JoinPal-demo-2026!"
+ROOM_NOT_FOUND = "房間碼不正確或已失效"
+ROOM_TAKEN = "此房間碼已被使用，請換一組"
 DEMO_ACCOUNTS = [
     dict(id="luffy", nickname="魯夫", name="蒙其 D 魯夫", email="luffy@example.com", tint="sage"),
     dict(id="zoro", nickname="索隆", name="羅羅亞 索隆", email="zoro@example.com", tint="blue"),
@@ -177,6 +179,71 @@ class Service:
         require(row, "找不到活動", 404)
         return row
 
+    def has_access(self, conn, user, event):
+        # Checked on every request: knowing an event ID never grants access by itself.
+        if event["visibility"] == "PUBLIC" or user["user_id"] in self.host_ids(conn, event):
+            return True
+        if event["visibility"] != "PRIVATE_ROOM" or not event["published_at"]:
+            return False
+        regs, codes, access = self.t("registration"), self.t("room_code"), self.t("room_access")
+        if conn.scalar(select(regs.c.registration_id).where(regs.c.event_id == event["event_id"], regs.c.user_id == user["user_id"],
+                       regs.c.status.in_(ACTIVE)).limit(1)):
+            return True
+        return bool(conn.scalar(select(access.c.access_id).join(codes, access.c.code == codes.c.code).where(
+            access.c.user_id == user["user_id"], codes.c.event_id == event["event_id"], codes.c.retired_at.is_(None)).limit(1)))
+
+    def claim_room_code(self, conn, user, event_id, code):
+        require(self.rate(f"room-set:{user['user_id']}", 20, 300), "操作太頻繁，請稍後再試", 429)
+        codes = self.t("room_code")
+        # Codes stay taken forever, including retired ones and those on unpublished drafts.
+        if conn.scalar(select(codes.c.code).where(codes.c.code == code)):
+            raise Problem(ROOM_TAKEN, 409, {"roomCode": ROOM_TAKEN})
+        conn.execute(codes.update().where(codes.c.event_id == event_id, codes.c.retired_at.is_(None)).values(retired_at=now()))
+        conn.execute(codes.insert().values(code=code, event_id=event_id, assigned_at=now()))
+
+    def sync_room_code(self, conn, user, event_id, existing, visibility, code):
+        codes = self.t("room_code")
+        current = conn.scalar(select(codes.c.code).where(codes.c.event_id == event_id, codes.c.retired_at.is_(None))) or ""
+        target = code if visibility == "PRIVATE_ROOM" else ""
+        if target == current:
+            return
+        require(not (existing and existing["published_at"]), "活動發布後請使用換碼功能")
+        require(not existing or user["user_id"] == existing["created_by"], "只有活動建立者可以設定房間碼", 403)
+        if target:
+            self.claim_room_code(conn, user, event_id, target)
+        else:
+            conn.execute(codes.update().where(codes.c.event_id == event_id, codes.c.retired_at.is_(None)).values(retired_at=now()))
+
+    def verify_room(self, token, code):
+        code = code.strip()
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            require(self.rate(f"room:{user['user_id']}", 10, 300), "嘗試次數過多，請稍後再試", 429)
+            if message := room_code_error(code):
+                raise Problem(message, 422, {"code": message})
+            events, codes, access = self.t("event"), self.t("room_code"), self.t("room_access")
+            event_id = conn.scalar(select(events.c.event_id).join(codes, codes.c.event_id == events.c.event_id).where(
+                codes.c.code == code, codes.c.retired_at.is_(None), events.c.deleted_at.is_(None),
+                events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"))
+            require(event_id, ROOM_NOT_FOUND, 404)
+            if not conn.scalar(select(access.c.access_id).where(access.c.user_id == user["user_id"], access.c.code == code).limit(1)):
+                conn.execute(access.insert().values(access_id=uid(), user_id=user["user_id"], code=code, verified_at=now()))
+            return event_id
+
+    def change_room_code(self, token, event_id, code):
+        code = code.strip()
+        if message := room_code_error(code):
+            raise Problem(message, 422, {"roomCode": message})
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.event_locked(conn, event_id)
+            require(self.has_access(conn, user, event), "找不到活動", 404)
+            # A successor Owner does not inherit this right (FR-075).
+            require(user["user_id"] == event["owner_id"] == event["created_by"], "只有建立活動的現任主辦可以換碼", 403)
+            require(event["visibility"] == "PRIVATE_ROOM" and event["published_at"], "只有已發布的私人房間活動可以換碼")
+            require(can_review(event), "簽到開啟後不能換碼")
+            self.claim_room_code(conn, user, event_id, code)
+
     def approved_count(self, conn, event_id):
         table = self.t("registration")
         return conn.scalar(select(func.count()).select_from(table).where(table.c.event_id == event_id, table.c.status == "APPROVED"))
@@ -197,6 +264,7 @@ class Service:
             cats, links = self.t("category"), self.t("event_category")
             allowed = conn.scalars(select(cats.c.category_id).where(cats.c.is_active.is_(True))).all()
             if existing:
+                require(self.has_access(conn, user, existing), "找不到活動", 404)
                 require(user["user_id"] in self.host_ids(conn, existing), "你沒有此活動的管理權限", 403)
                 require(not existing["published_at"] or can_review(existing), "已超過可編輯時間或活動無法編輯")
                 # Already published, unchanged inactive categories may be retained.
@@ -205,8 +273,8 @@ class Service:
             data, categories = event_values(values, publish or bool(existing and existing["published_at"]), allowed)
             table = self.t("event")
             if existing and existing["published_at"]:
-                for key in ("start_at", "end_at", "registration_start_at", "approval_mode"):
-                    require(data[key] == existing[key], "發布後不得變更活動時間、報名開始與審核方式")
+                for key in ("start_at", "end_at", "registration_start_at", "approval_mode", "visibility"):
+                    require(data[key] == existing[key], "發布後不得變更活動時間、報名開始、存取模式與審核方式")
                 if data["registration_end_at"] != existing["registration_end_at"]:
                     require(user["user_id"] == existing["owner_id"] and event_status(existing) == "OPEN"
                             and data["registration_end_at"] > existing["registration_end_at"], "僅主辦可在報名中延後截止，不得縮短")
@@ -227,13 +295,15 @@ class Service:
                 conn.execute(table.insert().values(**data, event_id=event_id, owner_id=user["user_id"], created_by=user["user_id"]))
             if categories:
                 conn.execute(links.insert(), [dict(event_id=event_id, category_id=c) for c in categories])
+            self.sync_room_code(conn, user, event_id, existing, data["visibility"], values.roomCode.strip())
             return event_id
 
     def apply(self, token, event_id):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
             event = self.event_locked(conn, event_id)
-            require(event["visibility"] == "PUBLIC" and event_status(event) == "OPEN", "目前不在公開報名期間")
+            require(self.has_access(conn, user, event), "找不到活動", 404)
+            require(event_status(event) == "OPEN", "目前不在報名期間")
             require(user["user_id"] not in self.host_ids(conn, event), "主辦團隊不能報名自己管理的活動", 403)
             table = self.t("registration")
             require(not conn.scalar(select(table.c.registration_id).where(table.c.event_id == event_id,
@@ -257,6 +327,7 @@ class Service:
             event_id = conn.scalar(select(table.c.event_id).where(table.c.registration_id == registration_id))
             require(event_id, "找不到報名紀錄", 404)
             event = self.event_locked(conn, event_id)
+            require(self.has_access(conn, user, event), "找不到報名紀錄", 404)
             require(user["user_id"] in self.host_ids(conn, event), "你沒有此活動的管理權限", 403)
             require(can_review(event), "簽到已開啟或活動無法審核")
             row = conn.execute(select(table).where(table.c.registration_id == registration_id).with_for_update()).mappings().one()
@@ -298,9 +369,15 @@ class Service:
         events, orgs, cats, regs, users, notes = [self.t(t) for t in ("event", "event_organizer", "event_category", "registration", "user", "notification")]
         managed = set(conn.scalars(select(events.c.event_id).where(events.c.owner_id == user_id)).all())
         managed.update(conn.scalars(select(orgs.c.event_id).where(orgs.c.user_id == user_id, orgs.c.removed_at.is_(None))).all())
+        codes, access = self.t("room_code"), self.t("room_access")
+        rooms = set(conn.scalars(select(regs.c.event_id).where(regs.c.user_id == user_id, regs.c.status.in_(ACTIVE))).all())
+        rooms.update(conn.scalars(select(codes.c.event_id).join(access, access.c.code == codes.c.code).where(
+            access.c.user_id == user_id, codes.c.retired_at.is_(None), codes.c.event_id.is_not(None))).all())
         visible = conn.execute(select(events).where(events.c.deleted_at.is_(None), or_(
             and_(events.c.visibility == "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"),
+            and_(events.c.visibility == "PRIVATE_ROOM", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN", events.c.event_id.in_(rooms)),
             events.c.event_id.in_(managed)))).mappings().all()
+        room_codes = dict(conn.execute(select(codes.c.event_id, codes.c.code).where(codes.c.event_id.in_(managed), codes.c.retired_at.is_(None))).all())
         event_ids = [e["event_id"] for e in visible]
         links = conn.execute(select(cats).where(cats.c.event_id.in_(event_ids))).mappings().all()
         teams = conn.execute(select(orgs).where(orgs.c.event_id.in_(event_ids), orgs.c.removed_at.is_(None))).mappings().all()
@@ -325,6 +402,7 @@ class Service:
                          publishedAt=millis(e["published_at"]), startAt=millis(e["start_at"]), endAt=millis(e["end_at"]),
                          regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
                          registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e), approvedCount=counts.get(e["event_id"], 0),
+                         roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in managed else None,
                          categories=[c["category_id"] for c in links if c["event_id"] == e["event_id"]],
                          cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
                          art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],
