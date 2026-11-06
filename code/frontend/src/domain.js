@@ -45,6 +45,10 @@ export const STATUS = {
   ONGOING: "進行中",
   ENDED: "已結束",
   CANCELLED: "已取消",
+  ISSUED: "等待回應",
+  ACCEPTED: "已同意",
+  DECLINED: "已拒絕",
+  REVOKED: "已撤銷",
   TAKEN_DOWN: "已下架",
   PENDING: "待審核",
   APPROVED: "已核准",
@@ -156,6 +160,11 @@ export function validateRegistration(values, now = Date.now()) {
     errors.birthday = "請填寫有效生日；註冊當日須年滿 18 歲";
   return errors;
 }
+export const isFull = (event, count) =>
+  event.capacity != null && count >= event.capacity;
+export const canManageInvitations = (event, now) =>
+  !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
+  (!event.startAt || now < event.startAt - 30 * MINUTE);
 export const ROOM_CODE_ERROR = "房間碼須為 6 位數字";
 export const isRoomCode = (value) =>
   /^[0-9]{6}$/.test(String(value ?? "").trim());
@@ -189,6 +198,7 @@ export function validateEvent(values, publish = true) {
   )
     errors.categories = "請選擇 1～3 個不同的活動分類";
   if (
+    values.visibility !== "INVITATION_ONLY" &&
     (publish || values.capacity !== "") &&
     (!/^\d+$/.test(String(values.capacity)) ||
       Number(values.capacity) < 1 ||

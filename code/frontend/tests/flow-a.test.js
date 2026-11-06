@@ -330,3 +330,9 @@ test("私人房間碼須為六位 ASCII 數字，草稿可先不填", () => {
   assert.equal(validateEvent({ ...room, roomCode: "" }, false).roomCode, undefined);
   assert.equal(validateEvent({ ...form, roomCode: "" }).roomCode, undefined);
 });
+
+test("指定名單活動不檢查人數上限", () => {
+  const invite = { ...form, visibility: "INVITATION_ONLY", capacity: "" };
+  assert.equal(validateEvent(invite).capacity, undefined);
+  assert.ok(validateEvent({ ...form, capacity: "" }).capacity);
+});

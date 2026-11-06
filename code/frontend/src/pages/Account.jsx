@@ -101,7 +101,11 @@ export function AuthPage({ route }) {
         await refresh();
         toast("登入成功");
         const next = new URLSearchParams(route.split("?")[1]).get("next");
-        go(next && /^\/events\/[a-zA-Z0-9-]+$/.test(next) ? next : "/");
+        go(
+          next && /^\/(events|invitations)\/[a-zA-Z0-9-]+$/.test(next)
+            ? next
+            : "/",
+        );
       }
     } catch (err) {
       setError(err.message);

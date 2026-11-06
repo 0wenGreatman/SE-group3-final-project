@@ -231,6 +231,34 @@
       "publishedAt": 1793376000000,
       "status": null,
       "roomCode": "024680"
+    },
+    {
+      "id": "voyage",
+      "title": "草帽團指定名單航行",
+      "subtitle": "只邀請固定同行的夥伴。",
+      "region": "基隆市",
+      "location": "八斗子漁港集合處",
+      "categories": [
+        "CAT-007"
+      ],
+      "approvalMode": "AUTO",
+      "capacity": null,
+      "art": "sea",
+      "ownerId": "luffy",
+      "cohostIds": [],
+      "description": "只有收到邀請的夥伴能看到這場活動。\n\n同意邀請後就能報名；轉傳連結給別人也沒有用。",
+      "type": "SOCIAL",
+      "visibility": "INVITATION_ONLY",
+      "startAt": 1794099600000,
+      "endAt": 1794121200000,
+      "regStartAt": 1793322000000,
+      "regEndAt": 1794092400000,
+      "publishedAt": 1793376000000,
+      "status": null,
+      "invitees": [
+        "zoro",
+        "nami"
+      ]
     }
   ],
   "registrations": [

@@ -170,7 +170,10 @@ def event_values(values, publish, allowed_categories):
         errors["categories"] = "請選擇 1～3 個有效的活動分類"
     cap = str(values.capacity)
     result["capacity"] = None
-    if publish or cap:
+    if values.visibility == "INVITATION_ONLY":
+        if cap:
+            errors["capacity"] = "指定名單活動不設人數上限"
+    elif publish or cap:
         if not re.fullmatch(r"[0-9]{1,4}", cap) or not 1 <= int(cap) <= 9999:
             errors["capacity"] = "人數上限須為 1～9,999 的整數"
         else:
@@ -192,10 +195,9 @@ def event_values(values, publish, allowed_categories):
         errors["regEndAt"] = "報名結束須晚於報名開始"
     if start and reg_end and reg_end > start - timedelta(minutes=90):
         errors["regEndAt"] = "報名須在活動開始至少 90 分鐘前截止"
-    # Invitation-only opens with the invitation flow; it has no way in without it.
     result["visibility"] = values.visibility
     code = values.roomCode.strip()
-    if values.visibility not in ("PUBLIC", "PRIVATE_ROOM"):
+    if values.visibility not in ("PUBLIC", "PRIVATE_ROOM", "INVITATION_ONLY"):
         errors["visibility"] = "請選擇有效的存取模式"
     elif values.visibility == "PRIVATE_ROOM":
         if publish or code:
@@ -222,6 +224,13 @@ def event_status(event, at=None):
     if event["registration_closed_early_at"] or at >= event["registration_end_at"]:
         return "CLOSED"
     return "SCHEDULED" if at < event["registration_start_at"] else "OPEN"
+
+
+def invitation_window_open(event):
+    # Drafts have no times yet; published events close at check-in (FR-029).
+    if event["deleted_at"] or event["status"] in ("CANCELLED", "TAKEN_DOWN"):
+        return False
+    return not event["start_at"] or now() < event["start_at"] - timedelta(minutes=30)
 
 
 def can_review(event):

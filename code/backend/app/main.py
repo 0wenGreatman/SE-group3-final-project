@@ -167,6 +167,31 @@ def create_app(settings=None):
         throttle(request, "room", 60)
         return {"eventId": service.verify_room(token(request), values.code)}
 
+    @app.post("/api/events/{event_id}/invitations/preview")
+    def preview_invitee(event_id: str, values: MailInput, request: Request):
+        throttle(request, "invite", 60)
+        return {"nickname": service.preview_invitee(token(request), event_id, values.email)}
+
+    @app.post("/api/events/{event_id}/invitations", status_code=201)
+    def invite(event_id: str, values: MailInput, request: Request):
+        throttle(request, "invite", 60)
+        return service.invite(token(request), event_id, values.email)
+
+    @app.post("/api/invitations/{invitation_id}/accept")
+    def accept_invitation(invitation_id: str, request: Request):
+        service.respond_invitation(token(request), invitation_id, "ACCEPTED")
+        return {"ok": True}
+
+    @app.post("/api/invitations/{invitation_id}/decline")
+    def decline_invitation(invitation_id: str, request: Request):
+        service.respond_invitation(token(request), invitation_id, "DECLINED")
+        return {"ok": True}
+
+    @app.post("/api/invitations/{invitation_id}/revoke")
+    def revoke_invitation(invitation_id: str, request: Request):
+        service.revoke_invitation(token(request), invitation_id)
+        return {"ok": True}
+
     @app.post("/api/events/{event_id}/registrations", status_code=201)
     def apply(event_id: str, request: Request):
         return service.apply(token(request), event_id)
