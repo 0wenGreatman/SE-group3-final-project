@@ -41,8 +41,8 @@ flowchart TB
 - 同一個 FastAPI 服務提供 React 建置檔與 API，不需要跨網域登入。
 - MySQL 無公開連線入口；既有 28 張業務表包含帳號、主辦權、活動及
   私人房間結構，另有 Session、限流、寄信佇列、migration 四張技術表。
-- 建立／報名 API 開放 Public 與 Private Room 活動；Invitation-only 尚未開放。
-  線上服務需重新部署才會包含私人房間。完整第一週 FR 差距見 [驗收紀錄](WEEK-ONE-ACCEPTANCE.md)。
+- 建立／報名 API 開放 Public、Private Room 與 Invitation-only 活動。
+  線上服務需重新部署才會包含後兩種模式。完整第一週 FR 差距見 [驗收紀錄](WEEK-ONE-ACCEPTANCE.md)。
 - 密碼用 Argon2 雜湊；Session 與驗證 token 僅保存雜湊。
   outbox 在成功寄送後清除內文。正式環境關閉開發帳號入口與 Mailpit 連結。
 - 註冊先寫入帳號及待寄信件；驗證成功才允許會員受限操作。

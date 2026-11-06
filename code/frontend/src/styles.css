@@ -2429,3 +2429,54 @@
   font-size: 1.5rem;
   letter-spacing: 0.12em;
 }
+
+.invitation-panel {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.invitation-panel h2 {
+  font-size: 1.1rem;
+}
+
+.invitation-panel form {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.invitation-panel form .field {
+  width: min(100%, 420px);
+}
+
+.invitation-panel ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invitation-panel li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.invitation-actions {
+  justify-content: flex-end;
+}
+
+.notification-invitation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+}

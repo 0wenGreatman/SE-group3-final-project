@@ -69,6 +69,7 @@ export function createRepository() {
       const payload = Object.fromEntries(fields.map((k) => [k, values[k]]));
       payload.roomCode =
         values.visibility === "PRIVATE_ROOM" ? values.roomCode : "";
+      if (values.visibility === "INVITATION_ONLY") payload.capacity = "";
       const result = await request(
         id ? `/events/${encodeURIComponent(id)}` : "/events",
         { values: payload, publish },
@@ -80,6 +81,18 @@ export function createRepository() {
       (await request("/rooms/verify", { code })).eventId,
     changeRoomCode: (id, code) =>
       request(`/events/${encodeURIComponent(id)}/room-code`, { code }),
+    previewInvitee: async (id, email) =>
+      (
+        await request(`/events/${encodeURIComponent(id)}/invitations/preview`, {
+          email,
+        })
+      ).nickname,
+    invite: (id, email) =>
+      request(`/events/${encodeURIComponent(id)}/invitations`, { email }),
+    respondInvitation: (id, action) =>
+      request(`/invitations/${encodeURIComponent(id)}/${action}`, {}),
+    revokeInvitation: (id) =>
+      request(`/invitations/${encodeURIComponent(id)}/revoke`, {}),
     apply: (id) =>
       request(`/events/${encodeURIComponent(id)}/registrations`, {}),
     review: (id, decision, reason) =>

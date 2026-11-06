@@ -7,7 +7,7 @@ from .config import Settings
 from .db import Database
 from .domain import now, TZ
 from .mail import deliver_pending
-from .service import DEMO_PASSWORD, hasher
+from .service import DEMO_PASSWORD, digest, hasher
 
 
 def seed(db, settings):
@@ -18,7 +18,8 @@ def seed(db, settings):
     def time(value):
         return base + timedelta(milliseconds=value - source["createdAt"])
     with db.engine.begin() as conn:
-        users, events, categories, regs, rooms = [db.table(t) for t in ("user", "event", "event_category", "registration", "room_code")]
+        users, events, categories, regs, rooms, invitations, notifications = [db.table(t) for t in (
+            "user", "event", "event_category", "registration", "room_code", "invitation", "notification")]
         for u in source["users"]:
             if not conn.scalar(select(users.c.user_id).where(users.c.user_id == u["id"])):
                 conn.execute(users.insert().values(user_id=u["id"], real_name=u["name"], display_name=u["nickname"], email=u["email"],
@@ -36,6 +37,12 @@ def seed(db, settings):
             conn.execute(categories.insert(), [dict(event_id=e["id"], category_id=c) for c in e["categories"]])
             if e.get("roomCode") and not conn.scalar(select(rooms.c.code).where(rooms.c.code == e["roomCode"])):
                 conn.execute(rooms.insert().values(code=e["roomCode"], event_id=e["id"], assigned_at=now()))
+            for invitee in e.get("invitees", []):
+                invitation_id = f"{e['id']}-{invitee}"
+                conn.execute(invitations.insert().values(invitation_id=invitation_id, event_id=e["id"], invitee_id=invitee, issued_by=e["ownerId"],
+                             token_hash=digest(invitation_id), status="ISSUED", issued_at=now()))
+                conn.execute(notifications.insert().values(notification_id=invitation_id, user_id=invitee, event_id=e["id"], title="活動邀請",
+                             body=f"{e['title']}：邀請你參加，請同意或拒絕。", source_event_key=f"invitation:{invitation_id}", created_at=now()))
         for r in source["registrations"]:
             if r["eventId"] in inserted:
                 conn.execute(regs.insert().values(registration_id=r["id"], event_id=r["eventId"], user_id=r["userId"], status=r["status"], registered_at=time(r["appliedAt"])))

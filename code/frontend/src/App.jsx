@@ -30,6 +30,7 @@ import {
 import {
   EnterRoom,
   Explore,
+  InvitationLink,
   EventDetail,
   Registrations,
   Notifications,
@@ -248,6 +249,7 @@ export default function App() {
       "": "探索活動",
       events: "活動詳情",
       room: "輸入房間碼",
+      invitations: "活動邀請",
       hosting: "主辦工作台",
       registrations: "我的報名",
       notifications: "通知中心",
@@ -314,6 +316,8 @@ export default function App() {
         <EventEditor id={path.split("/")[2]} />
       </RequireMember>
     );
+  else if (path.startsWith("/invitations/"))
+    page = <InvitationLink id={path.split("/")[2]} />;
   else if (path === "/room")
     page = (
       <RequireMember>

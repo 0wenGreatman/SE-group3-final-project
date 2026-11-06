@@ -7,13 +7,16 @@ from argon2.exceptions import VerificationError, InvalidHashError
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
-                     registration_values, event_values, event_status, can_review, text_error, room_code_error)
+                     registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open)
 
 hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash("Not-a-real-account-password")
 DEMO_PASSWORD = "JoinPal-demo-2026!"
 ROOM_NOT_FOUND = "房間碼不正確或已失效"
 ROOM_TAKEN = "此房間碼已被使用，請換一組"
+NOT_INVITABLE = "找不到可邀請的會員"
+INVITATION_NOT_FOUND = "找不到這筆邀請"
+LIVE_INVITATION = ("ISSUED", "ACCEPTED")
 DEMO_ACCOUNTS = [
     dict(id="luffy", nickname="魯夫", name="蒙其 D 魯夫", email="luffy@example.com", tint="sage"),
     dict(id="zoro", nickname="索隆", name="羅羅亞 索隆", email="zoro@example.com", tint="blue"),
@@ -183,12 +186,16 @@ class Service:
         # Checked on every request: knowing an event ID never grants access by itself.
         if event["visibility"] == "PUBLIC" or user["user_id"] in self.host_ids(conn, event):
             return True
-        if event["visibility"] != "PRIVATE_ROOM" or not event["published_at"]:
+        if not event["published_at"]:
             return False
-        regs, codes, access = self.t("registration"), self.t("room_code"), self.t("room_access")
+        regs, codes, access, invitations = self.t("registration"), self.t("room_code"), self.t("room_access"), self.t("invitation")
         if conn.scalar(select(regs.c.registration_id).where(regs.c.event_id == event["event_id"], regs.c.user_id == user["user_id"],
                        regs.c.status.in_(ACTIVE)).limit(1)):
             return True
+        if event["visibility"] == "INVITATION_ONLY":
+            # Bound to the logged-in account, so a forwarded link grants nothing.
+            return bool(conn.scalar(select(invitations.c.invitation_id).where(invitations.c.event_id == event["event_id"],
+                        invitations.c.invitee_id == user["user_id"], invitations.c.status.in_(LIVE_INVITATION)).limit(1)))
         return bool(conn.scalar(select(access.c.access_id).join(codes, access.c.code == codes.c.code).where(
             access.c.user_id == user["user_id"], codes.c.event_id == event["event_id"], codes.c.retired_at.is_(None)).limit(1)))
 
@@ -244,6 +251,90 @@ class Service:
             require(can_review(event), "簽到開啟後不能換碼")
             self.claim_room_code(conn, user, event_id, code)
 
+    def invitable_event(self, conn, user, event_id):
+        event = self.event_locked(conn, event_id)
+        require(self.has_access(conn, user, event), "找不到活動", 404)
+        # A successor Owner does not inherit this right (FR-027).
+        require(user["user_id"] == event["owner_id"] == event["created_by"], "只有建立活動的現任主辦可以管理邀請", 403)
+        require(event["visibility"] == "INVITATION_ONLY", "只有指定名單活動可以發送邀請")
+        require(invitation_window_open(event), "簽到開啟後不能再管理邀請")
+        return event
+
+    def find_invitee(self, conn, user, event, address):
+        require(self.rate(f"invite:{user['user_id']}", 30, 300), "操作太頻繁，請稍後再試", 429)
+        users = self.t("user")
+        invitee = conn.execute(select(users).where(func.lower(users.c.email) == email(address).lower())).mappings().first()
+        # One message for every refusal, so this cannot be used to probe accounts.
+        require(invitee and invitee["email_verified_at"] and invitee["account_status"] == "ACTIVE"
+                and invitee["user_id"] not in self.host_ids(conn, event), NOT_INVITABLE, 404)
+        return invitee
+
+    def preview_invitee(self, token, event_id, address):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.invitable_event(conn, user, event_id)
+            return self.find_invitee(conn, user, event, address)["display_name"]
+
+    def notify_invited(self, conn, invitation_id, invitee_id, event):
+        self.notify(conn, invitee_id, event["event_id"], "活動邀請", f"{event['title']}：邀請你參加，請同意或拒絕。", f"invitation:{invitation_id}")
+
+    def invite(self, token, event_id, address):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.invitable_event(conn, user, event_id)
+            invitee = self.find_invitee(conn, user, event, address)
+            table, regs = self.t("invitation"), self.t("registration")
+            # An accepted invitation stops counting once its application was rejected (BR-008).
+            rejected = select(regs.c.registration_id).where(regs.c.invitation_id == table.c.invitation_id, regs.c.status == "REJECTED").exists()
+            require(not conn.scalar(select(table.c.invitation_id).where(table.c.event_id == event_id, table.c.invitee_id == invitee["user_id"],
+                    table.c.status.in_(LIVE_INVITATION), ~rejected).limit(1)), "這位會員已有有效邀請", 409)
+            invitation_id = uid()
+            # Access comes from the account match; the required hash is never handed out.
+            conn.execute(table.insert().values(invitation_id=invitation_id, event_id=event_id, invitee_id=invitee["user_id"], issued_by=user["user_id"],
+                         token_hash=digest(secrets.token_urlsafe(32)), status="ISSUED", issued_at=now()))
+            if event["published_at"]:
+                self.notify_invited(conn, invitation_id, invitee["user_id"], event)
+            return dict(id=invitation_id, nickname=invitee["display_name"])
+
+    def respond_invitation(self, token, invitation_id, status):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            table = self.t("invitation")
+            row = conn.execute(select(table).where(table.c.invitation_id == invitation_id, table.c.invitee_id == user["user_id"])).mappings().first()
+            require(row, INVITATION_NOT_FOUND, 404)
+            event = self.event_locked(conn, row["event_id"])
+            require(event["published_at"], INVITATION_NOT_FOUND, 404)
+            row = conn.execute(select(table).where(table.c.invitation_id == invitation_id).with_for_update()).mappings().one()
+            require(row["status"] == "ISSUED", "這筆邀請已處理或已失效", 409)
+            require(event_status(event) in ("SCHEDULED", "OPEN"), "報名已截止，不能再回應邀請")
+            conn.execute(table.update().where(table.c.invitation_id == invitation_id).values(status=status, responded_at=now()))
+            notes = self.t("notification")
+            conn.execute(notes.update().where(notes.c.user_id == user["user_id"], notes.c.source_event_key == f"invitation:{invitation_id}",
+                         notes.c.read_at.is_(None)).values(read_at=now()))
+
+    def revoke_invitation(self, token, invitation_id):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            table, regs = self.t("invitation"), self.t("registration")
+            row = conn.execute(select(table).where(table.c.invitation_id == invitation_id)).mappings().first()
+            require(row, INVITATION_NOT_FOUND, 404)
+            event = self.invitable_event(conn, user, row["event_id"])
+            row = conn.execute(select(table).where(table.c.invitation_id == invitation_id).with_for_update()).mappings().one()
+            require(row["status"] in LIVE_INVITATION, "這筆邀請已處理或已失效", 409)
+            # Older accepted rows from a rejected application must not keep access alive.
+            conn.execute(table.update().where(table.c.event_id == row["event_id"], table.c.invitee_id == row["invitee_id"],
+                         table.c.status.in_(LIVE_INVITATION)).values(status="REVOKED", revoked_at=now()))
+            conn.execute(regs.update().where(regs.c.event_id == row["event_id"], regs.c.user_id == row["invitee_id"], regs.c.status.in_(ACTIVE))
+                         .values(status="CANCELLED", closed_at=now(), closed_result="INVITATION_REVOKED"))
+            if event["published_at"]:
+                self.notify(conn, row["invitee_id"], row["event_id"], "活動邀請已撤銷", f"{event['title']}：主辦已撤銷你的邀請，相關報名也已取消。", f"invitation-revoked:{invitation_id}")
+
+    def seat_status(self, conn, event):
+        # Invitation-only events have no capacity and no waitlist (FR-042).
+        if event["capacity"] is None or self.approved_count(conn, event["event_id"]) + self.reserved_count(conn, event["event_id"]) < event["capacity"]:
+            return "APPROVED"
+        return "WAITLISTED"
+
     def approved_count(self, conn, event_id):
         table = self.t("registration")
         return conn.scalar(select(func.count()).select_from(table).where(table.c.event_id == event_id, table.c.status == "APPROVED"))
@@ -278,7 +369,7 @@ class Service:
                 if data["registration_end_at"] != existing["registration_end_at"]:
                     require(user["user_id"] == existing["owner_id"] and event_status(existing) == "OPEN"
                             and data["registration_end_at"] > existing["registration_end_at"], "僅主辦可在報名中延後截止，不得縮短")
-                require(data["capacity"] >= self.approved_count(conn, event_id) + self.reserved_count(conn, event_id), "人數上限不可低於已核准與保留名額")
+                require(data["capacity"] is None or data["capacity"] >= self.approved_count(conn, event_id) + self.reserved_count(conn, event_id), "人數上限不可低於已核准與保留名額")
                 if any(data[k] != existing[k] for k in ("location", "region")):
                     registrations = self.t("registration")
                     source = uid()
@@ -296,6 +387,11 @@ class Service:
             if categories:
                 conn.execute(links.insert(), [dict(event_id=event_id, category_id=c) for c in categories])
             self.sync_room_code(conn, user, event_id, existing, data["visibility"], values.roomCode.strip())
+            if publish and data["visibility"] == "INVITATION_ONLY" and not (existing and existing["published_at"]):
+                # Invitees added to the draft only hear about it now.
+                invitations = self.t("invitation")
+                for row in conn.execute(select(invitations).where(invitations.c.event_id == event_id, invitations.c.status == "ISSUED")).mappings().all():
+                    self.notify_invited(conn, row["invitation_id"], row["invitee_id"], dict(event_id=event_id, title=data["title"]))
             return event_id
 
     def apply(self, token, event_id):
@@ -308,10 +404,16 @@ class Service:
             table = self.t("registration")
             require(not conn.scalar(select(table.c.registration_id).where(table.c.event_id == event_id,
                          table.c.user_id == user["user_id"], table.c.status.in_(ACTIVE))), "你已經報名此活動", 409)
-            status = "PENDING" if event["approval_mode"] == "MANUAL" else (
-                "APPROVED" if self.approved_count(conn, event_id) + self.reserved_count(conn, event_id) < event["capacity"] else "WAITLISTED")
+            invitation_id = None
+            if event["visibility"] == "INVITATION_ONLY":
+                # Each application uses up one accepted invitation (BR-008).
+                invitations = self.t("invitation")
+                invitation_id = conn.scalar(select(invitations.c.invitation_id).where(invitations.c.event_id == event_id, invitations.c.invitee_id == user["user_id"],
+                                            invitations.c.status == "ACCEPTED", ~select(table.c.registration_id).where(table.c.invitation_id == invitations.c.invitation_id).exists()).limit(1))
+                require(invitation_id, "請先取得並同意有效的活動邀請", 403)
+            status = "PENDING" if event["approval_mode"] == "MANUAL" else self.seat_status(conn, event)
             registration_id = uid()
-            conn.execute(table.insert().values(registration_id=registration_id, event_id=event_id, user_id=user["user_id"], status=status, registered_at=now()))
+            conn.execute(table.insert().values(registration_id=registration_id, event_id=event_id, user_id=user["user_id"], invitation_id=invitation_id, status=status, registered_at=now()))
             title = {"PENDING": "已送出報名", "APPROVED": "報名已核准", "WAITLISTED": "已加入候補"}[status]
             self.notify(conn, user["user_id"], event_id, title, f"{event['title']}：{title}。", registration_id)
             self.notify(conn, event["owner_id"], event_id, "收到新的報名", f"{user['display_name']} 已報名「{event['title']}」。", registration_id)
@@ -332,8 +434,7 @@ class Service:
             require(can_review(event), "簽到已開啟或活動無法審核")
             row = conn.execute(select(table).where(table.c.registration_id == registration_id).with_for_update()).mappings().one()
             require(row["status"] == "PENDING", "這筆申請已經處理", 409)
-            status = decision if decision == "REJECTED" else (
-                "APPROVED" if self.approved_count(conn, event_id) + self.reserved_count(conn, event_id) < event["capacity"] else "WAITLISTED")
+            status = decision if decision == "REJECTED" else self.seat_status(conn, event)
             reason = clean(reason) if status == "REJECTED" else ""
             conn.execute(table.update().where(table.c.registration_id == registration_id).values(status=status, reason=reason, reviewed_by=user["user_id"], reviewed_at=now()))
             title = {"APPROVED": "報名已核准", "REJECTED": "報名未通過", "WAITLISTED": "審核通過，已加入候補"}[status]
@@ -373,9 +474,11 @@ class Service:
         rooms = set(conn.scalars(select(regs.c.event_id).where(regs.c.user_id == user_id, regs.c.status.in_(ACTIVE))).all())
         rooms.update(conn.scalars(select(codes.c.event_id).join(access, access.c.code == codes.c.code).where(
             access.c.user_id == user_id, codes.c.retired_at.is_(None), codes.c.event_id.is_not(None))).all())
+        invitations = self.t("invitation")
+        rooms.update(conn.scalars(select(invitations.c.event_id).where(invitations.c.invitee_id == user_id, invitations.c.status.in_(LIVE_INVITATION))).all())
         visible = conn.execute(select(events).where(events.c.deleted_at.is_(None), or_(
             and_(events.c.visibility == "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"),
-            and_(events.c.visibility == "PRIVATE_ROOM", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN", events.c.event_id.in_(rooms)),
+            and_(events.c.visibility != "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN", events.c.event_id.in_(rooms)),
             events.c.event_id.in_(managed)))).mappings().all()
         room_codes = dict(conn.execute(select(codes.c.event_id, codes.c.code).where(codes.c.event_id.in_(managed), codes.c.retired_at.is_(None))).all())
         event_ids = [e["event_id"] for e in visible]
@@ -390,7 +493,11 @@ class Service:
             seen[eid] = seen.get(eid, 0) + 1
             ranks[rid] = seen[eid]
         private_ids = {r["user_id"] for r in own_rows if r["event_id"] in managed}
-        needed = {e["owner_id"] for e in visible} | {r["user_id"] for r in own_rows} | {user_id}
+        # The invitee's own rows stay readable after decline or revoke: the notification still points at them.
+        invitation_rows = conn.execute(select(invitations).join(events, events.c.event_id == invitations.c.event_id).where(or_(
+            invitations.c.event_id.in_(managed), and_(invitations.c.invitee_id == user_id, events.c.published_at.is_not(None))))).mappings().all() if user else []
+        used = set(conn.scalars(select(regs.c.invitation_id).where(regs.c.invitation_id.in_([i["invitation_id"] for i in invitation_rows]))).all())
+        needed = {e["owner_id"] for e in visible} | {r["user_id"] for r in own_rows} | {user_id} | {i["invitee_id"] for i in invitation_rows}
         user_rows = conn.execute(select(users).where(users.c.user_id.in_(needed))).mappings().all()
         notifications = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings().all() if user else []
         return dict(
@@ -408,7 +515,10 @@ class Service:
                          art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],
             registrations=[dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"],
                                 appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"])) for r in own_rows],
+            invitations=[dict(id=i["invitation_id"], eventId=i["event_id"], inviteeId=i["invitee_id"], status=i["status"], issuedAt=millis(i["issued_at"]),
+                              usable=i["status"] == "ACCEPTED" and i["invitation_id"] not in used) for i in invitation_rows],
             notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
+                                invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
                                 createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in notifications],
             devTools=self.settings.dev_tools, demoAccounts=DEMO_ACCOUNTS if self.settings.dev_tools else [],
             mailpitUrl=self.settings.mailpit_url if self.settings.dev_tools else None,
