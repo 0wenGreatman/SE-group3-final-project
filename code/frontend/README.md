@@ -62,7 +62,7 @@ npm run build
 
 13 項前端規則與舊 mock 回歸測試已通過；後端另有 12 項使用真實 MySQL／SMTP 的整合測試。Playwright CLI 用於實際操作網頁、核對 `/api` 請求與顯示結果。截圖位於根目錄 `output/playwright/`，不納入 git。
 
-`npm run preview` 可以預覽 build 並代理 API；不是正式部署伺服器。尚未部署 Railway。私人房間、完整邀請／遞補、簽到、投票、評價、管理後台仍不在本次範圍。
+`npm run preview` 可以預覽 build 並代理 API；不是正式部署伺服器。完整邀請／遞補、簽到、投票、評價、管理後台仍不在本次範圍。
 
 ## 規格
 

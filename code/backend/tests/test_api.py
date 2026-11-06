@@ -1,4 +1,5 @@
 """Integration tests against an isolated, disposable MySQL database and local SMTP."""
+import itertools
 import os
 import re
 import time
@@ -291,3 +292,138 @@ def test_resend_cooldown_revokes_old_token_and_email_is_case_insensitive(app, cl
     new_token = email_token(app, values["email"], "verify")
     assert new_token != old_token
     post(client, "/auth/verify", {"token": new_token})
+
+
+ROOM_CODES = (f"{n:06d}" for n in itertools.count(7))
+
+
+def private_form(code=None, **changes):
+    return {**form(), "visibility": "PRIVATE_ROOM", "roomCode": next(ROOM_CODES) if code is None else code, **changes}
+
+
+def create_private_event(client, code=None):
+    login(client)
+    values = private_form(code)
+    return post(client, "/events", {"values": values, "publish": True}, 201)["id"], values["roomCode"]
+
+
+def event_ids(client):
+    return {e["id"] for e in client.get("/api/state").json()["events"]}
+
+
+def test_private_event_requires_unique_code_and_stays_hidden(client):
+    login(client)
+    for bad in ("", "12345", "1234567", "12a456", "１２３４５６"):
+        post(client, "/events", {"values": private_form(bad), "publish": True}, 422)
+    post(client, "/events", {"values": {**form(), "roomCode": "123456"}, "publish": True}, 422)
+    post(client, "/events", {"values": {**form(), "visibility": "INVITATION_ONLY"}, "publish": True}, 422)
+    event_id, code = create_private_event(client)
+    assert code.startswith("0")
+    host_view = next(e for e in client.get("/api/state").json()["events"] if e["id"] == event_id)
+    assert host_view["roomCode"] == code and host_view["visibility"] == "PRIVATE_ROOM"
+    post(client, "/events", {"values": private_form(code), "publish": True}, 409)
+
+    # A draft occupies its code too, but cannot be found with it.
+    draft_code = next(ROOM_CODES)
+    post(client, "/events", {"values": private_form(draft_code), "publish": False}, 201)
+    post(client, "/events", {"values": private_form(draft_code), "publish": True}, 409)
+
+    login(client, "zoro")
+    post(client, "/rooms/verify", {"code": draft_code}, 404)
+    assert event_id not in event_ids(client)
+    post(client, f"/events/{event_id}/registrations", expected=404)
+    client.cookies.clear()
+    assert event_id not in event_ids(client)
+    post(client, "/rooms/verify", {"code": code}, 401)
+
+
+def test_room_code_grants_access_but_not_approval(client):
+    event_id, code = create_private_event(client)
+    login(client, "zoro")
+    post(client, "/rooms/verify", {"code": "999999"}, 404)
+    assert post(client, "/rooms/verify", {"code": f" {code} "})["eventId"] == event_id
+    data = client.get("/api/state").json()
+    event = next(e for e in data["events"] if e["id"] == event_id)
+    assert event["roomCode"] == "" and event["createdBy"] is None
+    assert not [r for r in data["registrations"] if r["eventId"] == event_id]
+    assert post(client, f"/events/{event_id}/registrations", expected=201)["status"] == "APPROVED"
+
+
+def test_private_mode_and_code_lock_after_publish(client):
+    event_id, code = create_private_event(client)
+    values = private_form(code)
+    assert client.put(f"/api/events/{event_id}", json={"values": {**values, "visibility": "PUBLIC", "roomCode": ""}, "publish": False}).status_code == 400
+    assert client.put(f"/api/events/{event_id}", json={"values": private_form(next(ROOM_CODES)), "publish": False}).status_code == 400
+    assert client.put(f"/api/events/{event_id}", json={"values": {**values, "title": "新的名稱"}, "publish": False}).status_code == 200
+    public_id = post(client, "/events", {"values": form(), "publish": True}, 201)["id"]
+    assert client.put(f"/api/events/{public_id}", json={"values": private_form(), "publish": False}).status_code == 400
+
+
+def test_draft_can_replace_code_but_old_code_is_never_reused(client):
+    login(client)
+    first, second = next(ROOM_CODES), next(ROOM_CODES)
+    event_id = post(client, "/events", {"values": private_form(first), "publish": False}, 201)["id"]
+    assert client.put(f"/api/events/{event_id}", json={"values": private_form(second), "publish": False}).status_code == 200
+    post(client, "/events", {"values": private_form(first), "publish": False}, 409)
+    assert client.put(f"/api/events/{event_id}", json={"values": form(), "publish": False}).status_code == 200
+    post(client, "/events", {"values": private_form(second), "publish": False}, 409)
+
+
+def test_change_room_code_keeps_active_registrants_only(app, client):
+    event_id, old = create_private_event(client)
+    login(client, "zoro")
+    post(client, "/rooms/verify", {"code": old})
+    post(client, f"/events/{event_id}/registrations", expected=201)
+    login(client, "nami")
+    post(client, "/rooms/verify", {"code": old})
+    assert event_id in event_ids(client)
+    post(client, f"/events/{event_id}/room-code", {"code": next(ROOM_CODES)}, 403)
+
+    login(client)
+    post(client, f"/events/{event_id}/room-code", {"code": old}, 409)
+    post(client, f"/events/{event_id}/room-code", {"code": "12345"}, 422)
+    new = next(ROOM_CODES)
+    post(client, f"/events/{event_id}/room-code", {"code": new})
+
+    login(client, "nami")
+    assert event_id not in event_ids(client)
+    post(client, f"/events/{event_id}/registrations", expected=404)
+    post(client, "/rooms/verify", {"code": old}, 404)
+    post(client, "/rooms/verify", {"code": new})
+    assert event_id in event_ids(client)
+    login(client, "zoro")
+    assert event_id in event_ids(client)
+
+    # A successor Owner has no change-code right, and the window closes at check-in.
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET owner_id = 'nami' WHERE event_id = :id"), {"id": event_id})
+    login(client, "nami")
+    post(client, f"/events/{event_id}/room-code", {"code": next(ROOM_CODES)}, 403)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET owner_id = 'luffy', registration_start_at = :start - INTERVAL 3 HOUR, "
+                          "registration_end_at = :start - INTERVAL 2 HOUR, start_at = :start WHERE event_id = :id"),
+                     {"id": event_id, "start": now() + timedelta(minutes=20)})
+    login(client)
+    post(client, f"/events/{event_id}/room-code", {"code": next(ROOM_CODES)}, 400)
+
+
+def test_private_event_existence_is_hidden_from_direct_requests(client):
+    event_id, code = create_private_event(client)
+    login(client, "zoro")
+    post(client, "/rooms/verify", {"code": code})
+    registration_id = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    login(client, "nami")
+    assert client.put(f"/api/events/{event_id}", json={"values": private_form(code), "publish": False}).status_code == 404
+    post(client, f"/registrations/{registration_id}/review", {"decision": "APPROVED"}, 404)
+    post(client, f"/events/{event_id}/room-code", {"code": next(ROOM_CODES)}, 404)
+    # Having access is not management: the same requests are refused as forbidden.
+    post(client, "/rooms/verify", {"code": code})
+    assert client.put(f"/api/events/{event_id}", json={"values": private_form(code), "publish": False}).status_code == 403
+    post(client, f"/registrations/{registration_id}/review", {"decision": "APPROVED"}, 403)
+
+
+def test_room_code_guesses_are_rate_limited(client):
+    login(client, "sanji")
+    for _ in range(10):
+        post(client, "/rooms/verify", {"code": "999998"}, 404)
+    post(client, "/rooms/verify", {"code": "999998"}, 429)

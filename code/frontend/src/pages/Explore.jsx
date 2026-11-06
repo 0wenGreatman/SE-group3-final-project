@@ -29,12 +29,14 @@ import {
   ACTIVE,
   CATEGORIES,
   REGIONS,
+  ROOM_CODE_ERROR,
   STATUS,
   approvedCount,
   canReview,
   eventStatus,
   filterEvents,
   formatTime,
+  isRoomCode,
   waitlistRank,
 } from "../domain.js";
 import {
@@ -352,6 +354,59 @@ export function Explore() {
     </>
   );
 }
+export function EnterRoom() {
+  const { api, refresh } = useApp();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!isRoomCode(code)) {
+      setError(ROOM_CODE_ERROR);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const eventId = await api.verifyRoom(code.trim());
+      await refresh();
+      go(`/events/${eventId}`);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <PageTitle
+        title="輸入房間碼"
+        subtitle="輸入夥伴給你的六位數房間碼，就能查看私人活動並申請報名。"
+      />
+      <form className="room-form" onSubmit={submit} noValidate>
+        <Field
+          label="房間碼 *"
+          name="code"
+          value={code}
+          errors={{ code: error }}
+          onChange={(e) => {
+            setCode(e.target.value);
+            setError("");
+          }}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          placeholder="例如 012345"
+          hint="輸入正確只代表可以查看活動，報名是否核准仍依活動規則。"
+          autoFocus
+        />
+        <Button type="submit" disabled={busy}>
+          查看活動 <ArrowRight size={17} />
+        </Button>
+      </form>
+    </>
+  );
+}
 export function EventDetail({ id }) {
   const { state, now, run, api } = useApp();
   const [confirm, setConfirm] = useState(false);
@@ -360,7 +415,6 @@ export function EventDetail({ id }) {
   if (
     !event ||
     !event.publishedAt ||
-    event.visibility !== "PUBLIC" ||
     eventStatus(event, now) === "TAKEN_DOWN"
   )
     return (
@@ -416,7 +470,9 @@ export function EventDetail({ id }) {
         <section>
           <div className="detail-heading">
             <Status value={eventStatus(event, now)} />
-            <span className="muted">免費活動</span>
+            <span className="muted">
+              {event.visibility === "PRIVATE_ROOM" ? "私人活動" : "免費活動"}
+            </span>
           </div>
           <h1 className="detail-title">{event.title}</h1>
           <div className="tags">

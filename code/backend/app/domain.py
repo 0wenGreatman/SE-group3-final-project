@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
 TZ = timezone(timedelta(hours=8))
 ACTIVE = ("PENDING", "WAITLISTED", "APPROVED")
+ROOM_CODE_ERROR = "房間碼須為 6 位數字"
 REGIONS = "臺北市 新北市 桃園市 臺中市 臺南市 高雄市 基隆市 新竹市 嘉義市 新竹縣 苗栗縣 彰化縣 南投縣 雲林縣 嘉義縣 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣 其他地區".split()
 
 
@@ -47,6 +48,12 @@ def email(value):
     except (EmailNotValidError, Problem):
         raise Problem("請輸入有效的單一 Email", 422, {"email": "請輸入有效的單一 Email"})
     return value
+
+
+def room_code_error(value):
+    # G07: ASCII digits only; a string so leading zeros survive.
+    if not re.fullmatch(r"[0-9]{6}", value):
+        return ROOM_CODE_ERROR
 
 
 def password_error(value):
@@ -99,6 +106,12 @@ class EventInput(Input):
     endAt: StrictStr = ""
     regStartAt: StrictStr = ""
     regEndAt: StrictStr = ""
+    visibility: StrictStr = "PUBLIC"
+    roomCode: StrictStr = ""
+
+
+class RoomInput(Input):
+    code: StrictStr
 
 
 class EventWrite(Input):
@@ -179,9 +192,19 @@ def event_values(values, publish, allowed_categories):
         errors["regEndAt"] = "報名結束須晚於報名開始"
     if start and reg_end and reg_end > start - timedelta(minutes=90):
         errors["regEndAt"] = "報名須在活動開始至少 90 分鐘前截止"
+    # Invitation-only opens with the invitation flow; it has no way in without it.
+    result["visibility"] = values.visibility
+    code = values.roomCode.strip()
+    if values.visibility not in ("PUBLIC", "PRIVATE_ROOM"):
+        errors["visibility"] = "請選擇有效的存取模式"
+    elif values.visibility == "PRIVATE_ROOM":
+        if publish or code:
+            if message := room_code_error(code):
+                errors["roomCode"] = message
+    elif code:
+        errors["roomCode"] = "只有私人房間活動需要房間碼"
     if errors:
         raise Problem(next(iter(errors.values())), 422, errors)
-    result["visibility"] = "PUBLIC"
     return result, categories
 
 

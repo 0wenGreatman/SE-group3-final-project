@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Eye,
+  KeyRound,
   LoaderCircle,
   Pencil,
   Plus,
@@ -13,11 +14,13 @@ import {
 import {
   CATEGORIES,
   REGIONS,
+  ROOM_CODE_ERROR,
   approvedCount,
   canEdit,
   canReview,
   eventStatus,
   formatTime,
+  isRoomCode,
   length,
   taipeiInput,
   waitlistRank,
@@ -161,6 +164,88 @@ export function Hosting() {
     </>
   );
 }
+function RoomCodePanel({ event }) {
+  const { state, now, api, refresh, toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const canChange =
+    event.ownerId === state.user.id &&
+    event.createdBy === state.user.id &&
+    !!event.publishedAt &&
+    canReview(event, now);
+  const submit = async () => {
+    if (!isRoomCode(code)) {
+      setError(ROOM_CODE_ERROR);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.changeRoomCode(event.id, code.trim());
+      await refresh();
+      toast("房間碼已更新，舊碼已失效");
+      setOpen(false);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="room-panel">
+      <div>
+        <span>房間碼</span>
+        <strong className="tabular">{event.roomCode || "尚未設定"}</strong>
+        <small>把房間碼給夥伴，他們登入後輸入就能查看活動。</small>
+      </div>
+      {canChange && (
+        <Button
+          secondary
+          className="compact"
+          onClick={() => {
+            setCode("");
+            setError("");
+            setOpen(true);
+          }}
+        >
+          <KeyRound size={15} />
+          更換房間碼
+        </Button>
+      )}
+      {open && (
+        <Dialog title="更換房間碼" onClose={() => setOpen(false)}>
+          <p>
+            舊碼會立即失效且不能再使用。待審核、候補中與已核准的人不用重新輸入，其他人需要新碼。
+          </p>
+          <Field
+            label="新的房間碼 *"
+            name="newRoomCode"
+            value={code}
+            errors={{ newRoomCode: error }}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError("");
+            }}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={6}
+            hint="6 位數字，不能與任何用過的房間碼相同"
+            autoFocus
+          />
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setOpen(false)}>
+              取消
+            </Button>
+            <Button onClick={submit} disabled={busy}>
+              確認更換
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
 export function ManageEvent({ id }) {
   const { state, now, api, run } = useApp();
   const [filter, setFilter] = useState("ALL");
@@ -237,6 +322,7 @@ export function ManageEvent({ id }) {
           </strong>
         </div>
       </div>
+      {event.visibility === "PRIVATE_ROOM" && <RoomCodePanel event={event} />}
       {!canReview(event, now) && (
         <Notice>
           目前不能審核報名。簽到開啟後，待審與候補紀錄會保留，但不能再核准。
@@ -425,6 +511,8 @@ export function EventEditor({ id }) {
           region: "",
           categories: [],
           type: "SOCIAL",
+          visibility: "PUBLIC",
+          roomCode: "",
           approvalMode: "AUTO",
           capacity: "",
           startAt: "",
@@ -548,13 +636,40 @@ export function EventEditor({ id }) {
                   </select>
                 </Field>
                 <Field
-                  label="公開範圍"
+                  label="存取模式 *"
                   name="visibility"
-                  value="公開活動"
-                  readOnly
-                  hint="本階段開放建立 Public 公開活動"
-                />
+                  errors={errors}
+                  hint="發布後不能變更存取模式。"
+                >
+                  <select
+                    id="visibility"
+                    value={values.visibility}
+                    onChange={(e) => update("visibility", e.target.value)}
+                    disabled={locked}
+                  >
+                    <option value="PUBLIC">Public 公開活動</option>
+                    <option value="PRIVATE_ROOM">Private Room 私人房間</option>
+                  </select>
+                </Field>
               </div>
+              {values.visibility === "PRIVATE_ROOM" && (
+                <Field
+                  label="六位房間碼 *"
+                  {...bind("roomCode")}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={6}
+                  placeholder="例如 012345"
+                  disabled={
+                    locked || (original && original.createdBy !== state.user.id)
+                  }
+                  hint={
+                    locked
+                      ? "發布後請到活動管理頁更換房間碼"
+                      : "6 位數字，全平台不可重複；儲存後這組碼就會被占用，不會回收。"
+                  }
+                />
+              )}
               <Field
                 label="活動分類 *"
                 name="categories"

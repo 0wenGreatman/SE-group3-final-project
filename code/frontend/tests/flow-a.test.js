@@ -321,3 +321,12 @@ test("台灣時間不依瀏覽器時區漂移，非法日期拒絕", () => {
   );
   assert.ok(Number.isNaN(timestamp("2026-02-30T08:00")));
 });
+
+test("私人房間碼須為六位 ASCII 數字，草稿可先不填", () => {
+  const room = { ...form, visibility: "PRIVATE_ROOM" };
+  for (const roomCode of ["", "12345", "1234567", "12a456", "１２３４５６"])
+    assert.ok(validateEvent({ ...room, roomCode }).roomCode, roomCode);
+  assert.equal(validateEvent({ ...room, roomCode: "012345" }).roomCode, undefined);
+  assert.equal(validateEvent({ ...room, roomCode: "" }, false).roomCode, undefined);
+  assert.equal(validateEvent({ ...form, roomCode: "" }).roomCode, undefined);
+});
