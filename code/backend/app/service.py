@@ -329,6 +329,54 @@ class Service:
             if event["published_at"]:
                 self.notify(conn, row["invitee_id"], row["event_id"], "活動邀請已撤銷", f"{event['title']}：主辦已撤銷你的邀請，相關報名也已取消。", f"invitation-revoked:{invitation_id}")
 
+    def existing_check_in(self, conn, event_id, user_id):
+        # Across every registration: a later re-application cannot check in twice (BR-031).
+        checks, regs = self.t("check_in"), self.t("registration")
+        return conn.scalar(select(checks.c.checked_at).join(regs, checks.c.registration_id == regs.c.registration_id)
+                           .where(regs.c.event_id == event_id, regs.c.user_id == user_id).limit(1))
+
+    def require_check_in_open(self, event):
+        status = event_status(event)
+        require(status not in ("SCHEDULED", "OPEN", "CLOSED"), "簽到尚未開放")
+        require(status != "ENDED", "活動已結束，簽到已關閉")
+        require(status in ("CHECKIN_OPEN", "ONGOING"), "活動目前無法簽到")
+
+    def check_in_self(self, token, event_id):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.event_locked(conn, event_id)
+            require(self.has_access(conn, user, event), "找不到活動", 404)
+            checked_at = self.existing_check_in(conn, event_id, user["user_id"])
+            if checked_at:
+                return dict(status="ALREADY", checkedAt=millis(checked_at))
+            self.require_check_in_open(event)
+            regs = self.t("registration")
+            registration_id = conn.scalar(select(regs.c.registration_id).where(regs.c.event_id == event_id, regs.c.user_id == user["user_id"],
+                                          regs.c.status == "APPROVED").limit(1))
+            require(registration_id, "你沒有這場活動的已核准報名，無法簽到", 403)
+            at = now()
+            conn.execute(self.t("check_in").insert().values(checkin_id=uid(), registration_id=registration_id, operator_id=user["user_id"], method="SELF", checked_at=at))
+            return dict(status="CHECKED_IN", checkedAt=millis(at))
+
+    def check_in_manual(self, token, registration_id):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            regs = self.t("registration")
+            event_id = conn.scalar(select(regs.c.event_id).where(regs.c.registration_id == registration_id))
+            require(event_id, "找不到報名紀錄", 404)
+            event = self.event_locked(conn, event_id)
+            require(self.has_access(conn, user, event), "找不到報名紀錄", 404)
+            require(user["user_id"] in self.host_ids(conn, event), "你沒有此活動的管理權限", 403)
+            self.require_check_in_open(event)
+            row = conn.execute(select(regs).where(regs.c.registration_id == registration_id).with_for_update()).mappings().one()
+            require(row["status"] == "APPROVED", "只有已核准的參與者可以簽到")
+            require(not self.existing_check_in(conn, event_id, row["user_id"]), "這位參與者已完成簽到", 409)
+            at = now()
+            conn.execute(self.t("check_in").insert().values(checkin_id=uid(), registration_id=registration_id, operator_id=user["user_id"], method="MANUAL", checked_at=at))
+            conn.execute(self.t("audit_log").insert().values(log_id=uid(), actor_id=user["user_id"], target_type="REGISTRATION", target_id=registration_id,
+                         action="MANUAL_CHECK_IN", occurred_at=at, outcome="SUCCESS"))
+            return millis(at)
+
     def seat_status(self, conn, event):
         # Invitation-only events have no capacity and no waitlist (FR-042).
         if event["capacity"] is None or self.approved_count(conn, event["event_id"]) + self.reserved_count(conn, event["event_id"]) < event["capacity"]:
@@ -486,6 +534,9 @@ class Service:
         teams = conn.execute(select(orgs).where(orgs.c.event_id.in_(event_ids), orgs.c.removed_at.is_(None))).mappings().all()
         counts = dict(conn.execute(select(regs.c.event_id, func.count()).where(regs.c.event_id.in_(event_ids), regs.c.status == "APPROVED").group_by(regs.c.event_id)).all())
         own_rows = conn.execute(select(regs).where(regs.c.event_id.in_(event_ids), or_(regs.c.user_id == user_id, regs.c.event_id.in_(managed)))).mappings().all() if user else []
+        check_ins = self.t("check_in")
+        checked = {c["registration_id"]: c for c in conn.execute(select(check_ins).where(
+            check_ins.c.registration_id.in_([r["registration_id"] for r in own_rows]))).mappings().all()}
         waiting = conn.execute(select(regs.c.registration_id, regs.c.event_id).where(regs.c.event_id.in_(event_ids), regs.c.status == "WAITLISTED")
                                .order_by(regs.c.registered_at, regs.c.registration_id)).all()
         ranks, seen = {}, {}
@@ -514,7 +565,9 @@ class Service:
                          cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
                          art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],
             registrations=[dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"],
-                                appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"])) for r in own_rows],
+                                appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"]),
+                                checkedInAt=millis(checked[r["registration_id"]]["checked_at"]) if r["registration_id"] in checked else None,
+                                checkInMethod=checked[r["registration_id"]]["method"] if r["registration_id"] in checked else None) for r in own_rows],
             invitations=[dict(id=i["invitation_id"], eventId=i["event_id"], inviteeId=i["invitee_id"], status=i["status"], issuedAt=millis(i["issued_at"]),
                               usable=i["status"] == "ACCEPTED" and i["invitation_id"] not in used) for i in invitation_rows],
             notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],

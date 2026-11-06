@@ -160,6 +160,8 @@ export function validateRegistration(values, now = Date.now()) {
     errors.birthday = "請填寫有效生日；註冊當日須年滿 18 歲";
   return errors;
 }
+export const canCheckIn = (event, now = Date.now()) =>
+  ["CHECKIN_OPEN", "ONGOING"].includes(eventStatus(event, now));
 export const isFull = (event, count) =>
   event.capacity != null && count >= event.capacity;
 export const canManageInvitations = (event, now) =>

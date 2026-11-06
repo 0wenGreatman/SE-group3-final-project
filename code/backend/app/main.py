@@ -200,6 +200,14 @@ def create_app(settings=None):
     def review(registration_id: str, values: ReviewInput, request: Request):
         return {"status": service.review(token(request), registration_id, values.decision, values.reason)}
 
+    @app.post("/api/events/{event_id}/check-in")
+    def check_in_self(event_id: str, request: Request):
+        return service.check_in_self(token(request), event_id)
+
+    @app.post("/api/registrations/{registration_id}/check-in")
+    def check_in_manual(registration_id: str, request: Request):
+        return {"checkedAt": service.check_in_manual(token(request), registration_id)}
+
     @app.post("/api/notifications/read-all")
     def read_all(request: Request):
         service.mark_read(token(request))

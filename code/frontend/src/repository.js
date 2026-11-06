@@ -93,6 +93,9 @@ export function createRepository() {
       request(`/invitations/${encodeURIComponent(id)}/${action}`, {}),
     revokeInvitation: (id) =>
       request(`/invitations/${encodeURIComponent(id)}/revoke`, {}),
+    checkIn: (id) => request(`/events/${encodeURIComponent(id)}/check-in`, {}),
+    manualCheckIn: (id) =>
+      request(`/registrations/${encodeURIComponent(id)}/check-in`, {}),
     apply: (id) =>
       request(`/events/${encodeURIComponent(id)}/registrations`, {}),
     review: (id, decision, reason) =>
