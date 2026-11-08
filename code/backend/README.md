@@ -41,6 +41,8 @@ Vite 將 `/api` 代理到 `127.0.0.1:8000`，登入 Cookie 為同源 HttpOnly Co
 
 私人房間：以索隆到「輸入房間碼」輸入 `024680`，可查看「草帽團私人出海」並報名；魯夫在主辦工作台可看到房間碼並換碼。
 
+分享討論：demo 資料含已結束的「燈塔夕陽散步」，索隆已簽到、可到側邊欄「分享討論」發表評價；魯夫可在其活動管理頁「再辦一次」。
+
 簽到：活動不能在簽到窗口內才發布，測試時用 `python -m app.cli demo-time <活動ID> checkin` 把已發布的活動調到可簽到（`ended` 則調到已結束，僅限開發環境）。以索隆開啟 `#/checkin/crew` 自助簽到；魯夫在 `#/hosting/crew` 查看 QR、報到狀態與人工簽到。手機掃 QR 需部署後才能實測。
 
 指定名單：以索隆開啟通知中心，同意「草帽團指定名單航行」的邀請後報名；邀請連結由香吉士開啟會顯示找不到活動。魯夫可在該活動管理頁發邀請與撤銷。
@@ -87,6 +89,10 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 | `POST /api/invitations/{id}/revoke` | Owner 撤銷，至活動開始前 30 分鐘為止；有效報名一併取消並通知 |
 | `POST /api/events/{id}/check-in` | 本人自助簽到；已簽過則回傳原本的簽到時間 |
 | `POST /api/registrations/{id}/check-in` | 主辦人工簽到，寫入稽核紀錄 |
+| `GET /api/board` | 分享討論：可公開的評價（公開活動附地區與活動連結；私人／指定名單活動僅顯示名稱、主辦暱稱、貼文與星等；不附活動介紹），以及本人可評價的活動 |
+| `POST /api/events/{id}/reviews` | 發表評價；活動結束且本人已核准並簽到，每人每場一篇有效評價 |
+| `PUT /api/reviews/{id}`、`POST /api/reviews/{id}/delete` | 作者本人修改或刪除；自刪可重發，管理刪除不可重發 |
+| `POST /api/events/{id}/repeat` | 現任 Owner 再辦一次：建立新草稿，複製設定、共同主辦與未撤銷的指定名單，不複製時間、房間碼、報名、簽到與評價 |
 | `POST /api/events/{id}/registrations` | 報名；未取得存取資格的受限活動回傳 404，指定名單須先同意邀請 |
 | `POST /api/registrations/{id}/review` | 主辦審核；`{decision, reason}` |
 | `POST /api/notifications/read-all` | 本人全部已讀 |
@@ -132,7 +138,7 @@ cd C:\Code\SE-group3-final-project\code\backend
 
 整合測試會使用 `.env` 的本機 root 密碼建立隨機 `joinpal_test_<uuid>` 資料庫，完成後只移除該測試資料庫，不清除 `joinpal`。測試需要 MySQL 與 Mailpit 開啟，並會在 Mailpit 留下測試信件。
 
-39 項整合測試涵蓋簽到（窗口界線、資格、重複與同時簽到、人工簽到稽核）、資料裁切、私人活動隱藏與房間碼（唯一、不回收、換碼、重試限制）、指定邀請（轉傳、拒絕重邀、遭拒重申請、撤銷、草稿名單）、SMTP 驗證、密碼重設、未知欄位及跨站請求、Auto／Manual、並行搶最後名額、重複提交、草稿與編輯、過期憑證、初始化保留資料、正式模式關閉測試入口、獨立截止時間、協辦權限、拒絕保留歷史、重寄冷卻及 Email 唯一性。
+48 項整合測試涵蓋評價分享（資格、唯一、自刪重發、遮罩、下架隱藏）、再辦一次、簽到（窗口界線、資格、重複與同時簽到、人工簽到稽核）、資料裁切、私人活動隱藏與房間碼（唯一、不回收、換碼、重試限制）、指定邀請（轉傳、拒絕重邀、遭拒重申請、撤銷、草稿名單）、SMTP 驗證、密碼重設、未知欄位及跨站請求、Auto／Manual、並行搶最後名額、重複提交、草稿與編輯、過期憑證、初始化保留資料、正式模式關閉測試入口、獨立截止時間、協辦權限、拒絕保留歷史、重寄冷卻及 Email 唯一性。
 
 目前依賴的 Starlette TestClient 對 httpx 相容層會出現一則 deprecation warning，不影響測試結果；鎖定版本在 `requirements.lock.txt`。前端仍保留原有 13 項 domain／舊 mock 回歸測試，實際網站只載入 HTTP adapter。
 
@@ -140,6 +146,6 @@ cd C:\Code\SE-group3-final-project\code\backend
 
 完整應用程式目前仍是本機前後端整合。Railway 的公開介紹頁部署見 [部署紀錄](../../deploy/public-site/README.md)，正式資料庫及完整應用程式尚未上線。上線時使用獨立正式資料庫，不執行 demo seed，設定 `APP_ENV=production`、`DEV_TOOLS=false`、`COOKIE_SECURE=true`，以及 HTTPS 的 `FRONTEND_URL`／`ALLOWED_ORIGINS`。關閉測試工具不會刪除已存在的測試帳號。
 
-後端可在前端 build 完成後直接提供 `code/frontend/dist`，方便未來使用同源 HTTPS 部署；目前尚未建立 Railway 部署設定。遞補邀請處理、投票、評價及管理後台仍不在本次範圍。
+後端可在前端 build 完成後直接提供 `code/frontend/dist`，方便未來使用同源 HTTPS 部署；目前尚未建立 Railway 部署設定。遞補邀請處理、投票、檢舉及管理後台仍不在本次範圍。
 
 實作參考：[FastAPI Cookie](https://fastapi.tiangolo.com/advanced/response-cookies/)、[SQLAlchemy MySQL](https://docs.sqlalchemy.org/en/20/dialects/mysql.html)、[SQLAlchemy SELECT / FOR UPDATE](https://docs.sqlalchemy.org/en/20/core/selectable.html)。

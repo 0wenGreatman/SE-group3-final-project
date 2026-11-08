@@ -259,6 +259,30 @@
         "zoro",
         "nami"
       ]
+    },
+    {
+      "id": "lighthouse",
+      "title": "燈塔夕陽散步",
+      "subtitle": "上週已經走完的一場相聚。",
+      "region": "新北市",
+      "location": "鼻頭角步道入口",
+      "categories": [
+        "CAT-006"
+      ],
+      "approvalMode": "AUTO",
+      "capacity": 10,
+      "art": "sea",
+      "ownerId": "luffy",
+      "cohostIds": [],
+      "description": "沿著步道走到燈塔看夕陽。這場活動已結束，用來展示活動後的評價分享。",
+      "type": "SOCIAL",
+      "visibility": "PUBLIC",
+      "startAt": 1792890000000,
+      "endAt": 1792900800000,
+      "regStartAt": 1791734400000,
+      "regEndAt": 1792882800000,
+      "publishedAt": 1791734400000,
+      "status": null
     }
   ],
   "registrations": [
@@ -301,10 +325,47 @@
       "status": "PENDING",
       "appliedAt": 1793448000000,
       "reason": ""
+    },
+    {
+      "id": "lighthouse-zoro",
+      "eventId": "lighthouse",
+      "userId": "zoro",
+      "status": "APPROVED",
+      "appliedAt": 1792166400000
+    },
+    {
+      "id": "lighthouse-nami",
+      "eventId": "lighthouse",
+      "userId": "nami",
+      "status": "APPROVED",
+      "appliedAt": 1792166400000
     }
   ],
   "notifications": [],
   "mails": [],
   "mailRequests": {},
-  "createdAt": 1793462400000
+  "createdAt": 1793462400000,
+  "checkIns": [
+    {
+      "id": "lighthouse-checkin-zoro",
+      "registrationId": "lighthouse-zoro",
+      "checkedAt": 1792889400000
+    },
+    {
+      "id": "lighthouse-checkin-nami",
+      "registrationId": "lighthouse-nami",
+      "checkedAt": 1792889400000
+    }
+  ],
+  "reviews": [
+    {
+      "id": "lighthouse-review-nami",
+      "eventId": "lighthouse",
+      "authorId": "nami",
+      "checkinId": "lighthouse-checkin-nami",
+      "rating": 5,
+      "text": "夕陽很美，步調也剛好，下次還想再參加。",
+      "createdAt": 1792904400000
+    }
+  ]
 }

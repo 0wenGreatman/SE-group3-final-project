@@ -6,6 +6,7 @@ import {
   MINUTE,
   approvedCount,
   canCheckIn,
+  validateShare,
   canReview,
   eventStatus,
   filterEvents,
@@ -352,5 +353,14 @@ test("簽到窗口為活動開始前 30 分鐘到活動結束", () => {
   assert.equal(canCheckIn(event, startAt + 60 * MINUTE), true);
   assert.equal(canCheckIn(event, event.endAt), false);
   assert.equal(canCheckIn({ ...event, status: "TAKEN_DOWN" }, startAt), false);
+});
+
+test("評價為 1～5 顆整數星，文字最多 300 字且可留空", () => {
+  assert.deepEqual(validateShare({ eventId: "sea", rating: 5, text: "" }), {});
+  assert.ok(validateShare({ eventId: "sea", rating: 0 }).rating);
+  assert.ok(validateShare({ eventId: "sea", rating: 4.5 }).rating);
+  assert.ok(validateShare({ eventId: "", rating: 3 }).eventId);
+  assert.ok(validateShare({ eventId: "sea", rating: 3, text: "好".repeat(301) }).text);
+  assert.deepEqual(validateShare({ rating: 3, text: "好".repeat(300) }, false), {});
 });
 

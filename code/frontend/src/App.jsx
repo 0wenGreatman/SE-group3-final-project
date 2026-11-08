@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Compass,
   KeyRound,
+  MessageSquare,
   FlaskConical,
   LayoutDashboard,
   LoaderCircle,
@@ -38,6 +39,7 @@ import {
 } from "./pages/Explore.jsx";
 import { Hosting, ManageEvent, EventEditor } from "./pages/Hosting.jsx";
 import { AuthPage, DemoTools } from "./pages/Account.jsx";
+import { SharingBoard } from "./pages/Board.jsx";
 
 function Shell({ route, children }) {
   const { state, api, run } = useApp();
@@ -52,6 +54,7 @@ function Shell({ route, children }) {
     ["/registrations", Ticket, "我的報名"],
     ["/hosting", LayoutDashboard, "主辦工作台"],
     ["/notifications", Bell, "通知中心"],
+    ["/board", MessageSquare, "分享討論"],
   ];
   return (
     <div className="app-shell">
@@ -252,6 +255,7 @@ export default function App() {
       room: "輸入房間碼",
       invitations: "活動邀請",
       checkin: "活動簽到",
+      board: "分享討論",
       hosting: "主辦工作台",
       registrations: "我的報名",
       notifications: "通知中心",
@@ -318,6 +322,7 @@ export default function App() {
         <EventEditor id={path.split("/")[2]} />
       </RequireMember>
     );
+  else if (path === "/board") page = <SharingBoard />;
   else if (path.startsWith("/checkin/"))
     page = <CheckInPage id={path.split("/")[2]} />;
   else if (path.startsWith("/invitations/"))

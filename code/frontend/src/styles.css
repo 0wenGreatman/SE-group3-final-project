@@ -2526,3 +2526,145 @@
   border-radius: 999px;
   border: 1px solid var(--line);
 }
+
+.share-card {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.share-form {
+  display: grid;
+  gap: 14px;
+  max-width: 560px;
+}
+
+.share-list {
+  display: grid;
+  gap: 16px;
+}
+
+/* The site footer rule also matches this element; reset its spacing. */
+.share-card footer {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.share-card header,
+.share-card footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.share-card h3 {
+  font-size: 1.05rem;
+}
+
+/* Collapsed cards share one height: fixed title, three text lines, one action row. */
+.share-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-title h3,
+.share-title small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-text {
+  --share-line: 1.6em;
+  display: -webkit-box;
+  height: calc(var(--share-line) * 3);
+  margin: 0;
+  overflow: hidden;
+  line-height: var(--share-line);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.share-text.open {
+  display: block;
+  height: auto;
+  -webkit-line-clamp: unset;
+}
+
+.share-more {
+  height: 1.6em;
+  margin-top: -8px;
+}
+
+.share-more button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.share-more button.hidden {
+  visibility: hidden;
+}
+
+/* Matches the compact buttons, so cards with and without them line up. */
+.share-card footer {
+  flex-wrap: nowrap;
+  align-items: center;
+  height: 37px;
+}
+
+.share-card footer small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-card footer .actions {
+  flex: none;
+}
+
+.stars {
+  display: inline-flex;
+  gap: 2px;
+  color: var(--line);
+}
+
+.stars .on,
+.star-picker .on,
+.star-picker .on svg {
+  color: #d99a1e;
+  fill: currentColor;
+}
+
+.star-picker {
+  display: flex;
+  gap: 4px;
+}
+
+.star-picker button {
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.share-hint {
+  margin-bottom: 24px;
+}

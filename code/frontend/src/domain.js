@@ -160,6 +160,15 @@ export function validateRegistration(values, now = Date.now()) {
     errors.birthday = "請填寫有效生日；註冊當日須年滿 18 歲";
   return errors;
 }
+export function validateShare(values, needsEvent = true) {
+  const errors = {};
+  if (needsEvent && !values.eventId) errors.eventId = "請選擇要評價的活動";
+  if (!Number.isInteger(values.rating) || values.rating < 1 || values.rating > 5)
+    errors.rating = "請選擇 1～5 顆星";
+  const error = textError(values.text ?? "", 0, 300, true);
+  if (error) errors.text = error;
+  return errors;
+}
 export const canCheckIn = (event, now = Date.now()) =>
   ["CHECKIN_OPEN", "ONGOING"].includes(eventStatus(event, now));
 export const isFull = (event, count) =>

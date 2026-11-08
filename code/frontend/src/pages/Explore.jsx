@@ -736,6 +736,11 @@ export function EventDetail({ id }) {
               </p>
             </Notice>
           )}
+          {row?.checkedInAt && eventStatus(event, now) === "ENDED" && (
+            <a className="button secondary wide" href={`#/board?event=${id}`}>
+              到分享討論發表評價
+            </a>
+          )}
           {pendingInvitation ? (
             <>
               <Notice>主辦邀請你參加這場活動，同意後才能報名。</Notice>
