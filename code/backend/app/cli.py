@@ -48,10 +48,29 @@ def seed(db, settings):
                 conn.execute(regs.insert().values(registration_id=r["id"], event_id=r["eventId"], user_id=r["userId"], status=r["status"], registered_at=time(r["appliedAt"])))
 
 
+def demo_time(db, settings, event_id, phase):
+    # An event cannot be published inside its check-in window, so demos need this.
+    if not settings.dev_tools or settings.environment != "development":
+        raise RuntimeError("Demo time changes are only permitted in development with DEV_TOOLS=true")
+    start = now() + timedelta(minutes=20) if phase == "checkin" else now() - timedelta(hours=3)
+    events = db.table("event")
+    with db.engine.begin() as conn:
+        changed = conn.execute(events.update().where(events.c.event_id == event_id, events.c.published_at.is_not(None)).values(
+            registration_start_at=start - timedelta(days=2), registration_end_at=start - timedelta(hours=2),
+            start_at=start, end_at=start + timedelta(hours=2))).rowcount
+    if not changed:
+        raise RuntimeError("Published event not found")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["migrate", "seed", "send-mail"])
-    command = parser.parse_args().command
+    parser.add_argument("command", choices=["migrate", "seed", "send-mail", "demo-time"])
+    parser.add_argument("event", nargs="?", help="demo-time: event ID")
+    parser.add_argument("phase", nargs="?", choices=["checkin", "ended"], help="demo-time: move the event into this phase")
+    args = parser.parse_args()
+    command = args.command
+    if command == "demo-time" and not (args.event and args.phase):
+        parser.error("demo-time needs an event ID and a phase")
     settings = Settings()
     settings.validate()
     db = Database(settings.database_url)
@@ -63,6 +82,9 @@ def main():
         if command == "seed":
             seed(db, settings)
             print("Demo seed ready; existing accounts and events preserved.")
+        elif command == "demo-time":
+            demo_time(db, settings, args.event, args.phase)
+            print(f"Event {args.event} moved to phase: {args.phase}.")
         else:
             print(f"Delivered {deliver_pending(db, settings)} messages.")
     db.engine.dispose()

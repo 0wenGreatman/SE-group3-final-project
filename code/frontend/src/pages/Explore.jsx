@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
@@ -14,6 +14,7 @@ import {
   Ellipsis,
   Footprints,
   GraduationCap,
+  LoaderCircle,
   Mail,
   MapPin,
   Mic2,
@@ -30,6 +31,7 @@ import {
   CATEGORIES,
   REGIONS,
   ROOM_CODE_ERROR,
+  MINUTE,
   STATUS,
   approvedCount,
   canReview,
@@ -49,6 +51,7 @@ import {
   Field,
   Notice,
   PageTitle,
+  RequireMember,
   Status,
   go,
   images,
@@ -355,6 +358,103 @@ export function Explore() {
     </>
   );
 }
+function CheckInAttempt({ id }) {
+  const { state, now, api, refresh } = useApp();
+  const [result, setResult] = useState(null);
+  const started = useRef(false);
+  const event = state.events.find((e) => e.id === id);
+  const attempt = async () => {
+    setResult(null);
+    try {
+      const response = await api.checkIn(id);
+      await refresh();
+      setResult(response);
+    } catch (failure) {
+      setResult({ error: failure.message, code: failure.status });
+    }
+  };
+  useEffect(() => {
+    // The scan itself is the action: run once, without a second confirmation.
+    if (!started.current) {
+      started.current = true;
+      attempt();
+    }
+  }, []);
+  if (!result)
+    return (
+      <p className="checkin-result">
+        <LoaderCircle className="spin" size={18} /> 正在確認簽到資格…
+      </p>
+    );
+  if (result.code === 404)
+    return (
+      <Empty
+        title="找不到這場活動"
+        action={
+          <a href="#/" className="button secondary">
+            返回探索
+          </a>
+        }
+      >
+        活動可能尚未發布，或你沒有這場活動的存取資格。
+      </Empty>
+    );
+  if (result.error)
+    return (
+      <section className="checkin-result">
+        <h1>無法完成簽到</h1>
+        {event && <p className="dialog-event">{event.title}</p>}
+        <Notice error>{result.error}</Notice>
+        {event && now < event.startAt - 30 * MINUTE && (
+          <p>簽到將於 {formatTime(event.startAt - 30 * MINUTE)} 開放。</p>
+        )}
+        <div className="actions">
+          <Button secondary onClick={attempt}>
+            重新確認
+          </Button>
+          {event && (
+            <a className="button secondary" href={`#/events/${id}`}>
+              查看活動
+            </a>
+          )}
+        </div>
+      </section>
+    );
+  return (
+    <section className="checkin-result success">
+      <span className="checkin-icon">
+        <Check size={30} />
+      </span>
+      <h1>{result.status === "ALREADY" ? "你已經簽到過了" : "簽到完成"}</h1>
+      <p className="dialog-event">{event?.title}</p>
+      <p>簽到時間：{formatTime(result.checkedAt, { year: "numeric" })}</p>
+      <a className="button secondary" href={`#/events/${id}`}>
+        查看活動
+      </a>
+    </section>
+  );
+}
+export function CheckInPage({ id }) {
+  const { state } = useApp();
+  if (!state.user)
+    return (
+      <Empty
+        title="登入後完成簽到"
+        action={
+          <Button onClick={() => go(`/login?next=/checkin/${id}`)}>
+            登入 <ArrowRight size={16} />
+          </Button>
+        }
+      >
+        登入後會自動回到這場活動的簽到頁。
+      </Empty>
+    );
+  return (
+    <RequireMember>
+      <CheckInAttempt id={id} />
+    </RequireMember>
+  );
+}
 function InvitationButtons({ invitation }) {
   const { api, run } = useApp();
   return (
@@ -630,7 +730,9 @@ export function EventDetail({ id }) {
                   ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
                   : row.status === "PENDING"
                     ? "申請已送出，請等候主辦審核。"
-                    : "你已正式加入這場活動。"}
+                    : row.checkedInAt
+                      ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
+                      : "你已正式加入這場活動。"}
               </p>
             </Notice>
           )}
@@ -777,7 +879,9 @@ export function Registrations() {
                           ? "等待主辦審核，結果會送到通知中心。"
                           : closed
                             ? "已達簽到開啟時間，無法再核准加入。"
-                            : `報名時間：${formatTime(row.appliedAt)}`}
+                            : row.checkedInAt
+                              ? `已簽到：${formatTime(row.checkedInAt)}`
+                              : `報名時間：${formatTime(row.appliedAt)}`}
                   </small>
                 </div>
                 <a

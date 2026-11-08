@@ -5,6 +5,7 @@ import {
   DEMO_PASSWORD,
   MINUTE,
   approvedCount,
+  canCheckIn,
   canReview,
   eventStatus,
   filterEvents,
@@ -336,3 +337,20 @@ test("指定名單活動不檢查人數上限", () => {
   assert.equal(validateEvent(invite).capacity, undefined);
   assert.ok(validateEvent({ ...form, capacity: "" }).capacity);
 });
+
+test("簽到窗口為活動開始前 30 分鐘到活動結束", () => {
+  const startAt = Date.parse("2026-12-01T10:00:00+08:00");
+  const event = {
+    publishedAt: 1,
+    startAt,
+    endAt: startAt + 120 * MINUTE,
+    regStartAt: startAt - 2880 * MINUTE,
+    regEndAt: startAt - 120 * MINUTE,
+  };
+  assert.equal(canCheckIn(event, startAt - 30 * MINUTE - 1), false);
+  assert.equal(canCheckIn(event, startAt - 30 * MINUTE), true);
+  assert.equal(canCheckIn(event, startAt + 60 * MINUTE), true);
+  assert.equal(canCheckIn(event, event.endAt), false);
+  assert.equal(canCheckIn({ ...event, status: "TAKEN_DOWN" }, startAt), false);
+});
+

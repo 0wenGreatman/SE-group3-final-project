@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import {
   ArrowRight,
   ArrowUpRight,
+  Download,
   Eye,
   KeyRound,
   LoaderCircle,
@@ -14,9 +16,11 @@ import {
 } from "lucide-react";
 import {
   CATEGORIES,
+  MINUTE,
   REGIONS,
   ROOM_CODE_ERROR,
   approvedCount,
+  canCheckIn,
   canEdit,
   canManageInvitations,
   canReview,
@@ -165,6 +169,44 @@ export function Hosting() {
         </Empty>
       )}
     </>
+  );
+}
+function CheckInQrPanel({ event }) {
+  const [image, setImage] = useState("");
+  const url = `${location.origin}/#/checkin/${event.id}`;
+  useEffect(() => {
+    let current = true;
+    QRCode.toDataURL(url, { width: 320, margin: 1 }).then((data) => {
+      if (current) setImage(data);
+    });
+    return () => {
+      current = false;
+    };
+  }, [url]);
+  return (
+    <section className="qr-panel">
+      {image && <img src={image} alt={`${event.title} 的簽到 QR 碼`} />}
+      <div>
+        <h2>活動簽到 QR</h2>
+        <p>
+          簽到時間：{formatTime(event.startAt - 30 * MINUTE)} 至{" "}
+          {formatTime(event.endAt)}。這段時間由系統固定，不能提早開放。
+        </p>
+        <p className="muted">
+          只有已核准的參與者能用這個 QR 完成簽到，其他人掃了也不會取得資格。
+        </p>
+        {image && (
+          <a
+            className="button secondary compact"
+            href={image}
+            download={`checkin-${event.id}.png`}
+          >
+            <Download size={15} />
+            下載 QR 碼
+          </a>
+        )}
+      </div>
+    </section>
   );
 }
 function RoomCodePanel({ event }) {
@@ -398,6 +440,7 @@ export function ManageEvent({ id }) {
   const [filter, setFilter] = useState("ALL");
   const [query, setQuery] = useState("");
   const [review, setReview] = useState(null);
+  const [checking, setChecking] = useState(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const event = state.events.find((e) => e.id === id);
@@ -470,7 +513,15 @@ export function ManageEvent({ id }) {
             <small>人</small>
           </strong>
         </div>
+        <div>
+          <span>已簽到</span>
+          <strong>
+            {all.filter((r) => r.checkedInAt).length}
+            <small>/ {all.filter((r) => r.status === "APPROVED").length} 人</small>
+          </strong>
+        </div>
       </div>
+      {event.publishedAt && <CheckInQrPanel event={event} />}
       {event.visibility === "PRIVATE_ROOM" && <RoomCodePanel event={event} />}
       {event.visibility === "INVITATION_ONLY" && (
         <InvitationPanel event={event} />
@@ -518,6 +569,7 @@ export function ManageEvent({ id }) {
                 <th>報名時間</th>
                 <th>狀態</th>
                 <th>審核操作</th>
+                <th>簽到</th>
               </tr>
             </thead>
             <tbody>
@@ -584,6 +636,29 @@ export function ManageEvent({ id }) {
                         </span>
                       )}
                     </td>
+                    <td>
+                      {row.checkedInAt ? (
+                        <>
+                          <Status value="APPROVED">已簽到</Status>
+                          <small className="block muted tabular">
+                            {formatTime(row.checkedInAt)} ·{" "}
+                            {row.checkInMethod === "MANUAL" ? "人工" : "自助"}
+                          </small>
+                        </>
+                      ) : row.status !== "APPROVED" ? (
+                        <span className="muted">—</span>
+                      ) : canCheckIn(event, now) ? (
+                        <Button
+                          secondary
+                          className="compact"
+                          onClick={() => setChecking({ row, user })}
+                        >
+                          人工簽到
+                        </Button>
+                      ) : (
+                        <span className="muted">未簽到</span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -599,6 +674,30 @@ export function ManageEvent({ id }) {
         <ShieldCheck size={15} />
         報名資料僅供本場活動管理；不提供參與者生日。
       </p>
+      {checking && (
+        <Dialog title="確認人工簽到" onClose={() => setChecking(null)}>
+          <p>
+            要替 {checking.user?.nickname}
+            記錄簽到嗎？系統會保留操作者與時間，完成後不能取消。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setChecking(null)}>
+              取消
+            </Button>
+            <Button
+              onClick={async () => {
+                await run(
+                  () => api.manualCheckIn(checking.row.id),
+                  "已完成人工簽到",
+                );
+                setChecking(null);
+              }}
+            >
+              確認簽到
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {review && (
         <Dialog
           title={

@@ -15,7 +15,7 @@ from sqlalchemy.engine import make_url
 from app.config import Settings
 from app.main import create_app
 from app.domain import now
-from app.cli import seed
+from app.cli import demo_time, seed
 from app.service import DEMO_PASSWORD, digest
 from app.mail import deliver_pending
 
@@ -599,4 +599,145 @@ def test_invitation_windows_and_successor_owner(app, client):
         conn.execute(text("UPDATE event SET start_at = :start, end_at = :start + INTERVAL 2 HOUR WHERE event_id = :id"),
                      {"id": event_id, "start": now() + timedelta(minutes=20)})
     post(client, f"/invitations/{other}/revoke", expected=400)
+
+
+def registered_event(app, client, who="zoro", phase="checkin"):
+    """A public event with one approved registration, moved into the given phase."""
+    event_id = create_event(client)
+    login(client, who)
+    registration_id = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    demo_time(app.state.db, app.state.settings, event_id, phase)
+    return event_id, registration_id
+
+
+def my_registration(client, registration_id):
+    return next(r for r in client.get("/api/state").json()["registrations"] if r["id"] == registration_id)
+
+
+def test_self_check_in_records_once_and_repeats_the_result(app, client):
+    event_id, registration_id = registered_event(app, client)
+    first = post(client, f"/events/{event_id}/check-in")
+    assert first["status"] == "CHECKED_IN"
+    again = post(client, f"/events/{event_id}/check-in")
+    assert again == {"status": "ALREADY", "checkedAt": first["checkedAt"]}
+    row = my_registration(client, registration_id)
+    assert row["checkedInAt"] == first["checkedAt"] and row["checkInMethod"] == "SELF"
+    with app.state.db.engine.connect() as conn:
+        assert conn.scalar(text("SELECT COUNT(*) FROM check_in WHERE registration_id = :id"), {"id": registration_id}) == 1
+        assert conn.scalar(text("SELECT operator_id FROM check_in WHERE registration_id = :id"), {"id": registration_id}) == "zoro"
+
+
+def test_check_in_window_boundaries(app, client):
+    event_id, registration_id = registered_event(app, client)
+    def move(start):
+        with app.state.db.engine.begin() as conn:
+            conn.execute(text("UPDATE event SET registration_start_at = :start - INTERVAL 3 HOUR, registration_end_at = :start - INTERVAL 2 HOUR, "
+                              "start_at = :start, end_at = :start + INTERVAL 1 HOUR WHERE event_id = :id"), {"id": event_id, "start": start})
+    move(now() + timedelta(minutes=40))
+    post(client, f"/events/{event_id}/check-in", expected=400)
+    move(now() - timedelta(hours=1, seconds=5))
+    post(client, f"/events/{event_id}/check-in", expected=400)
+    login(client)
+    post(client, f"/registrations/{registration_id}/check-in", expected=400)
+    move(now() - timedelta(minutes=10))
+    assert post(client, f"/registrations/{registration_id}/check-in")["checkedAt"]
+
+
+def test_check_in_requires_approved_registration_and_access(app, client):
+    event_id, registration_id = registered_event(app, client)
+    login(client)
+    post(client, f"/events/{event_id}/check-in", expected=403)
+    login(client, "nami")
+    post(client, f"/events/{event_id}/check-in", expected=403)
+    private_id, code = create_private_event(client)
+    login(client, "zoro")
+    post(client, "/rooms/verify", {"code": code})
+    private_registration = post(client, f"/events/{private_id}/registrations", expected=201)["id"]
+    demo_time(app.state.db, app.state.settings, private_id, "checkin")
+    login(client, "nami")
+    post(client, f"/events/{private_id}/check-in", expected=404)
+    post(client, f"/registrations/{private_registration}/check-in", expected=404)
+    client.cookies.clear()
+    post(client, f"/events/{event_id}/check-in", expected=401)
+
+
+def test_pending_registration_cannot_check_in(app, client):
+    event_id = create_event(client, mode="MANUAL")
+    login(client, "zoro")
+    registration_id = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    demo_time(app.state.db, app.state.settings, event_id, "checkin")
+    post(client, f"/events/{event_id}/check-in", expected=403)
+    login(client)
+    post(client, f"/registrations/{registration_id}/check-in", expected=400)
+
+
+def test_manual_check_in_is_host_only_and_audited(app, client):
+    event_id, registration_id = registered_event(app, client)
+    post(client, f"/registrations/{registration_id}/check-in", expected=403)
+    login(client, "nami")
+    post(client, f"/registrations/{registration_id}/check-in", expected=403)
+    login(client)
+    post(client, f"/registrations/{registration_id}/check-in")
+    post(client, f"/registrations/{registration_id}/check-in", expected=409)
+    row = my_registration(client, registration_id)
+    assert row["checkInMethod"] == "MANUAL" and row["checkedInAt"]
+    with app.state.db.engine.connect() as conn:
+        log = conn.execute(text("SELECT actor_id, action, outcome FROM audit_log WHERE target_id = :id"), {"id": registration_id}).one()
+        assert tuple(log) == ("luffy", "MANUAL_CHECK_IN", "SUCCESS")
+        assert conn.scalar(text("SELECT operator_id FROM check_in WHERE registration_id = :id"), {"id": registration_id}) == "luffy"
+    login(client, "zoro")
+    assert post(client, f"/events/{event_id}/check-in")["status"] == "ALREADY"
+
+
+def test_check_in_is_unique_across_registration_history(app, client):
+    event_id, first = registered_event(app, client)
+    post(client, f"/events/{event_id}/check-in")
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE registration SET status = 'CANCELLED' WHERE registration_id = :id"), {"id": first})
+        conn.execute(text("INSERT INTO registration (registration_id, event_id, user_id, status, registered_at) "
+                          "VALUES (:id, :event, 'zoro', 'APPROVED', NOW())"), {"id": "later-" + event_id[:20], "event": event_id})
+    assert post(client, f"/events/{event_id}/check-in")["status"] == "ALREADY"
+    login(client)
+    post(client, f"/registrations/later-{event_id[:20]}/check-in", expected=409)
+
+
+def test_concurrent_self_and_manual_check_in_record_once(app, client):
+    event_id, registration_id = registered_event(app, client)
+    with TestClient(app, headers=HEADERS) as host:
+        login(host)
+        with ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(lambda call: call(), [
+                lambda: client.post(f"/api/events/{event_id}/check-in", json={}),
+                lambda: host.post(f"/api/registrations/{registration_id}/check-in", json={}),
+            ]))
+    assert all(r.status_code in (200, 409) for r in responses), [r.text for r in responses]
+    with app.state.db.engine.connect() as conn:
+        assert conn.scalar(text("SELECT COUNT(*) FROM check_in WHERE registration_id = :id"), {"id": registration_id}) == 1
+
+
+def test_taken_down_or_cancelled_event_blocks_check_in(app, client):
+    event_id, registration_id = registered_event(app, client)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET status = 'TAKEN_DOWN' WHERE event_id = :id"), {"id": event_id})
+    post(client, f"/events/{event_id}/check-in", expected=400)
+    login(client)
+    post(client, f"/registrations/{registration_id}/check-in", expected=400)
+
+
+def test_invitation_event_check_in_after_revoke_is_refused(app, client):
+    event_id = create_invite_event(client)
+    invitation_id = invite_and_accept(client, event_id)
+    post(client, f"/events/{event_id}/registrations", expected=201)
+    login(client)
+    post(client, f"/invitations/{invitation_id}/revoke")
+    demo_time(app.state.db, app.state.settings, event_id, "checkin")
+    login(client, "zoro")
+    post(client, f"/events/{event_id}/check-in", expected=404)
+
+
+def test_demo_time_is_development_only(app):
+    with pytest.raises(RuntimeError):
+        demo_time(app.state.db, replace(app.state.settings, dev_tools=False), "sea", "checkin")
+    with pytest.raises(RuntimeError):
+        demo_time(app.state.db, replace(app.state.settings, environment="production"), "sea", "checkin")
 
