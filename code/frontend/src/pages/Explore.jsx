@@ -975,8 +975,8 @@ export function Notifications() {
   const rows = mine.filter((n) => !onlyUnread || !n.readAt);
   // Update the screen first, then confirm with the server (undo on failure).
   const markRead = async (id, success) => {
-    const undo = markReadLocally(id);
-    if ((await run(() => api.markRead(id), success)) === false) undo();
+    const settle = markReadLocally(id);
+    settle((await run(() => api.markRead(id), success)) !== false);
   };
   return (
     <>

@@ -16,7 +16,7 @@ from .mail import deliver_pending
 from .service import Service
 from .domain import ProfileInput, NameInput, EmailChangeInput
 from .polls import register_poll_routes
-from .gaps import MemberReference, InviteSelection, MemberCorrection
+from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
 logger = logging.getLogger(__name__)
@@ -111,7 +111,6 @@ def create_app(settings=None):
 
     @app.post("/api/auth/register", status_code=201)
     def register(values: RegistrationInput, request: Request, response: Response):
-        throttle(request, "register", 60)
         session = service.register(values, source_ip(request))
         service.logout(token(request))
         set_session(response, session)
@@ -188,8 +187,7 @@ def create_app(settings=None):
         return {"ok": True}
 
     @app.post("/api/rooms/verify")
-    def verify_room(values: RoomInput, request: Request):
-        throttle(request, "room", 60)
+    def verify_room(values: RoomVerificationInput, request: Request):
         return service.verify_room(token(request), values.code)
 
     @app.post("/api/events/{event_id}/invitations/preview")

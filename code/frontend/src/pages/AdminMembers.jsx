@@ -34,13 +34,14 @@ export function AdminMembers() {
       <Button disabled={busy || !Object.keys(changes).length || !reason.trim() || [...reason.trim()].length > 500}>確認更正內容</Button>
     </form>}
     {confirm && <Dialog title="確認會員資料更正" onClose={() => !busy && setConfirm(false)}>
+      {error && <Notice error>{error}</Notice>}
       <p>更正 {target.nickname}（{target.id}）</p>
       {changes.gender && <p>性別：{{MALE:"男",FEMALE:"女",OTHER:"其它"}[gender]}</p>}
       {changes.birthday && <p>生日：{birthday}</p>}
       <p>原因：{reason}</p>
       <Button disabled={busy} onClick={() => attempt(async () => {
         const saved = await api.correctMember(target.id, { ...changes, reason, confirmed: true });
-        setTarget(saved); setReason(""); setConfirm(false); toast("會員資料已更正");
+        setTarget(saved); setGender(saved.gender); setBirthday(saved.birthday); setReason(""); setConfirm(false); toast("會員資料已更正");
       })}>確認並儲存</Button>
     </Dialog>}
   </>;

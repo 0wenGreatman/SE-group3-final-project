@@ -7,7 +7,7 @@ from argon2.exceptions import VerificationError, InvalidHashError
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .account import AccountService
-from .gaps import GapService
+from .gaps import GapService, exact_email
 from .polls import PollService
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
                      registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open, share_values)
@@ -141,7 +141,7 @@ class Service(AccountService, PollService, GapService):
             if not self.mail_address(conn, address, purpose):
                 return
             table = self.t("user")
-            user = conn.execute(select(table).where(func.lower(table.c.email) == address.lower()).with_for_update()).mappings().first()
+            user = conn.execute(select(table).where(exact_email(table.c.email, address)).with_for_update()).mappings().first()
             if user and ((purpose == "VERIFY" and not user["email_verified_at"]) or (purpose == "RESET" and user["email_verified_at"])):
                 self.issue(conn, user, purpose)
 
@@ -243,7 +243,8 @@ class Service(AccountService, PollService, GapService):
             conn.execute(codes.update().where(codes.c.event_id == event_id, codes.c.retired_at.is_(None)).values(retired_at=now()))
 
     def verify_room(self, token, code):
-        code = code.strip()
+        code = code.strip() if isinstance(code, str) else ""
+        self.cleanup_gates()
         failed = False
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
@@ -300,7 +301,7 @@ class Service(AccountService, PollService, GapService):
         require(self.rate(f"invite:{user['user_id']}", 30, 300), "操作太頻繁，請稍後再試", 429)
         users = self.t("user")
         reference = reference.strip()
-        condition = users.c.user_id == reference if by_id or "@" not in reference else func.lower(users.c.email) == email(reference).lower()
+        condition = users.c.user_id.collate("utf8mb4_bin") == reference if by_id or "@" not in reference else exact_email(users.c.email, reference)
         invitee = conn.execute(select(users).where(condition).with_for_update()).mappings().first()
         # One message for every refusal, so this cannot be used to probe accounts.
         require(invitee and invitee["email_verified_at"] and invitee["account_status"] == "ACTIVE"

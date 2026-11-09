@@ -1,6 +1,6 @@
 # JoinPal Python 後端
 
-FastAPI + SQLAlchemy Core + MySQL。React 已切換成 HTTP API，不再讀寫 localStorage 的活動或帳號資料。此版本完成第一週公開招募與報名流程；寄信預設使用本機 Mailpit，也可設定 Gmail API。完整前後端已部署 Railway，使用私人 MySQL 與 Gmail API。正式網址與操作見 [部署說明](../../deploy/app/README.md)，[系統架構圖](../../deploy/app/ARCHITECTURE.md) 描述線上配置。第一週完整 FR 清單仍有缺口，不將公開流程完成等同全部 FR 完成。
+FastAPI + SQLAlchemy Core + MySQL。React 使用 HTTP API，不在 localStorage 儲存活動或帳號資料。2026-11-10 的 Profile／時間調查及第二週缺口補完均為本機變更；本次未 push、部署或合併遠端 PR。既有線上配置參考 [部署說明](../../deploy/app/README.md) 與 [系統架構圖](../../deploy/app/ARCHITECTURE.md)，不能據此認定本次功能已上線。測試固定使用本機 Mailpit，不寄送真實 Gmail。
 
 ## 本機啟動
 
@@ -30,6 +30,8 @@ npm run dev
 | 健康檢查 | http://127.0.0.1:8000/api/health |
 | 本機信件收件匣 | http://127.0.0.1:8025 |
 | MySQL | `127.0.0.1:3307`，資料庫 `joinpal`，使用者 `joinpal`，密碼見本機 `.env` |
+
+本機啟動器明確使用 `--no-proxy-headers`，來源配額依實際連線端點計算，不以客戶端傳入的轉送標頭切換 IP。經 Vite 或其他反向代理的使用者可能共用代理 IP 配額。上線前需另行確認可信代理網路與標頭清洗配置；本次未變更部署設定，也未驗證 Railway 每訪客的 IP 配額。
 
 Vite 將 `/api` 代理到 `127.0.0.1:8000`，登入 Cookie 為同源 HttpOnly Cookie。測試時請統一從 `127.0.0.1:5173` 開啟網站，與信件連結一致。
 
@@ -71,6 +73,19 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 整合測試明確固定使用本機 SMTP，單元測試使用 HTTP 模擬，均不會因本機啟用 Gmail 而寄出真實測試信。
 
 ## API 與權限
+
+### 本機第二週缺口補完（2026-11-10）
+
+升級本機資料庫先執行 `.venv/Scripts/python -m app.cli migrate`，再重啟 API。此 migration 可重跑，只新增滾動限流資料表，不會清除既有資料。勿執行 `schema.sql` 的 DROP prologue。
+
+- 指定活動邀請先以完整 Email／會員 ID 查到唯一 `{id, nickname}`，確認只傳 `{userId}`。查詢後即使 Email 改變或被別人使用，仍邀請所選 ID；提交時再次檢查主辦權限及目標有效資格。新邀請／Admin 查詢及寄信帳號解析將 Email 去前後空白、小寫後以 binary collation 比較，重音字母不會誤配其他帳號；限流採同一正規化規則。既有 Email 唯一性限制不變。
+- 已驗證 ACTIVE ADMIN 才有「會員資料更正」入口。`POST /api/admin/members/lookup` 接受 `{reference}`，僅回傳 ID、暱稱、性別、生日；`PATCH /api/admin/members/{id}` 僅接受選填 `gender`／`birthday`、必填 `reason`（1～500 Unicode code points）及 `confirmed: true`。至少一欄實際改變，生日必須真實且不晚於台北今天；未滿 18 歲更正不改帳號狀態。交易內寫入操作者、目標、欄位名稱及原因，不複製私人前後值。沒有授權或自動升為 Admin 的 API；demo 帳號維持一般會員。
+- 房碼只計錯誤（含字串格式、數字、null、陣列等無效 code 值），未授權請求與成功驗證不計入。第 5 次錯誤提交仍回傳通用找不到訊息，之後 300 秒內即使正確碼也回傳 429；到期當秒可再驗證。資料庫列鎖使計數跨工作程序一致，錯誤回應不回滾已記錄嘗試，其他帳號功能不受影響。房碼驗證與寄信請求另執行有索引的有界清理：每次至多 8 個到期 gate、每 gate 至多 32 筆過期嘗試，略過被其他交易鎖住的 gate，保留仍有效的一小時視窗與封鎖。既有安裝重跑 migrate 會加上 cleanup_after 欄位與索引。
+- 註冊驗證、重寄驗證及密碼重設採標準化 Email／用途的滾動一小時 3 次、兩次受理至少 120 秒；來源 IP 跨上述寄信及換信箱共用滾動 60 秒 15 次。不存在的信箱也計入，已知／未知回覆相同；IP 被拒一律 429，不信任 `X-Forwarded-For`。受限請求不發新 token、不撤舊 token、不排寄信；註冊無法排驗證信時整筆回滾。換信箱另保留已登入帳號的既有限制。
+- `GET /api/notifications` 僅回傳本人 `{userId, notifications}`；前端約每 2 秒輪詢，完成後才排下一次，錯誤可恢復。既有每 15 秒全狀態刷新保留並跳過重疊的背景要求；新邀請必要時刷新行動資料。已讀操作立即更新畫面，失敗只撤回該操作未成功的部分；背景刷新、並發成功及身分切換不恢復舊私人狀態。所有請求採 10 秒逾時。
+- PR 18 `a045b5f2910816de17ee3927396680c64f18d9a4`、PR 19 `1742552b4e79c0d54b45505dc81f1f90f1f773db` 已依序以本機 merge 保留歷史。探索保留四種排序及狀態篩選，預設排除已結束；「我的報名」仍可進入已結束活動，SCHEDULED 顯示即將開放報名。
+
+本機功能測試與攔截 API 的瀏覽器回歸結果詳見 [驗證紀錄](../../_bmad-output/implementation-artifacts/week-two-gap-verification.md)。攔截 API 的到達測試不是 Railway 負載 P95；千人負載、實體手機、備份及正式部署仍為獨立營運驗收。
 
 ### 本機新增：Profile 與時間調查（2026-11-10）
 
@@ -114,10 +129,10 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 | `POST /api/auth/verify`、`reset-password` | 消耗一次性憑證 |
 | `POST /api/events` | 建立草稿或發布；`{values, publish}` |
 | `PUT /api/events/{id}` | 完整編輯表單；`{values, publish}`，非部分 PATCH |
-| `POST /api/rooms/verify` | 會員輸入六位房間碼取得私人活動存取；`{code}`，每人 5 分鐘內最多 10 次 |
+| `POST /api/rooms/verify` | 會員輸入六位房間碼取得私人活動／調查存取；`{code}`，同帳號跨活動／調查共享滾動 60 秒錯誤次數，第 5 次錯誤後鎖定新的驗證 300 秒 |
 | `POST /api/events/{id}/room-code` | 建立活動的現任 Owner 換碼；`{code}`，舊碼永久失效 |
-| `POST /api/events/{id}/invitations/preview` | Owner 以完整 Email 查受邀者公開暱稱；`{email}` |
-| `POST /api/events/{id}/invitations` | Owner 發送綁定帳號的邀請；`{email}`；草稿的邀請在發布時才通知 |
+| `POST /api/events/{id}/invitations/preview` | Owner 以完整 Email 或會員 ID 精確查詢；`{reference}` → `{id, nickname}` |
+| `POST /api/events/{id}/invitations` | Owner 確認所選帳號 ID；`{userId}`，重新檢查權限與資格，不再次解析 Email；草稿發布時才通知 |
 | `POST /api/invitations/{id}/accept`、`decline` | 受邀者本人同意／拒絕，至報名截止為止 |
 | `POST /api/invitations/{id}/revoke` | Owner 撤銷，至活動開始前 30 分鐘為止；有效報名一併取消並通知 |
 | `POST /api/events/{id}/check-in` | 本人自助簽到；已簽過則回傳原本的簽到時間 |
@@ -143,7 +158,7 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 
 初始化沿用 [schema.sql](../database/schema.sql) 的 28 張表及初始選項。**不要直接執行該檔：其開頭包含 DROP DATABASE。** `python -m app.cli migrate` 只取 CREATE TABLE 與種子 INSERT，改成非破壞式建立／插入；不執行 DROP、CREATE DATABASE 或 USE。它不會自動替既有資料表變更欄位型別；未來 schema 更動須新增明確 migration。
 
-後端另加 `api_session`、`api_rate_limit`、`api_mail_outbox`、`api_schema_migration` 四張技術資料表，未更動隊友的原始 schema。`seed` 僅補不存在的固定測試帳號／活動，不覆寫密碼、日期或報名紀錄，也不提供 HTTP 清空資料庫功能。
+後端另加 `api_session`、`api_rate_limit`、`api_mail_outbox`、`api_schema_migration`、`api_rolling_gate`、`api_rolling_attempt` 六張技術資料表，未更動隊友的原始 schema。`seed` 僅補不存在的固定測試帳號／活動，不覆寫密碼、日期或報名紀錄，也不提供 HTTP 清空資料庫功能。
 
 ```mermaid
 flowchart LR
@@ -171,14 +186,14 @@ cd C:\Code\SE-group3-final-project\code\backend
 
 整合測試會使用 `.env` 的本機 root 密碼建立隨機 `joinpal_test_<uuid>` 資料庫，完成後只移除該測試資料庫，不清除 `joinpal`。測試需要 MySQL 與 Mailpit 開啟，並會在 Mailpit 留下測試信件。
 
-48 項整合測試涵蓋評價分享（資格、唯一、自刪重發、遮罩、下架隱藏）、再辦一次、簽到（窗口界線、資格、重複與同時簽到、人工簽到稽核）、資料裁切、私人活動隱藏與房間碼（唯一、不回收、換碼、重試限制）、指定邀請（轉傳、拒絕重邀、遭拒重申請、撤銷、草稿名單）、SMTP 驗證、密碼重設、未知欄位及跨站請求、Auto／Manual、並行搶最後名額、重複提交、草稿與編輯、過期憑證、初始化保留資料、正式模式關閉測試入口、獨立截止時間、協辦權限、拒絕保留歷史、重寄冷卻及 Email 唯一性。
+既有整合測試涵蓋評價分享（資格、唯一、自刪重發、遮罩、下架隱藏）、再辦一次、簽到（窗口界線、資格、重複與同時簽到、人工簽到稽核）、資料裁切、私人活動隱藏與房間碼（唯一、不回收、換碼、重試限制）、指定邀請（轉傳、拒絕重邀、遭拒重申請、撤銷、草稿名單）、SMTP 驗證、密碼重設、未知欄位及跨站請求、Auto／Manual、並行搶最後名額、重複提交、草稿與編輯、過期憑證、初始化保留資料、正式模式關閉測試入口、獨立截止時間、協辦權限、拒絕保留歷史、重寄冷卻及 Email 唯一性。
 
 目前依賴的 Starlette TestClient 對 httpx 相容層會出現一則 deprecation warning，不影響測試結果；鎖定版本在 `requirements.lock.txt`。前端仍保留原有 13 項 domain／舊 mock 回歸測試，實際網站只載入 HTTP adapter。
 
 ## 之後上線
 
-完整應用程式目前仍是本機前後端整合。Railway 的公開介紹頁部署見 [部署紀錄](../../deploy/public-site/README.md)，正式資料庫及完整應用程式尚未上線。上線時使用獨立正式資料庫，不執行 demo seed，設定 `APP_ENV=production`、`DEV_TOOLS=false`、`COOKIE_SECURE=true`，以及 HTTPS 的 `FRONTEND_URL`／`ALLOWED_ORIGINS`。關閉測試工具不會刪除已存在的測試帳號。
+本次第二週功能保留在本機，尚未更新既有 Railway 版本；完整應用程式的部署設定見 [部署說明](../../deploy/app/README.md)。之後上線使用獨立正式資料庫，不執行 demo seed，設定 `APP_ENV=production`、`DEV_TOOLS=false`、`COOKIE_SECURE=true`，以及 HTTPS 的 `FRONTEND_URL`／`ALLOWED_ORIGINS`。關閉測試工具不會刪除已存在的測試帳號。
 
-後端可在前端 build 完成後直接提供 `code/frontend/dist`，方便未來使用同源 HTTPS 部署；目前尚未建立 Railway 部署設定。遞補邀請處理、投票、檢舉及管理後台仍不在本次範圍。
+後端可在前端 build 完成後直接提供 `code/frontend/dist`，供同源 HTTPS 部署。此次新增的 Admin 頁面僅處理性別／生日更正；遞補邀請處理、投票、檢舉及完整管理後台仍不在本次範圍。
 
 實作參考：[FastAPI Cookie](https://fastapi.tiangolo.com/advanced/response-cookies/)、[SQLAlchemy MySQL](https://docs.sqlalchemy.org/en/20/dialects/mysql.html)、[SQLAlchemy SELECT / FOR UPDATE](https://docs.sqlalchemy.org/en/20/core/selectable.html)。

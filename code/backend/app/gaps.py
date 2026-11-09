@@ -1,5 +1,6 @@
 """Exact member correction and persistent rolling request gates."""
 from datetime import date, timedelta
+from typing import Any
 import re
 import uuid
 from sqlalchemy import select, func
@@ -15,6 +16,20 @@ class InviteSelection(Input):
     userId: StrictStr
 
 
+class RoomVerificationInput(Input):
+    # Invalid JSON values count as guesses; the envelope remains strict/required.
+    code: Any
+
+
+def normalized_email(value):
+    # Match SQL LOWER rather than casefold (which also merges e.g. ß with ss).
+    return email(value).lower()
+
+
+def exact_email(column, value):
+    return func.lower(column).collate("utf8mb4_bin") == normalized_email(value)
+
+
 class MemberCorrection(Input):
     gender: StrictStr | None = None
     birthday: StrictStr | None = None
@@ -23,11 +38,36 @@ class MemberCorrection(Input):
 
 
 class GapService:
+    def cleanup_gates(self, batch=8):
+        """Bounded work under the same gate locks as writers; skip busy gates."""
+        gates, attempts, at = self.t("api_rolling_gate"), self.t("api_rolling_attempt"), now()
+        with self.db.engine.begin() as conn:
+            rows = conn.execute(select(gates).where(gates.c.cleanup_after <= at)
+                                .order_by(gates.c.cleanup_after, gates.c.gate_key).limit(batch)
+                                .with_for_update(skip_locked=True)).mappings().all()
+            for row in rows:
+                key = row["gate_key"]
+                expired = conn.scalars(select(attempts.c.attempt_id).where(
+                    attempts.c.gate_key == key, attempts.c.occurred_at <= at - timedelta(hours=1))
+                    .order_by(attempts.c.occurred_at, attempts.c.attempt_id).limit(32)).all()
+                if expired:
+                    conn.execute(attempts.delete().where(attempts.c.attempt_id.in_(expired)))
+                first = conn.scalar(select(func.min(attempts.c.occurred_at)).where(attempts.c.gate_key == key))
+                blocked = row["blocked_until"]
+                if first is None and (blocked is None or blocked <= at):
+                    conn.execute(gates.delete().where(gates.c.gate_key == key))
+                else:
+                    # Old installations may contain a live window/lock on an overdue gate.
+                    retry = first + timedelta(hours=1) if first else blocked
+                    conn.execute(gates.update().where(gates.c.gate_key == key).values(cleanup_after=retry))
+
     def gate(self, conn, key):
         from .service import digest
         key = digest(key)
         table = self.t("api_rolling_gate")
-        conn.execute(insert(table).values(gate_key=key).on_duplicate_key_update(gate_key=key))
+        cleanup_after = now() + timedelta(hours=1)
+        conn.execute(insert(table).values(gate_key=key, cleanup_after=cleanup_after)
+                     .on_duplicate_key_update(cleanup_after=cleanup_after))
         row = conn.execute(select(table).where(table.c.gate_key == key).with_for_update()).mappings().one()
         return key, row["blocked_until"]
 
@@ -42,12 +82,13 @@ class GapService:
         return True
 
     def mail_ip(self, ip):
+        self.cleanup_gates()
         with self.db.engine.begin() as conn:
             allowed = self.rolling(conn, "mail-ip:" + ip, 15, 60)
         require(allowed, "操作太頻繁，請稍後再試", 429)
 
     def mail_address(self, conn, address, purpose):
-        return self.rolling(conn, f"mail:{purpose}:{email(address).casefold()}", 3, 3600, 120)
+        return self.rolling(conn, f"mail:{purpose}:{normalized_email(address)}", 3, 3600, 120)
 
     def admin(self, conn, token):
         user = self.current(conn, token, verified=True)
@@ -63,7 +104,7 @@ class GapService:
             require(self.rate(f"admin-lookup:{user['user_id']}", 30, 300), "操作太頻繁，請稍後再試", 429)
             table = self.t("user")
             reference = reference.strip()
-            condition = func.lower(table.c.email) == email(reference).lower() if "@" in reference else table.c.user_id == reference
+            condition = exact_email(table.c.email, reference) if "@" in reference else table.c.user_id.collate("utf8mb4_bin") == reference
             row = conn.execute(select(table).where(condition)).mappings().first()
             require(row, "找不到會員", 404)
             return self.member_target(row)
@@ -86,7 +127,7 @@ class GapService:
                 require(birthday <= now().date(), "生日不得晚於今天", 422)
                 fields["birth_date"] = birthday
             table = self.t("user")
-            row = conn.execute(select(table).where(table.c.user_id == target_id).with_for_update()).mappings().first()
+            row = conn.execute(select(table).where(table.c.user_id.collate("utf8mb4_bin") == target_id).with_for_update()).mappings().first()
             require(row, "找不到會員", 404)
             changed = {k: v for k, v in fields.items() if row[k] != v}
             require(changed, "請至少更正一個欄位", 422)

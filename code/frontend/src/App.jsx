@@ -41,6 +41,8 @@ import {
 import { Hosting, ManageEvent, EventEditor } from "./pages/Hosting.jsx";
 import { AuthPage, DemoTools } from "./pages/Account.jsx";
 import { SharingBoard } from "./pages/Board.jsx";
+import { createReadTracker } from "./notification-state.js";
+import { AdminMembers } from "./pages/AdminMembers.jsx";
 import { Profile, PublicProfile } from "./pages/Profile.jsx";
 import { Polls, CreatePoll, PollDetail } from "./pages/Polls.jsx";
 
@@ -61,6 +63,7 @@ function Shell({ route, children }) {
     ["/profile", UserRound, "我的 Profile"],
     ["/polls", LayoutDashboard, "時間調查"],
   ];
+  if (state.user?.verified && state.user?.active && state.user?.role === "ADMIN") navigation.push(["/admin/members", UserRound, "會員資料更正"]);
   return (
     <div className="app-shell">
       <a
@@ -213,6 +216,13 @@ export default function App() {
   const toastTimer = useRef(null);
   const refreshSequence = useRef(0);
   const clockOffset = useRef(0);
+  const reads = useRef(createReadTracker());
+  const serverState = useRef(null);
+  const notificationRequests = useRef(0);
+  const appliedNotifications = useRef(0);
+  const identityEpoch = useRef(0);
+  const fullRequests = useRef(0);
+  const notificationBusy = useRef(false);
   const toast = (text) => {
     setMessage(text);
     clearTimeout(toastTimer.current);
@@ -220,33 +230,44 @@ export default function App() {
   };
   const refresh = async () => {
     const sequence = ++refreshSequence.current;
+    const notificationVersion = ++notificationRequests.current;
+    fullRequests.current++;
     try {
       const next = await api.snapshot();
       if (sequence !== refreshSequence.current) return;
       clockOffset.current = next.serverTime - Date.now();
       setNow(next.serverTime);
-      setState(next);
+      // A slow full snapshot must not overwrite a newer focused notification read.
+      const sameIdentity = next.user?.id === serverState.current?.user?.id;
+      if (sameIdentity && appliedNotifications.current > notificationVersion) next.notifications = serverState.current.notifications;
+      else appliedNotifications.current = notificationVersion;
+      if (!sameIdentity) identityEpoch.current++;
+      serverState.current = next;
+      reads.current.identity(next.user?.id);
+      setState({ ...next, notifications: reads.current.project(next.notifications) });
       setFatal("");
     } catch (e) {
       if (sequence !== refreshSequence.current) return;
       setFatal(e.message);
-    }
+    } finally { fullRequests.current--; }
   };
   useEffect(() => {
     refresh();
     const listener = () => refresh();
     const navigation = () => {
       setRoute(location.hash.slice(1) || "/");
+      refresh();
       window.scrollTo({ top: 0 });
     };
     const timer = setInterval(() => {
       setNow(Date.now() + clockOffset.current);
-      refresh();
-    }, 15000);
+    }, 1000);
+    const snapshotTimer = setInterval(() => { if (!fullRequests.current) refresh(); }, 15000);
     window.addEventListener("storage", listener);
     window.addEventListener("hashchange", navigation);
     return () => {
       clearInterval(timer);
+      clearInterval(snapshotTimer);
       clearTimeout(toastTimer.current);
       window.removeEventListener("storage", listener);
       window.removeEventListener("hashchange", navigation);
@@ -267,6 +288,7 @@ export default function App() {
       hosting: "主辦工作台",
       registrations: "我的報名",
       notifications: "通知中心",
+      admin: "會員資料更正",
       create: "發起活動",
       edit: "編輯活動",
       login: "登入",
@@ -278,20 +300,42 @@ export default function App() {
     };
     document.title = `${titles[route.split("/")[1]?.split("?")[0]] || "活動與揪團"} | JoinPal`;
   }, [route]);
-  // Show notifications as read at once; returns an undo for a failed request.
+  // Each operation owns only its pending read overlay, never an app snapshot.
   const markReadLocally = (id) => {
-    const before = state;
-    const at = Date.now() + clockOffset.current;
-    setState((s) => ({
-      ...s,
-      notifications: s.notifications.map((n) =>
-        n.userId === s.user?.id && !n.readAt && (!id || n.id === id)
-          ? { ...n, readAt: at }
-          : n,
-      ),
-    }));
-    return () => setState(before);
+    const settle = reads.current.begin(serverState.current?.notifications || [], id);
+    setState((s) => ({ ...s, notifications: reads.current.project(serverState.current.notifications) }));
+    return (success) => {
+      if (!settle(success)) return;
+      setState((s) => ({ ...s, notifications: reads.current.project(serverState.current.notifications) }));
+    };
   };
+  useEffect(() => {
+    if (!state?.user?.verified) return;
+    let stopped = false, timer;
+    const userId = state.user.id;
+    const poll = async () => {
+      if (notificationBusy.current) { timer = setTimeout(poll, 2000); return; }
+      notificationBusy.current = true;
+      const sequence = ++notificationRequests.current;
+      const epoch = identityEpoch.current;
+      try {
+        const result = await api.notifications();
+        if (stopped || sequence < appliedNotifications.current || epoch !== identityEpoch.current || serverState.current?.user?.id !== userId) return;
+        if (result.userId !== userId) { await refresh(); return; }
+        appliedNotifications.current = sequence;
+        serverState.current = { ...serverState.current, notifications: result.notifications };
+        setState((s) => ({ ...s, notifications: reads.current.project(result.notifications) }));
+        // An arriving event invitation also needs its action data and event details.
+        if (result.notifications.some((n) => n.invitationId && !serverState.current.invitations.some((i) => i.id === n.invitationId))) await refresh();
+      } catch (error) {
+        if (!stopped && (error.status === 401 || error.status === 403 || serverState.current?.user?.id !== userId)) await refresh();
+        // Other transient focused-poll failures retry without replacing the page.
+      }
+      finally { notificationBusy.current = false; if (!stopped) timer = setTimeout(poll, 2000); }
+    };
+    timer = setTimeout(poll, 2000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [api, state?.user?.id, state?.user?.verified]);
   const run = async (fn, success) => {
     try {
       const result = await fn();
@@ -344,6 +388,7 @@ export default function App() {
         <EventEditor id={path.split("/")[2]} />
       </RequireMember>
     );
+  else if (path === "/admin/members") page = <RequireMember><AdminMembers /></RequireMember>;
   else if (path === "/board") page = <SharingBoard />;
   else if (path === "/profile") page = <RequireMember><Profile /></RequireMember>;
   else if (path.startsWith("/profiles/")) page = <PublicProfile id={path.split("/")[2]} />;

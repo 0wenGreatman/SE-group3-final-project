@@ -325,12 +325,12 @@ function InvitationPanel({ event }) {
   };
   const send = () =>
     attempt(async () => {
-      await api.invite(event.id, email.trim());
+      await api.invite(event.id, nickname.id);
       await refresh();
       toast(
         event.publishedAt
-          ? `已邀請 ${nickname}`
-          : `已將 ${nickname} 加入名單，發布後才會通知對方`,
+          ? `已邀請 ${nickname.nickname}`
+          : `已將 ${nickname.nickname} 加入名單，發布後才會通知對方`,
       );
       setEmail("");
       setNickname("");
@@ -341,9 +341,10 @@ function InvitationPanel({ event }) {
       {canManage && (
         <form onSubmit={lookup} noValidate>
           <Field
-            label="受邀者 Email"
+            label="受邀者 Email 或會員 ID"
             name="inviteEmail"
-            type="email"
+            type="text"
+            disabled={busy}
             autoComplete="off"
             value={email}
             errors={{ inviteEmail: error }}
@@ -352,12 +353,12 @@ function InvitationPanel({ event }) {
               setNickname("");
               setError("");
             }}
-            hint="請輸入完整 Email，邀請只會綁定這個帳號。"
+            hint="請輸入完整 Email 或會員 ID，確認後邀請會綁定所選帳號。"
           />
           {nickname ? (
             <div className="actions">
               <span>
-                要邀請 <strong>{nickname}</strong> 嗎？
+                要邀請 <strong>{nickname.nickname}</strong>（{nickname.id}） 嗎？
               </span>
               <Button
                 type="button"

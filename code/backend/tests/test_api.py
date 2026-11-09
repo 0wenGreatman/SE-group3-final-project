@@ -51,6 +51,8 @@ def fresh_rate_limits(app):
     # Limits are per client IP, and every test here shares one.
     with app.state.db.engine.begin() as conn:
         conn.execute(text("DELETE FROM api_rate_limit"))
+        conn.execute(text("DELETE FROM api_rolling_attempt"))
+        conn.execute(text("DELETE FROM api_rolling_gate"))
 
 
 @pytest.fixture
@@ -289,11 +291,11 @@ def test_resend_cooldown_revokes_old_token_and_email_is_case_insensitive(app, cl
     duplicate = {**values, "email": values["email"].upper()}
     post(client, "/auth/register", duplicate, 409)
     post(client, "/auth/verification-email", {"email": values["email"]})
-    table, rates = app.state.db.table("email_verification"), app.state.db.table("api_rate_limit")
+    table, rates = app.state.db.table("email_verification"), app.state.db.table("api_rolling_attempt")
     with app.state.db.engine.begin() as conn:
         row = conn.execute(select(table).where(table.c.token_hash == digest(old_token))).mappings().one()
         assert row["expires_at"] > now()
-        conn.execute(rates.update().where(rates.c.rate_key == digest("mail:VERIFY:" + values["email"].lower())).values(expires_at=now() - timedelta(seconds=1)))
+        conn.execute(rates.update().where(rates.c.gate_key == digest("mail:VERIFY:" + values["email"].lower())).values(occurred_at=now() - timedelta(seconds=120)))
     post(client, "/auth/verification-email", {"email": values["email"]})
     post(client, "/auth/verify", {"token": old_token}, 400)
     new_token = email_token(app, values["email"], "verify")
@@ -431,7 +433,7 @@ def test_private_event_existence_is_hidden_from_direct_requests(client):
 
 def test_room_code_guesses_are_rate_limited(client):
     login(client, "sanji")
-    for _ in range(10):
+    for _ in range(5):
         post(client, "/rooms/verify", {"code": "999998"}, 404)
     post(client, "/rooms/verify", {"code": "999998"}, 429)
 
@@ -451,7 +453,7 @@ def my_invitation(client, event_id):
 
 def invite_and_accept(client, event_id, who="zoro"):
     login(client)
-    invitation_id = post(client, f"/events/{event_id}/invitations", {"email": f"{who}@example.com"}, 201)["id"]
+    invitation_id = post(client, f"/events/{event_id}/invitations", {"userId": who}, 201)["id"]
     login(client, who)
     post(client, f"/invitations/{invitation_id}/accept")
     return invitation_id
@@ -471,22 +473,22 @@ def test_invitation_event_has_no_capacity_and_is_hidden(client):
 
 def test_invite_by_email_shows_nickname_and_refuses_invalid_targets(client):
     event_id = create_invite_event(client)
-    assert post(client, f"/events/{event_id}/invitations/preview", {"email": "ZORO@example.com"}) == {"nickname": "索隆"}
+    assert post(client, f"/events/{event_id}/invitations/preview", {"reference": "ZORO@example.com"}) == {"id": "zoro", "nickname": "索隆"}
     for address in ("nobody@example.com", "luffy@example.com"):
-        post(client, f"/events/{event_id}/invitations/preview", {"email": address}, 404)
-        post(client, f"/events/{event_id}/invitations", {"email": address}, 404)
+        post(client, f"/events/{event_id}/invitations/preview", {"reference": address}, 404)
+        post(client, f"/events/{event_id}/invitations", {"userId": address.split("@")[0]}, 404)
     post(client, f"/events/{event_id}/invitations", {"email": "not-an-email"}, 422)
-    post(client, f"/events/{event_id}/invitations", {"email": "zoro@example.com"}, 201)
-    post(client, f"/events/{event_id}/invitations", {"email": "zoro@example.com"}, 409)
+    post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 201)
+    post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 409)
     public_id = post(client, "/events", {"values": form(), "publish": True}, 201)["id"]
-    post(client, f"/events/{public_id}/invitations", {"email": "zoro@example.com"}, 400)
+    post(client, f"/events/{public_id}/invitations", {"userId": "zoro"}, 400)
     login(client, "nami")
-    post(client, f"/events/{event_id}/invitations", {"email": "sanji@example.com"}, 404)
+    post(client, f"/events/{event_id}/invitations", {"userId": "sanji"}, 404)
 
 
 def test_accepted_invitation_allows_registration_without_capacity(client):
     event_id = create_invite_event(client)
-    invitation_id = post(client, f"/events/{event_id}/invitations", {"email": "zoro@example.com"}, 201)["id"]
+    invitation_id = post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 201)["id"]
     login(client, "zoro")
     data = client.get("/api/state").json()
     note = next(n for n in data["notifications"] if n["invitationId"] == invitation_id)
@@ -503,7 +505,7 @@ def test_accepted_invitation_allows_registration_without_capacity(client):
 
 def test_forwarded_invitation_gives_another_account_nothing(client):
     event_id = create_invite_event(client)
-    invitation_id = post(client, f"/events/{event_id}/invitations", {"email": "zoro@example.com"}, 201)["id"]
+    invitation_id = post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 201)["id"]
     login(client, "sanji")
     post(client, f"/invitations/{invitation_id}/accept", expected=404)
     post(client, f"/invitations/{invitation_id}/decline", expected=404)
@@ -524,7 +526,7 @@ def test_manual_invitation_review_approves_directly(client):
 
 def test_decline_removes_access_and_owner_can_invite_again(client):
     event_id = create_invite_event(client)
-    invitation_id = post(client, f"/events/{event_id}/invitations", {"email": "zoro@example.com"}, 201)["id"]
+    invitation_id = post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 201)["id"]
     login(client, "zoro")
     post(client, f"/invitations/{invitation_id}/decline")
     assert event_id not in event_ids(client)
@@ -565,7 +567,7 @@ def test_revoke_cancels_registration_notifies_and_removes_access(app, client):
 
 def test_draft_invitations_stay_hidden_until_publish(client):
     event_id = create_invite_event(client, publish=False)
-    invitation_id = post(client, f"/events/{event_id}/invitations", {"email": "zoro@example.com"}, 201)["id"]
+    invitation_id = post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 201)["id"]
     login(client, "zoro")
     data = client.get("/api/state").json()
     assert event_id not in {e["id"] for e in data["events"]}
@@ -580,11 +582,11 @@ def test_draft_invitations_stay_hidden_until_publish(client):
 
 def test_invitation_windows_and_successor_owner(app, client):
     event_id = create_invite_event(client)
-    invitation_id = post(client, f"/events/{event_id}/invitations", {"email": "zoro@example.com"}, 201)["id"]
+    invitation_id = post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 201)["id"]
     with app.state.db.engine.begin() as conn:
         conn.execute(text("UPDATE event SET owner_id = 'nami' WHERE event_id = :id"), {"id": event_id})
     login(client, "nami")
-    post(client, f"/events/{event_id}/invitations", {"email": "sanji@example.com"}, 403)
+    post(client, f"/events/{event_id}/invitations", {"userId": "sanji"}, 403)
     post(client, f"/invitations/{invitation_id}/revoke", expected=403)
     # Responding closes with registration; revoking stays open until check-in.
     with app.state.db.engine.begin() as conn:
@@ -594,7 +596,7 @@ def test_invitation_windows_and_successor_owner(app, client):
     post(client, f"/invitations/{invitation_id}/accept", expected=400)
     login(client)
     post(client, f"/invitations/{invitation_id}/revoke")
-    other = post(client, f"/events/{event_id}/invitations", {"email": "sanji@example.com"}, 201)["id"]
+    other = post(client, f"/events/{event_id}/invitations", {"userId": "sanji"}, 201)["id"]
     with app.state.db.engine.begin() as conn:
         conn.execute(text("UPDATE event SET start_at = :start, end_at = :start + INTERVAL 2 HOUR WHERE event_id = :id"),
                      {"id": event_id, "start": now() + timedelta(minutes=20)})
@@ -862,8 +864,8 @@ def test_repeat_copies_settings_cohosts_and_invitations_only(app, client):
     accepted = invite_and_accept(client, event_id, "zoro")
     post(client, f"/events/{event_id}/registrations", expected=201)
     login(client)
-    declined = post(client, f"/events/{event_id}/invitations", {"email": "nami@example.com"}, 201)["id"]
-    revoked = post(client, f"/events/{event_id}/invitations", {"email": "sanji@example.com"}, 201)["id"]
+    declined = post(client, f"/events/{event_id}/invitations", {"userId": "nami"}, 201)["id"]
+    revoked = post(client, f"/events/{event_id}/invitations", {"userId": "sanji"}, 201)["id"]
     post(client, f"/invitations/{revoked}/revoke")
     login(client, "nami")
     post(client, f"/invitations/{declined}/decline")

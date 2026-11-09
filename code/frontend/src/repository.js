@@ -15,7 +15,7 @@ export function createRepository() {
           "X-JoinPal-Request": "1",
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(10000),
       });
     } catch {
       throw new Error("無法連線到伺服器，請確認後端服務已啟動後重試。");
@@ -92,14 +92,11 @@ export function createRepository() {
     convertPoll: (id, slotIds) => request(`/polls/${encodeURIComponent(id)}/convert`, { slotIds }),
     changeRoomCode: (id, code) =>
       request(`/events/${encodeURIComponent(id)}/room-code`, { code }),
-    previewInvitee: async (id, email) =>
-      (
-        await request(`/events/${encodeURIComponent(id)}/invitations/preview`, {
-          email,
-        })
-      ).nickname,
-    invite: (id, email) =>
-      request(`/events/${encodeURIComponent(id)}/invitations`, { email }),
+    previewInvitee: (id, reference) => request(`/events/${encodeURIComponent(id)}/invitations/preview`, { reference }),
+    invite: (id, userId) => request(`/events/${encodeURIComponent(id)}/invitations`, { userId }),
+    notifications: () => request("/notifications"),
+    lookupMember: (reference) => request("/admin/members/lookup", { reference }),
+    correctMember: (id, values) => request(`/admin/members/${encodeURIComponent(id)}`, values, "PATCH"),
     respondInvitation: (id, action) =>
       request(`/invitations/${encodeURIComponent(id)}/${action}`, {}),
     revokeInvitation: (id) =>
