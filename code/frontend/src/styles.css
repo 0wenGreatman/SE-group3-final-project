@@ -529,6 +529,7 @@
     color: #816020;
   }
   .status-rejected,
+  .status-expired,
   .status-cancelled,
   .status-taken_down {
     background: #f6e8e3;

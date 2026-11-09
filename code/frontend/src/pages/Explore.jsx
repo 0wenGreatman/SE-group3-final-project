@@ -38,6 +38,7 @@ import {
   eventStatus,
   filterEvents,
   formatTime,
+  invitationStatus,
   isFull,
   isRoomCode,
   waitlistRank,
@@ -593,7 +594,10 @@ export function EventDetail({ id }) {
   const invitations = state.invitations.filter(
     (i) => i.eventId === id && i.inviteeId === state.user?.id,
   );
-  const pendingInvitation = invitations.find((i) => i.status === "ISSUED");
+  const issued = invitations.find((i) => i.status === "ISSUED");
+  const expiredInvitation =
+    issued && invitationStatus(issued, event, now) === "EXPIRED";
+  const pendingInvitation = expiredInvitation ? null : issued;
   const needsInvitation =
     inviteOnly && !managing && !row && !invitations.some((i) => i.usable);
   const actionLabel = !state.user
@@ -740,6 +744,9 @@ export function EventDetail({ id }) {
             <a className="button secondary wide" href={`#/board?event=${id}`}>
               到分享討論發表評價
             </a>
+          )}
+          {expiredInvitation && (
+            <Notice>這份邀請已過期，報名截止後不能再同意或拒絕。</Notice>
           )}
           {pendingInvitation ? (
             <>
@@ -921,7 +928,7 @@ export function Registrations() {
   );
 }
 export function Notifications() {
-  const { state, api, run } = useApp();
+  const { state, api, run, now } = useApp();
   const [onlyUnread, setOnlyUnread] = useState(false);
   const mine = state.notifications.filter((n) => n.userId === state.user?.id);
   const rows = mine.filter((n) => !onlyUnread || !n.readAt);
@@ -961,6 +968,13 @@ export function Notifications() {
             const invitation = state.invitations.find(
               (i) => i.id === n.invitationId,
             );
+            const shown =
+              invitation &&
+              invitationStatus(
+                invitation,
+                state.events.find((e) => e.id === invitation.eventId),
+                now,
+              );
             return (
               <article
                 className={`notification ${!n.readAt ? "unread" : ""}`}
@@ -978,10 +992,10 @@ export function Notifications() {
                   {invitation && (
                     <div className="notification-invitation">
                       <a href={`#/invitations/${invitation.id}`}>邀請連結</a>
-                      {invitation.status === "ISSUED" ? (
+                      {shown === "ISSUED" ? (
                         <InvitationButtons invitation={invitation} />
                       ) : (
-                        <Status value={invitation.status} />
+                        <Status value={shown} />
                       )}
                     </div>
                   )}

@@ -6,6 +6,7 @@ import {
   MINUTE,
   approvedCount,
   canCheckIn,
+  invitationStatus,
   validateShare,
   canReview,
   eventStatus,
@@ -364,3 +365,24 @@ test("評價為 1～5 顆整數星，文字最多 300 字且可留空", () => {
   assert.deepEqual(validateShare({ rating: 3, text: "好".repeat(300) }, false), {});
 });
 
+
+test("邀請在報名截止後顯示為已過期，已回應的維持原狀態", () => {
+  const startAt = Date.UTC(2026, 11, 1, 10);
+  const event = {
+    publishedAt: 1,
+    status: "PUBLISHED",
+    startAt,
+    endAt: startAt + 120 * MINUTE,
+    regStartAt: startAt - 2 * 24 * 60 * MINUTE,
+    regEndAt: startAt - 120 * MINUTE,
+  };
+  const issued = { status: "ISSUED" };
+  assert.equal(invitationStatus(issued, event, event.regEndAt - 1), "ISSUED");
+  assert.equal(invitationStatus(issued, event, event.regEndAt), "EXPIRED");
+  assert.equal(invitationStatus(issued, event, event.endAt + 1), "EXPIRED");
+  assert.equal(
+    invitationStatus({ status: "ACCEPTED" }, event, event.endAt + 1),
+    "ACCEPTED",
+  );
+  assert.equal(invitationStatus(issued, undefined, event.endAt), "ISSUED");
+});
