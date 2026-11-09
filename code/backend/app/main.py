@@ -16,6 +16,7 @@ from .mail import deliver_pending
 from .service import Service
 from .domain import ProfileInput, NameInput, EmailChangeInput
 from .polls import register_poll_routes
+from .gaps import MemberReference, InviteSelection, MemberCorrection
 
 COOKIE = "joinpal_session"
 logger = logging.getLogger(__name__)
@@ -86,6 +87,9 @@ def create_app(settings=None):
     def token(request):
         return request.cookies.get(COOKIE)
 
+    def source_ip(request):
+        return request.client.host if request.client else "unknown"
+
     def throttle(request, label, maximum=30):
         ip = request.client.host if request.client else "unknown"
         require(service.rate(f"{label}:{ip}", maximum, 300), "操作太頻繁，請稍後再試", 429)
@@ -108,7 +112,7 @@ def create_app(settings=None):
     @app.post("/api/auth/register", status_code=201)
     def register(values: RegistrationInput, request: Request, response: Response):
         throttle(request, "register", 60)
-        session = service.register(values)
+        session = service.register(values, source_ip(request))
         service.logout(token(request))
         set_session(response, session)
         return {"ok": True}
@@ -129,14 +133,12 @@ def create_app(settings=None):
 
     @app.post("/api/auth/verification-email")
     def verification_email(values: MailInput, request: Request):
-        throttle(request, "mail", 60)
-        service.request_mail(values.email, "VERIFY")
+        service.request_mail(values.email, "VERIFY", source_ip(request))
         return {"message": "若此信箱符合條件，驗證信已排入寄送"}
 
     @app.post("/api/auth/password-email")
     def password_email(values: MailInput, request: Request):
-        throttle(request, "mail", 60)
-        service.request_mail(values.email, "RESET")
+        service.request_mail(values.email, "RESET", source_ip(request))
         return {"message": "若此信箱符合條件，重設信已排入寄送"}
 
     @app.post("/api/auth/verify")
@@ -161,7 +163,7 @@ def create_app(settings=None):
     @app.post("/api/account/email-change")
     def email_change(values: EmailChangeInput, request: Request):
         throttle(request, "email-change", 30)
-        service.request_email_change(token(request), values)
+        service.request_email_change(token(request), values, source_ip(request))
         return {"ok": True}
 
     @app.post("/api/auth/reset-password")
@@ -191,14 +193,14 @@ def create_app(settings=None):
         return service.verify_room(token(request), values.code)
 
     @app.post("/api/events/{event_id}/invitations/preview")
-    def preview_invitee(event_id: str, values: MailInput, request: Request):
+    def preview_invitee(event_id: str, values: MemberReference, request: Request):
         throttle(request, "invite", 60)
-        return {"nickname": service.preview_invitee(token(request), event_id, values.email)}
+        return service.preview_invitee(token(request), event_id, values.reference)
 
     @app.post("/api/events/{event_id}/invitations", status_code=201)
-    def invite(event_id: str, values: MailInput, request: Request):
+    def invite(event_id: str, values: InviteSelection, request: Request):
         throttle(request, "invite", 60)
-        return service.invite(token(request), event_id, values.email)
+        return service.invite(token(request), event_id, values.userId)
 
     @app.post("/api/invitations/{invitation_id}/accept")
     def accept_invitation(invitation_id: str, request: Request):
@@ -252,6 +254,18 @@ def create_app(settings=None):
     @app.post("/api/events/{event_id}/repeat", status_code=201)
     def repeat_event(event_id: str, request: Request):
         return {"id": service.repeat_event(token(request), event_id)}
+
+    @app.get("/api/notifications")
+    def notifications(request: Request):
+        return service.notifications(token(request))
+
+    @app.post("/api/admin/members/lookup")
+    def admin_lookup(values: MemberReference, request: Request):
+        return service.lookup_member(token(request), values.reference)
+
+    @app.patch("/api/admin/members/{user_id}")
+    def admin_correct(user_id: str, values: MemberCorrection, request: Request):
+        return service.correct_member(token(request), user_id, values)
 
     @app.post("/api/notifications/read-all")
     def read_all(request: Request):

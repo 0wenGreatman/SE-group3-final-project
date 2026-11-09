@@ -7,6 +7,7 @@ from argon2.exceptions import VerificationError, InvalidHashError
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .account import AccountService
+from .gaps import GapService
 from .polls import PollService
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
                      registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open, share_values)
@@ -42,7 +43,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service(AccountService, PollService):
+class Service(AccountService, PollService, GapService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
@@ -103,17 +104,18 @@ class Service(AccountService, PollService):
         self.queue(conn, user["email"], subject,
                    f"{user['display_name']}，你好：\n\n請開啟以下連結完成操作：\n{link}\n\n連結 30 分鐘內有效，且只能使用一次。\n若非本人操作，請忽略此信。")
 
-    def register(self, values):
+    def register(self, values, ip="unknown"):
+        self.mail_ip(ip)
         data = registration_values(values)
         data.update(user_id=uid(), password_hash=hasher.hash(values.password))
         with self.db.engine.begin() as conn:
             table = self.t("user")
             require(not conn.scalar(select(table.c.user_id).where(func.lower(table.c.email) == data["email"].lower())),
                     "此 Email 已註冊，請登入或使用忘記密碼", 409)
+            require(self.mail_address(conn, data["email"], "VERIFY"), "操作太頻繁，請稍後再試", 429)
             conn.execute(table.insert().values(**data))
             self.issue(conn, data, "VERIFY")
             token = self.session(conn, data["user_id"])
-        self.rate(f"mail:VERIFY:{data['email'].lower()}", 1)
         return token
 
     def login(self, values):
@@ -132,11 +134,12 @@ class Service(AccountService, PollService):
             table = self.t("api_session")
             conn.execute(table.delete().where(table.c.token_hash == digest(token or "")))
 
-    def request_mail(self, address, purpose):
+    def request_mail(self, address, purpose, ip="unknown"):
+        self.mail_ip(ip)
         address = email(address)
-        if not self.rate(f"mail:{purpose}:{address.lower()}", 1):
-            return
         with self.db.engine.begin() as conn:
+            if not self.mail_address(conn, address, purpose):
+                return
             table = self.t("user")
             user = conn.execute(select(table).where(func.lower(table.c.email) == address.lower()).with_for_update()).mappings().first()
             if user and ((purpose == "VERIFY" and not user["email_verified_at"]) or (purpose == "RESET" and user["email_verified_at"])):
@@ -241,21 +244,34 @@ class Service(AccountService, PollService):
 
     def verify_room(self, token, code):
         code = code.strip()
+        failed = False
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
-            require(self.rate(f"room:{user['user_id']}", 10, 300), "嘗試次數過多，請稍後再試", 429)
-            if message := room_code_error(code):
-                raise Problem(message, 422, {"code": message})
+            key, blocked = self.gate(conn, "room:" + user["user_id"])
+            at = now()
+            require(not blocked or blocked <= at, "嘗試次數過多，請稍後再試", 429)
             events, codes, access = self.t("event"), self.t("room_code"), self.t("room_access")
-            event_id = conn.scalar(select(events.c.event_id).join(codes, codes.c.event_id == events.c.event_id).where(
-                codes.c.code == code, codes.c.retired_at.is_(None), events.c.deleted_at.is_(None),
-                events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"))
-            polls = self.t("time_poll")
-            poll_id = conn.scalar(select(polls.c.poll_id).join(codes, codes.c.poll_id == polls.c.poll_id).where(codes.c.code == code, codes.c.retired_at.is_(None)))
-            require(event_id or poll_id, ROOM_NOT_FOUND, 404)
-            if not conn.scalar(select(access.c.access_id).where(access.c.user_id == user["user_id"], access.c.code == code).limit(1)):
-                conn.execute(access.insert().values(access_id=uid(), user_id=user["user_id"], code=code, verified_at=now()))
-            return {"eventId": event_id} if event_id else {"pollId": poll_id}
+            event_id = poll_id = None
+            if not room_code_error(code):
+                event_id = conn.scalar(select(events.c.event_id).join(codes, codes.c.event_id == events.c.event_id).where(
+                    codes.c.code == code, codes.c.retired_at.is_(None), events.c.deleted_at.is_(None),
+                    events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"))
+                polls = self.t("time_poll")
+                poll_id = conn.scalar(select(polls.c.poll_id).join(codes, codes.c.poll_id == polls.c.poll_id).where(codes.c.code == code, codes.c.retired_at.is_(None)))
+            if not event_id and not poll_id:
+                attempts = self.t("api_rolling_attempt")
+                conn.execute(attempts.delete().where(attempts.c.gate_key == key, attempts.c.occurred_at <= at - timedelta(seconds=60)))
+                conn.execute(attempts.insert().values(gate_key=key, occurred_at=at))
+                count = conn.scalar(select(func.count()).select_from(attempts).where(attempts.c.gate_key == key))
+                if count >= 5:
+                    gates = self.t("api_rolling_gate")
+                    conn.execute(gates.update().where(gates.c.gate_key == key).values(blocked_until=at + timedelta(seconds=300)))
+                failed = True
+            elif not conn.scalar(select(access.c.access_id).where(access.c.user_id == user["user_id"], access.c.code == code).limit(1)):
+                conn.execute(access.insert().values(access_id=uid(), user_id=user["user_id"], code=code, verified_at=at))
+        # Wrong attempts commit before the rejected business response.
+        require(not failed, ROOM_NOT_FOUND, 404)
+        return {"eventId": event_id} if event_id else {"pollId": poll_id}
 
     def change_room_code(self, token, event_id, code):
         code = code.strip()
@@ -280,10 +296,12 @@ class Service(AccountService, PollService):
         require(invitation_window_open(event), "簽到開啟後不能再管理邀請")
         return event
 
-    def find_invitee(self, conn, user, event, address):
+    def find_invitee(self, conn, user, event, reference, by_id=False):
         require(self.rate(f"invite:{user['user_id']}", 30, 300), "操作太頻繁，請稍後再試", 429)
         users = self.t("user")
-        invitee = conn.execute(select(users).where(func.lower(users.c.email) == email(address).lower())).mappings().first()
+        reference = reference.strip()
+        condition = users.c.user_id == reference if by_id or "@" not in reference else func.lower(users.c.email) == email(reference).lower()
+        invitee = conn.execute(select(users).where(condition).with_for_update()).mappings().first()
         # One message for every refusal, so this cannot be used to probe accounts.
         require(invitee and invitee["email_verified_at"] and invitee["account_status"] == "ACTIVE"
                 and invitee["user_id"] not in self.host_ids(conn, event), NOT_INVITABLE, 404)
@@ -293,16 +311,17 @@ class Service(AccountService, PollService):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
             event = self.invitable_event(conn, user, event_id)
-            return self.find_invitee(conn, user, event, address)["display_name"]
+            invitee = self.find_invitee(conn, user, event, address)
+            return dict(id=invitee["user_id"], nickname=invitee["display_name"])
 
     def notify_invited(self, conn, invitation_id, invitee_id, event):
         self.notify(conn, invitee_id, event["event_id"], "活動邀請", f"{event['title']}：邀請你參加，請同意或拒絕。", f"invitation:{invitation_id}")
 
-    def invite(self, token, event_id, address):
+    def invite(self, token, event_id, user_id):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
             event = self.invitable_event(conn, user, event_id)
-            invitee = self.find_invitee(conn, user, event, address)
+            invitee = self.find_invitee(conn, user, event, user_id, by_id=True)
             table, regs = self.t("invitation"), self.t("registration")
             # An accepted invitation stops counting once its application was rejected (BR-008).
             rejected = select(regs.c.registration_id).where(regs.c.invitation_id == table.c.invitation_id, regs.c.status == "REJECTED").exists()
@@ -632,6 +651,18 @@ class Service(AccountService, PollService):
             if notification_id:
                 query = query.where(table.c.notification_id == notification_id)
             conn.execute(query.values(read_at=now()))
+
+    def notifications(self, token):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            return dict(userId=user["user_id"], notifications=self.own_notifications(conn, user["user_id"]))
+
+    def own_notifications(self, conn, user_id):
+        notes = self.t("notification")
+        rows = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings()
+        return [dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
+                     invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
+                     createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in rows]
 
     def public_user(self, user, private=False, self_view=False):
         result = dict(id=user["user_id"], nickname=user["display_name"], bio=user["bio"] or "", city=user["city"] or "", tint="sage")

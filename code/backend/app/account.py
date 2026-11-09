@@ -39,11 +39,12 @@ class AccountService:
             users = self.t("user")
             conn.execute(users.update().where(users.c.user_id == user["user_id"]).values(real_name=clean(values.name)))
 
-    def request_email_change(self, token, values):
+    def request_email_change(self, token, values, ip="unknown"):
         from .service import password_matches, digest, uid
         address = email(values.email)
         with self.db.engine.begin() as conn:
             current = self.current(conn, token, verified=True)
+            self.mail_ip(ip)
             require(self.rate(f"email-change:{current['user_id']}", 10, 300), "操作太頻繁，請稍後再試", 429)
             users, links = self.t("user"), self.t("email_verification")
             user = conn.execute(select(users).where(users.c.user_id == current["user_id"]).with_for_update()).mappings().one()

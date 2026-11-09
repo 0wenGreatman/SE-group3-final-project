@@ -3,6 +3,16 @@ import re
 from sqlalchemy import create_engine, event, MetaData, text
 
 API_SCHEMA = """
+CREATE TABLE IF NOT EXISTS api_rolling_gate (
+ gate_key CHAR(64) PRIMARY KEY,
+ blocked_until DATETIME NULL
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS api_rolling_attempt (
+ attempt_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+ gate_key CHAR(64) NOT NULL,
+ occurred_at DATETIME NOT NULL,
+ INDEX(gate_key, occurred_at)
+) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS api_session (
  token_hash CHAR(64) PRIMARY KEY,
  user_id VARCHAR(36) NOT NULL,
