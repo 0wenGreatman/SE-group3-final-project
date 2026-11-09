@@ -107,7 +107,7 @@ def test_public_snapshot_has_totals_without_member_pii(client):
     data = response.json()
     assert data["source"] == "api" and len(data["events"]) >= 6
     assert data["registrations"] == [] and data["notifications"] == []
-    assert all(set(u) == {"id", "nickname", "tint"} for u in data["users"])
+    assert all(set(u) == {"id", "nickname", "bio", "city", "tint"} for u in data["users"])
     assert next(e for e in data["events"] if e["id"] == "hike")["approvedCount"] == 2
     assert "no-store" in response.headers["cache-control"]
 
@@ -830,9 +830,9 @@ def test_board_is_public_and_masks_restricted_events(app, client):
     assert data["eligible"] == []
     by_text = {x["text"]: x for x in data["shares"]}
     public, private = by_text["公開活動心得"], by_text["私人活動心得"]
-    assert public["event"] == {"id": public_id, "title": "API 整合驗收活動", "hostNickname": "魯夫", "visibility": "PUBLIC",
+    assert public["event"] == {"id": public_id, "title": "API 整合驗收活動", "hostNickname": "魯夫", "hostId": "luffy", "visibility": "PUBLIC",
                                "region": "臺北市"}
-    assert private["event"] == {"id": None, "title": "API 整合驗收活動", "hostNickname": "魯夫", "visibility": "PRIVATE_ROOM",
+    assert private["event"] == {"id": None, "title": "API 整合驗收活動", "hostNickname": "魯夫", "hostId": "luffy", "visibility": "PRIVATE_ROOM",
                                 "region": None}
     assert set(private) == {"id", "event", "authorNickname", "rating", "text", "createdAt", "updatedAt", "mine"}
     assert private["authorNickname"] == "索隆" and not private["mine"]

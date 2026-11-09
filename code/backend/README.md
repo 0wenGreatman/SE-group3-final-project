@@ -72,6 +72,39 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 
 ## API 與權限
 
+### 本機新增：Profile 與時間調查（2026-11-10）
+
+本次改動僅在本機實作與驗證，尚未部署。沿用既有 MySQL 的 Profile、Email 驗證、調查及房間碼資料表，沒有新增破壞性 migration；不要在既有資料庫執行 `schema.sql` 的 DROP prologue。
+
+- 側邊欄「我的 Profile」可分別儲存公開暱稱／自介／所在地及私人真實姓名。性別、生日只能檢視，需由 Admin 更正。活動與分享主辦暱稱可連到公開 Profile。
+- 換 Email 須確認目前密碼，原信箱保留至新信箱驗證完成；重寄撤銷前一封連結，換信箱成功撤銷密碼重設連結並通知舊地址，重設密碼撤銷待驗的換信箱連結。跨帳號驗證回傳 `sessionMatch`，不建立或切換 Session。
+- 「時間調查」支援公開、私人房間、指定名單；1～5 日期、每日期一段半小時範圍、結束可選 24:00。名單需先查詢完整 Email／會員 ID，確認暱稱後加入；開放後只可改主題、描述。
+- 點選／滑鼠拖曳矩形時段後明確儲存；空選擇另要求確認，仍算一份回覆。普通會員只能取得本人時段，建立者／Admin 才收到各時段數量與獨立回覆名單，沒有個人對應時段資料。
+- 私人房碼入口自動導向活動或調查。調查邀請顯示於「時間調查」清單，僅受邀帳號能接受／拒絕；轉傳調查網址不授予權限。
+- 截止後只有建立者能選同一候選日的連續區間轉成新活動草稿；每次轉換建立不同草稿、保留 `source_poll_id`、不建立報名。活動發布先顯示資訊確認頁，可返回編輯；最終提交仍由伺服器重新驗證。
+
+新增 API：
+
+| 方法／路徑 | 用途 |
+| --- | --- |
+| `GET /api/profiles/{id}` | 僅公開 Profile 投影 |
+| `PATCH /api/profile` | 本人公開欄位；省略保留、明確空值清除選填資料 |
+| `PATCH /api/account/name` | 本人私人真實姓名 |
+| `POST /api/account/email-change` | `{email, password}`，寄送單次 30 分鐘驗證鏈 |
+| `GET /api/polls`、`GET /api/polls/{id}` | 有存取權的調查清單／詳情；依身分裁剪回應 |
+| `POST /api/polls/invitees/preview` | `{reference}`，完整 Email 或公開會員 ID 解析 |
+| `POST /api/polls` | 完整驗證後直接開放，不儲存調查草稿 |
+| `PATCH /api/polls/{id}` | 僅建立者修改 title／description |
+| `PUT /api/polls/{id}/reply` | `{slotIds, confirmed: true}` 替換本人整份回覆 |
+| `POST /api/poll-invitations/{id}/accept`、`decline` | 受邀帳號於截止前回覆一次 |
+| `POST /api/polls/{id}/convert` | `{slotIds}`，建立者於截止後產生新活動草稿 |
+
+`POST /api/rooms/verify` 保留活動回應 `{eventId}`，並支援調查回應 `{pollId}`。所有調查 API 要求有效已驗證會員，沿用 CSRF／Cookie 防護；邀請查詢及換信箱使用速率限制。建立調查每帳號 5 分鐘最多 10 次；提交名單只接受已查詢確認的會員 ID，不能直接批量提交 Email 繞過查詢限制。既有 64 KiB 請求限制約束傳輸大小，不新增 FORM-1.0 未定義的名單總人數上限。
+
+驗證命令：後端 `.venv/Scripts/python -m pytest -q`、前端 `npm test` 與 `npm run build`。新增 `tests/test_profile_polls.py` 以獨立瀏覽器 Cookie、隨機 disposable MySQL 資料庫與本機 SMTP Mailpit 檢查身分、欄位權限、Email 憑證、三種存取、回覆隱私、截止／轉換、並行回覆與 Email／房間碼競爭。測試不使用正式資料或真實 Gmail。
+
+### 既有 API
+
 | 方法／路徑 | 用途 |
 | --- | --- |
 | `GET /api/state` | 前端初始化／刷新：公開活動、必要公開暱稱、本人或主辦可見的報名、本人通知 |

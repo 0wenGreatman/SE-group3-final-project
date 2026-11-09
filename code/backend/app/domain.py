@@ -93,6 +93,21 @@ class ResetInput(TokenInput):
     confirmPassword: StrictStr
 
 
+class ProfileInput(Input):
+    nickname: StrictStr | None = None
+    bio: StrictStr | None = None
+    city: StrictStr | None = None
+
+
+class NameInput(Input):
+    name: StrictStr
+
+
+class EmailChangeInput(Input):
+    password: StrictStr
+    email: StrictStr
+
+
 class EventInput(Input):
     title: StrictStr = ""
     description: StrictStr = ""

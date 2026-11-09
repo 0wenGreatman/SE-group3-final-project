@@ -14,6 +14,8 @@ from .db import Database
 from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput, ShareInput
 from .mail import deliver_pending
 from .service import Service
+from .domain import ProfileInput, NameInput, EmailChangeInput
+from .polls import register_poll_routes
 
 COOKIE = "joinpal_session"
 logger = logging.getLogger(__name__)
@@ -91,6 +93,8 @@ def create_app(settings=None):
     def set_session(response, value):
         response.set_cookie(COOKIE, value, max_age=7 * 86400, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/api")
 
+    register_poll_routes(app, service, token, throttle)
+
     @app.get("/api/health")
     def health():
         with db.engine.connect() as conn:
@@ -138,7 +142,26 @@ def create_app(settings=None):
     @app.post("/api/auth/verify")
     def verify(values: TokenInput, request: Request):
         throttle(request, "token", 60)
-        service.consume(values.token)
+        return service.consume(values.token, session_token=token(request))
+
+    @app.patch("/api/profile")
+    def update_profile(values: ProfileInput, request: Request):
+        service.update_profile(token(request), values)
+        return {"ok": True}
+
+    @app.get("/api/profiles/{user_id}")
+    def public_profile(user_id: str):
+        return service.profile(user_id)
+
+    @app.patch("/api/account/name")
+    def update_name(values: NameInput, request: Request):
+        service.update_name(token(request), values)
+        return {"ok": True}
+
+    @app.post("/api/account/email-change")
+    def email_change(values: EmailChangeInput, request: Request):
+        throttle(request, "email-change", 30)
+        service.request_email_change(token(request), values)
         return {"ok": True}
 
     @app.post("/api/auth/reset-password")
@@ -165,7 +188,7 @@ def create_app(settings=None):
     @app.post("/api/rooms/verify")
     def verify_room(values: RoomInput, request: Request):
         throttle(request, "room", 60)
-        return {"eventId": service.verify_room(token(request), values.code)}
+        return service.verify_room(token(request), values.code)
 
     @app.post("/api/events/{event_id}/invitations/preview")
     def preview_invitee(event_id: str, values: MailInput, request: Request):

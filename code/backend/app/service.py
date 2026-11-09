@@ -6,6 +6,8 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
+from .account import AccountService
+from .polls import PollService
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
                      registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open, share_values)
 
@@ -40,7 +42,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service:
+class Service(AccountService, PollService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
@@ -140,7 +142,7 @@ class Service:
             if user and ((purpose == "VERIFY" and not user["email_verified_at"]) or (purpose == "RESET" and user["email_verified_at"])):
                 self.issue(conn, user, purpose)
 
-    def consume(self, token, reset=None):
+    def consume(self, token, reset=None, session_token=None):
         require(len(token) <= 128, "連結無效或已過期", 400)
         if reset:
             errors = {}
@@ -153,24 +155,40 @@ class Service:
         table = self.t("password_reset" if reset else "email_verification")
         users, sessions = self.t("user"), self.t("api_session")
         with self.db.engine.begin() as conn:
+            current = self.current(conn, session_token)
             # Lock the account first for a consistent order with login/resend/reset.
             user_id = conn.scalar(select(table.c.user_id).where(table.c.token_hash == digest(token)))
             require(user_id, "連結無效、已使用或已過期，請重新申請")
             user = conn.execute(select(users).where(users.c.user_id == user_id).with_for_update()).mappings().one()
             row = conn.execute(select(table).where(table.c.token_hash == digest(token)).with_for_update()).mappings().first()
-            require(row and row["used_at"] is None and row["expires_at"] > now() and row["target_email"] == user["email"],
+            require(row and row["used_at"] is None and row["expires_at"] > now(),
                     "連結無效、已使用或已過期，請重新申請")
+            require(user["account_status"] == "ACTIVE", "帳號目前無法完成此操作", 403)
             if reset:
+                require(row["target_email"].lower() == user["email"].lower(), "連結已失效，請重新申請")
                 require(row["invalidated_at"] is None and user["email_verified_at"], "連結已失效，請重新申請")
                 require(not password_matches(user["password_hash"], reset.password), "新密碼不能與目前密碼相同")
                 conn.execute(users.update().where(users.c.user_id == user_id).values(password_hash=hasher.hash(reset.password)))
                 conn.execute(sessions.delete().where(sessions.c.user_id == user_id))
                 conn.execute(table.update().where(table.c.user_id == user_id, table.c.used_at.is_(None)).values(invalidated_at=now()))
+                verification = self.t("email_verification")
+                conn.execute(verification.update().where(verification.c.user_id == user_id, verification.c.purpose == "EMAIL_CHANGE", verification.c.used_at.is_(None)).values(expires_at=now()))
                 self.queue(conn, user["email"], "你的 JoinPal 密碼已重設", "密碼已更新，先前登入已失效。若非本人操作，請立即重新設定密碼。")
             else:
-                require(row["purpose"] == "REGISTRATION", "連結用途不符")
-                conn.execute(users.update().where(users.c.user_id == user_id).values(email_verified_at=now()))
+                if row["purpose"] == "EMAIL_CHANGE":
+                    require(row["target_email"].lower() != user["email"].lower(), "新 Email 必須與目前不同")
+                    require(not conn.scalar(select(users.c.user_id).where(func.lower(users.c.email) == row["target_email"].lower(), users.c.user_id != user_id)), "此 Email 已被使用", 409)
+                    # The unique index arbitrates concurrent claims after this transactional recheck.
+                    conn.execute(users.update().where(users.c.user_id == user_id).values(email=row["target_email"], email_verified_at=now()))
+                    resets = self.t("password_reset")
+                    conn.execute(resets.update().where(resets.c.user_id == user_id, resets.c.used_at.is_(None)).values(invalidated_at=now()))
+                    self.queue(conn, user["email"], "你的 JoinPal 登入信箱已變更", "你的登入信箱已完成變更。若非本人操作，請聯絡管理員。")
+                else:
+                    require(row["purpose"] == "REGISTRATION" and row["target_email"].lower() == user["email"].lower(), "連結用途不符或已失效")
+                    conn.execute(users.update().where(users.c.user_id == user_id).values(email_verified_at=now()))
             conn.execute(table.update().where(table.c.token_hash == digest(token)).values(used_at=now()))
+            return dict(ok=True, purpose="RESET" if reset else row["purpose"],
+                        sessionMatch="same" if current and current["user_id"] == user_id else "different" if current else "none")
 
     def host_ids(self, conn, event):
         table = self.t("event_organizer")
@@ -232,10 +250,12 @@ class Service:
             event_id = conn.scalar(select(events.c.event_id).join(codes, codes.c.event_id == events.c.event_id).where(
                 codes.c.code == code, codes.c.retired_at.is_(None), events.c.deleted_at.is_(None),
                 events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"))
-            require(event_id, ROOM_NOT_FOUND, 404)
+            polls = self.t("time_poll")
+            poll_id = conn.scalar(select(polls.c.poll_id).join(codes, codes.c.poll_id == polls.c.poll_id).where(codes.c.code == code, codes.c.retired_at.is_(None)))
+            require(event_id or poll_id, ROOM_NOT_FOUND, 404)
             if not conn.scalar(select(access.c.access_id).where(access.c.user_id == user["user_id"], access.c.code == code).limit(1)):
                 conn.execute(access.insert().values(access_id=uid(), user_id=user["user_id"], code=code, verified_at=now()))
-            return event_id
+            return {"eventId": event_id} if event_id else {"pollId": poll_id}
 
     def change_room_code(self, token, event_id, code):
         code = code.strip()
@@ -433,7 +453,7 @@ class Service:
             user_id = user["user_id"] if user else ""
             reviews, events, users = self.t("review"), self.t("event"), self.t("user")
             authors, owners = users.alias("author"), users.alias("owner")
-            rows = conn.execute(select(reviews, events.c.title, events.c.visibility, events.c.region,
+            rows = conn.execute(select(reviews, events.c.title, events.c.visibility, events.c.region, events.c.owner_id,
                                        authors.c.display_name.label("author_nickname"), owners.c.display_name.label("host_nickname"))
                                 .join(events, events.c.event_id == reviews.c.event_id)
                                 .join(authors, authors.c.user_id == reviews.c.author_id)
@@ -446,7 +466,7 @@ class Service:
                 public = r["visibility"] == "PUBLIC"
                 # FR-058: restricted events show only title, host, post and rating.
                 # The event description stays on the event page; only public events link there.
-                event = dict(id=r["event_id"] if public else None, title=r["title"], hostNickname=r["host_nickname"],
+                event = dict(id=r["event_id"] if public else None, title=r["title"], hostNickname=r["host_nickname"], hostId=r["owner_id"],
                              visibility=r["visibility"], region=r["region"] if public else None)
                 shares.append(dict(id=r["review_id"], event=event, authorNickname=r["author_nickname"], rating=r["rating"], text=r["text"],
                                    createdAt=millis(r["created_at"]), updatedAt=millis(r["updated_at"]), mine=r["author_id"] == user_id))
@@ -614,11 +634,11 @@ class Service:
             conn.execute(query.values(read_at=now()))
 
     def public_user(self, user, private=False, self_view=False):
-        result = dict(id=user["user_id"], nickname=user["display_name"], tint="sage")
+        result = dict(id=user["user_id"], nickname=user["display_name"], bio=user["bio"] or "", city=user["city"] or "", tint="sage")
         if private or self_view:
             result.update(name=user["real_name"], email=user["email"], gender=user["gender"])
         if self_view:
-            result.update(birthday=user["birth_date"].isoformat(), verified=bool(user["email_verified_at"]), active=user["account_status"] == "ACTIVE")
+            result.update(birthday=user["birth_date"].isoformat(), verified=bool(user["email_verified_at"]), active=user["account_status"] == "ACTIVE", role=user["platform_role"])
         return result
 
     def snapshot(self, token):
@@ -676,6 +696,7 @@ class Service:
                          regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
                          registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e), approvedCount=counts.get(e["event_id"], 0),
                          roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in managed else None,
+                         sourcePollId=e["source_poll_id"] if e["event_id"] in managed else None,
                          categories=[c["category_id"] for c in links if c["event_id"] == e["event_id"]],
                          cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
                          art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],

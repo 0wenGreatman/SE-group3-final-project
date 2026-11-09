@@ -13,6 +13,7 @@ import {
   Menu,
   Plus,
   Ticket,
+  UserRound,
   X,
 } from "lucide-react";
 import { createRepository } from "./repository.js";
@@ -40,6 +41,8 @@ import {
 import { Hosting, ManageEvent, EventEditor } from "./pages/Hosting.jsx";
 import { AuthPage, DemoTools } from "./pages/Account.jsx";
 import { SharingBoard } from "./pages/Board.jsx";
+import { Profile, PublicProfile } from "./pages/Profile.jsx";
+import { Polls, CreatePoll, PollDetail } from "./pages/Polls.jsx";
 
 function Shell({ route, children }) {
   const { state, api, run } = useApp();
@@ -55,6 +58,8 @@ function Shell({ route, children }) {
     ["/hosting", LayoutDashboard, "主辦工作台"],
     ["/notifications", Bell, "通知中心"],
     ["/board", MessageSquare, "分享討論"],
+    ["/profile", UserRound, "我的 Profile"],
+    ["/polls", LayoutDashboard, "時間調查"],
   ];
   return (
     <div className="app-shell">
@@ -256,6 +261,9 @@ export default function App() {
       invitations: "活動邀請",
       checkin: "活動簽到",
       board: "分享討論",
+      profile: "我的 Profile",
+      profiles: "公開 Profile",
+      polls: "時間調查",
       hosting: "主辦工作台",
       registrations: "我的報名",
       notifications: "通知中心",
@@ -323,6 +331,11 @@ export default function App() {
       </RequireMember>
     );
   else if (path === "/board") page = <SharingBoard />;
+  else if (path === "/profile") page = <RequireMember><Profile /></RequireMember>;
+  else if (path.startsWith("/profiles/")) page = <PublicProfile id={path.split("/")[2]} />;
+  else if (path === "/polls") page = <RequireMember><Polls /></RequireMember>;
+  else if (path === "/polls/create") page = <RequireMember><CreatePoll /></RequireMember>;
+  else if (path.startsWith("/polls/")) page = <RequireMember><PollDetail id={path.split("/")[2]} /></RequireMember>;
   else if (path.startsWith("/checkin/"))
     page = <CheckInPage id={path.split("/")[2]} />;
   else if (path.startsWith("/invitations/"))
@@ -364,7 +377,7 @@ export default function App() {
   return (
     <Context.Provider value={{ state, api, refresh, run, toast, now }}>
       <Shell route={path}>
-        <div key={route}>{page}</div>
+        <div key={/^\/(login|register|forgot|reset|verify)(\/|$)/.test(path) ? route : `${route}:${state.user?.id || "guest"}`}>{page}</div>
       </Shell>
       {message && (
         <div className="toast" role="status">

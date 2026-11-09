@@ -47,6 +47,10 @@ export function createRepository() {
         { email },
       ),
     verify: (token) => request("/auth/verify", { token }),
+    profile: (id) => request(`/profiles/${encodeURIComponent(id)}`),
+    updateProfile: (values) => request("/profile", values, "PATCH"),
+    updateName: (name) => request("/account/name", { name }, "PATCH"),
+    changeEmail: (email, password) => request("/account/email-change", { email, password }),
     resetPassword: (token, password, confirmPassword) =>
       request("/auth/reset-password", { token, password, confirmPassword }),
     saveEvent: async (values, id, publish) => {
@@ -77,8 +81,15 @@ export function createRepository() {
       );
       return result.id;
     },
-    verifyRoom: async (code) =>
-      (await request("/rooms/verify", { code })).eventId,
+    verifyRoom: (code) => request("/rooms/verify", { code }),
+    polls: () => request("/polls"),
+    poll: (id) => request(`/polls/${encodeURIComponent(id)}`),
+    createPoll: (values) => request("/polls", values),
+    editPoll: (id, values) => request(`/polls/${encodeURIComponent(id)}`, values, "PATCH"),
+    previewPollInvitee: (reference) => request("/polls/invitees/preview", { reference }),
+    replyPoll: (id, slotIds) => request(`/polls/${encodeURIComponent(id)}/reply`, { slotIds, confirmed: true }, "PUT"),
+    respondPollInvitation: (id, action) => request(`/poll-invitations/${encodeURIComponent(id)}/${action}`, {}),
+    convertPoll: (id, slotIds) => request(`/polls/${encodeURIComponent(id)}/convert`, { slotIds }),
     changeRoomCode: (id, code) =>
       request(`/events/${encodeURIComponent(id)}/room-code`, { code }),
     previewInvitee: async (id, email) =>
