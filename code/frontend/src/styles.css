@@ -530,6 +530,7 @@
   }
   .status-rejected,
   .status-expired,
+  .status-missed,
   .status-cancelled,
   .status-taken_down {
     background: #f6e8e3;
@@ -1254,6 +1255,11 @@
   .registration-info {
     flex: 1;
     min-width: 0;
+  }
+  .registration-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .registration-info h2 {
     font-size: 1.25rem;

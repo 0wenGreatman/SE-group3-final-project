@@ -588,6 +588,10 @@ export function EventDetail({ id }) {
       r.userId === state.user?.id &&
       ACTIVE.includes(r.status),
   );
+  const missedCheckIn =
+    row?.status === "APPROVED" &&
+    !row.checkedInAt &&
+    eventStatus(event, now) === "ENDED";
   const managing = [event.ownerId, ...event.cohostIds].includes(state.user?.id);
   const open = eventStatus(event, now) === "OPEN";
   const inviteOnly = event.visibility === "INVITATION_ONLY";
@@ -728,7 +732,10 @@ export function EventDetail({ id }) {
           </div>
           {row && (
             <Notice>
-              <Status value={row.status} />
+              <div className="registration-tags">
+                <Status value={row.status} />
+                {missedCheckIn && <Status value="MISSED">未簽到</Status>}
+              </div>
               <p>
                 {row.status === "WAITLISTED"
                   ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
@@ -736,7 +743,9 @@ export function EventDetail({ id }) {
                     ? "申請已送出，請等候主辦審核。"
                     : row.checkedInAt
                       ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
-                      : "你已正式加入這場活動。"}
+                      : missedCheckIn
+                        ? "活動已結束，你沒有完成簽到，所以無法發表評價。"
+                        : "你已正式加入這場活動。"}
               </p>
             </Notice>
           )}
@@ -869,13 +878,20 @@ export function Registrations() {
             const closed =
               ["PENDING", "WAITLISTED"].includes(row.status) &&
               !canReview(event, now);
+            const missed =
+              row.status === "APPROVED" &&
+              !row.checkedInAt &&
+              eventStatus(event, now) === "ENDED";
             return (
               <article key={row.id} className="registration-row">
                 <img src={images[event.art] || images.custom} alt="" />
                 <div className="registration-info">
-                  <Status value={row.status}>
-                    {closed ? `${STATUS[row.status]}・已關閉` : null}
-                  </Status>
+                  <div className="registration-tags">
+                    <Status value={row.status}>
+                      {closed ? `${STATUS[row.status]}・已關閉` : null}
+                    </Status>
+                    {missed && <Status value="MISSED">未簽到</Status>}
+                  </div>
                   <h2>
                     <a href={`#/events/${event.id}`}>{event.title}</a>
                   </h2>
@@ -891,9 +907,11 @@ export function Registrations() {
                           ? "等待主辦審核，結果會送到通知中心。"
                           : closed
                             ? "已達簽到開啟時間，無法再核准加入。"
-                            : row.checkedInAt
-                              ? `已簽到：${formatTime(row.checkedInAt)}`
-                              : `報名時間：${formatTime(row.appliedAt)}`}
+                            : missed
+                              ? "活動已結束，沒有完成簽到，所以無法發表評價。"
+                              : row.checkedInAt
+                                ? `已簽到：${formatTime(row.checkedInAt)}`
+                                : `報名時間：${formatTime(row.appliedAt)}`}
                   </small>
                 </div>
                 <a
