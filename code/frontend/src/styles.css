@@ -2669,3 +2669,9 @@
 .share-hint {
   margin-bottom: 24px;
 }
+
+.share-rules {
+  margin: 0 0 12px;
+  padding-left: 1.25em;
+  line-height: 1.8;
+}

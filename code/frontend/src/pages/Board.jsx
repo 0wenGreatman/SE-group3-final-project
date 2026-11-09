@@ -207,10 +207,7 @@ export function SharingBoard() {
         subtitle="活動結束後，已簽到的參與者可以留下評分與心得。"
         action={
           state.user ? (
-            <Button
-              onClick={() => setComposing(true)}
-              disabled={!data?.eligible.length}
-            >
+            <Button onClick={() => setComposing(true)} disabled={!data}>
               <Plus size={16} />
               發表評價
             </Button>
@@ -290,7 +287,30 @@ export function SharingBoard() {
           活動結束後，參與者的評價會出現在這裡。
         </Empty>
       )}
-      {composing && data && (
+      {composing && data && !data.eligible.length && (
+        <Dialog
+          title="目前沒有可以評價的活動"
+          onClose={() => setComposing(false)}
+        >
+          <p>要發表評價，需要同時符合：</p>
+          <ul className="share-rules">
+            {!state.user.verified && <li>已完成信箱驗證</li>}
+            <li>活動已經結束</li>
+            <li>你的報名已被核准</li>
+            <li>你有在活動現場完成簽到</li>
+          </ul>
+          <p className="muted">
+            每場活動只能發表一篇；你自己辦的活動不能評價。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => go("/registrations")}>
+              查看我的報名
+            </Button>
+            <Button onClick={() => setComposing(false)}>知道了</Button>
+          </div>
+        </Dialog>
+      )}
+      {composing && data?.eligible.length > 0 && (
         <Dialog title="發表評價" onClose={() => setComposing(false)}>
           <ShareForm
             initial={{
