@@ -124,6 +124,22 @@ class ReviewInput(Input):
     reason: StrictStr = ""
 
 
+class ShareInput(Input):
+    rating: StrictInt
+    text: StrictStr = ""
+
+
+def share_values(values):
+    errors = {}
+    if not 1 <= values.rating <= 5:
+        errors["rating"] = "請選擇 1～5 顆星"
+    if message := text_error(values.text, 0, 300, True):
+        errors["text"] = message
+    if errors:
+        raise Problem(next(iter(errors.values())), 422, errors)
+    return dict(rating=values.rating, text=clean(values.text))
+
+
 def registration_values(values):
     errors = {}
     for key, maximum in (("name", 50), ("nickname", 30)):

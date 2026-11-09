@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from .config import Settings
 from .db import Database
-from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput
+from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput, ShareInput
 from .mail import deliver_pending
 from .service import Service
 
@@ -207,6 +207,28 @@ def create_app(settings=None):
     @app.post("/api/registrations/{registration_id}/check-in")
     def check_in_manual(registration_id: str, request: Request):
         return {"checkedAt": service.check_in_manual(token(request), registration_id)}
+
+    @app.get("/api/board")
+    def board(request: Request):
+        return service.board(token(request))
+
+    @app.post("/api/events/{event_id}/reviews", status_code=201)
+    def create_share(event_id: str, values: ShareInput, request: Request):
+        return {"id": service.create_share(token(request), event_id, values)}
+
+    @app.put("/api/reviews/{review_id}")
+    def update_share(review_id: str, values: ShareInput, request: Request):
+        service.update_share(token(request), review_id, values)
+        return {"ok": True}
+
+    @app.post("/api/reviews/{review_id}/delete")
+    def delete_share(review_id: str, request: Request):
+        service.delete_share(token(request), review_id)
+        return {"ok": True}
+
+    @app.post("/api/events/{event_id}/repeat", status_code=201)
+    def repeat_event(event_id: str, request: Request):
+        return {"id": service.repeat_event(token(request), event_id)}
 
     @app.post("/api/notifications/read-all")
     def read_all(request: Request):

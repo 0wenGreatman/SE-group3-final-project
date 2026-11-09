@@ -96,6 +96,15 @@ export function createRepository() {
     checkIn: (id) => request(`/events/${encodeURIComponent(id)}/check-in`, {}),
     manualCheckIn: (id) =>
       request(`/registrations/${encodeURIComponent(id)}/check-in`, {}),
+    board: () => request("/board"),
+    createShare: (id, values) =>
+      request(`/events/${encodeURIComponent(id)}/reviews`, values),
+    updateShare: (id, values) =>
+      request(`/reviews/${encodeURIComponent(id)}`, values, "PUT"),
+    deleteShare: (id) =>
+      request(`/reviews/${encodeURIComponent(id)}/delete`, {}),
+    repeatEvent: async (id) =>
+      (await request(`/events/${encodeURIComponent(id)}/repeat`, {})).id,
     apply: (id) =>
       request(`/events/${encodeURIComponent(id)}/registrations`, {}),
     review: (id, decision, reason) =>

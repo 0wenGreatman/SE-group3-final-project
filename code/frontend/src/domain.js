@@ -49,6 +49,7 @@ export const STATUS = {
   ACCEPTED: "已同意",
   DECLINED: "已拒絕",
   REVOKED: "已撤銷",
+  EXPIRED: "已過期",
   TAKEN_DOWN: "已下架",
   PENDING: "待審核",
   APPROVED: "已核准",
@@ -160,6 +161,22 @@ export function validateRegistration(values, now = Date.now()) {
     errors.birthday = "請填寫有效生日；註冊當日須年滿 18 歲";
   return errors;
 }
+export function validateShare(values, needsEvent = true) {
+  const errors = {};
+  if (needsEvent && !values.eventId) errors.eventId = "請選擇要評價的活動";
+  if (!Number.isInteger(values.rating) || values.rating < 1 || values.rating > 5)
+    errors.rating = "請選擇 1～5 顆星";
+  const error = textError(values.text ?? "", 0, 300, true);
+  if (error) errors.text = error;
+  return errors;
+}
+// Matches the server: an invitation can be answered until registration closes.
+export const invitationStatus = (invitation, event, now = Date.now()) =>
+  invitation.status === "ISSUED" &&
+  event &&
+  !["SCHEDULED", "OPEN"].includes(eventStatus(event, now))
+    ? "EXPIRED"
+    : invitation.status;
 export const canCheckIn = (event, now = Date.now()) =>
   ["CHECKIN_OPEN", "ONGOING"].includes(eventStatus(event, now));
 export const isFull = (event, count) =>

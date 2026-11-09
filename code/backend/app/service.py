@@ -7,7 +7,7 @@ from argon2.exceptions import VerificationError, InvalidHashError
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
-                     registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open)
+                     registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open, share_values)
 
 hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash("Not-a-real-account-password")
@@ -376,6 +376,121 @@ class Service:
             conn.execute(self.t("audit_log").insert().values(log_id=uid(), actor_id=user["user_id"], target_type="REGISTRATION", target_id=registration_id,
                          action="MANUAL_CHECK_IN", occurred_at=at, outcome="SUCCESS"))
             return millis(at)
+
+    def share_ready_registration(self, conn, event_id, user_id):
+        # FR-055: an approved registration that was checked in.
+        regs, checks = self.t("registration"), self.t("check_in")
+        return conn.execute(select(checks.c.checkin_id).join(regs, checks.c.registration_id == regs.c.registration_id).where(
+            regs.c.event_id == event_id, regs.c.user_id == user_id, regs.c.status == "APPROVED").limit(1)).scalar()
+
+    def create_share(self, token, event_id, values):
+        data = share_values(values)
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.event_locked(conn, event_id)
+            require(self.has_access(conn, user, event), "找不到活動", 404)
+            require(event_status(event) == "ENDED", "活動結束後才能發表評價")
+            checkin_id = self.share_ready_registration(conn, event_id, user["user_id"])
+            require(checkin_id, "只有已核准並完成簽到的參與者可以發表評價", 403)
+            reviews = self.t("review")
+            mine = conn.execute(select(reviews.c.delete_source).where(reviews.c.event_id == event_id, reviews.c.author_id == user["user_id"])).scalars().all()
+            # Self-deleted posts may be re-posted; an Admin deletion blocks it (FR-056).
+            require("ADMIN" not in mine, "你在這場活動的評價已被管理員刪除，不能再發表", 403)
+            require("NONE" not in mine, "你已經發表過這場活動的評價，可以直接修改", 409)
+            review_id = uid()
+            conn.execute(reviews.insert().values(review_id=review_id, event_id=event_id, author_id=user["user_id"], checkin_id=checkin_id,
+                         rating=data["rating"], text=data["text"], delete_source="NONE", created_at=now()))
+            return review_id
+
+    def own_share(self, conn, user, review_id):
+        reviews = self.t("review")
+        row = conn.execute(select(reviews).where(reviews.c.review_id == review_id)).mappings().first()
+        require(row, "找不到這篇評價", 404)
+        require(row["author_id"] == user["user_id"], "只能修改或刪除自己的評價", 403)
+        event = self.event_locked(conn, row["event_id"])
+        require(event["status"] != "TAKEN_DOWN", "活動已下架，評價無法修改")
+        row = conn.execute(select(reviews).where(reviews.c.review_id == review_id).with_for_update()).mappings().one()
+        require(row["delete_source"] == "NONE", "這篇評價已刪除", 409)
+        return reviews
+
+    def update_share(self, token, review_id, values):
+        data = share_values(values)
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            reviews = self.own_share(conn, user, review_id)
+            conn.execute(reviews.update().where(reviews.c.review_id == review_id).values(**data, updated_at=now()))
+
+    def delete_share(self, token, review_id):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            reviews = self.own_share(conn, user, review_id)
+            conn.execute(reviews.update().where(reviews.c.review_id == review_id).values(
+                delete_source="SELF", deleted_by=user["user_id"], deleted_at=now()))
+
+    def board(self, token):
+        with self.db.engine.connect() as conn:
+            user = self.current(conn, token)
+            user_id = user["user_id"] if user else ""
+            reviews, events, users = self.t("review"), self.t("event"), self.t("user")
+            authors, owners = users.alias("author"), users.alias("owner")
+            rows = conn.execute(select(reviews, events.c.title, events.c.visibility, events.c.region,
+                                       authors.c.display_name.label("author_nickname"), owners.c.display_name.label("host_nickname"))
+                                .join(events, events.c.event_id == reviews.c.event_id)
+                                .join(authors, authors.c.user_id == reviews.c.author_id)
+                                .join(owners, owners.c.user_id == events.c.owner_id)
+                                .where(reviews.c.delete_source == "NONE", events.c.deleted_at.is_(None), events.c.published_at.is_not(None),
+                                       events.c.status != "TAKEN_DOWN")
+                                .order_by(reviews.c.created_at.desc(), reviews.c.review_id)).mappings().all()
+            shares = []
+            for r in rows:
+                public = r["visibility"] == "PUBLIC"
+                # FR-058: restricted events show only title, host, post and rating.
+                # The event description stays on the event page; only public events link there.
+                event = dict(id=r["event_id"] if public else None, title=r["title"], hostNickname=r["host_nickname"],
+                             visibility=r["visibility"], region=r["region"] if public else None)
+                shares.append(dict(id=r["review_id"], event=event, authorNickname=r["author_nickname"], rating=r["rating"], text=r["text"],
+                                   createdAt=millis(r["created_at"]), updatedAt=millis(r["updated_at"]), mine=r["author_id"] == user_id))
+            eligible = []
+            if user and user["email_verified_at"]:
+                regs, checks = self.t("registration"), self.t("check_in")
+                done = select(reviews.c.review_id).where(reviews.c.event_id == events.c.event_id, reviews.c.author_id == user_id,
+                                                         reviews.c.delete_source.in_(("NONE", "ADMIN"))).exists()
+                candidates = conn.execute(select(events).distinct().join(regs, regs.c.event_id == events.c.event_id)
+                                          .join(checks, checks.c.registration_id == regs.c.registration_id)
+                                          .where(regs.c.user_id == user_id, regs.c.status == "APPROVED", events.c.deleted_at.is_(None), ~done)).mappings().all()
+                eligible = [dict(eventId=e["event_id"], title=e["title"]) for e in candidates if event_status(e) == "ENDED"]
+            return dict(shares=shares, eligible=sorted(eligible, key=lambda e: e["title"]))
+
+    def repeat_event(self, token, event_id):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.event_locked(conn, event_id)
+            require(self.has_access(conn, user, event), "找不到活動", 404)
+            # Successor Owners keep this right (PRD), unlike invitations and code changes.
+            require(user["user_id"] == event["owner_id"], "只有現任主辦可以再辦一次", 403)
+            require(event["published_at"], "草稿不能再辦一次，請直接編輯")
+            events, cats, links, orgs, invitations = [self.t(t) for t in ("event", "category", "event_category", "event_organizer", "invitation")]
+            new_id = uid()
+            # F19: settings only; times, room code, registrations, check-ins and reviews start fresh.
+            conn.execute(events.insert().values(event_id=new_id, created_by=user["user_id"], owner_id=user["user_id"], source_event_id=event_id,
+                         title=event["title"], description=event["description"], region=event["region"], location=event["location"],
+                         event_type=event["event_type"], visibility=event["visibility"], approval_mode=event["approval_mode"], capacity=event["capacity"]))
+            active = conn.scalars(select(links.c.category_id).join(cats, cats.c.category_id == links.c.category_id)
+                                  .where(links.c.event_id == event_id, cats.c.is_active.is_(True))).all()
+            if active:
+                conn.execute(links.insert(), [dict(event_id=new_id, category_id=c) for c in active])
+            cohosts = [c for c in conn.scalars(select(orgs.c.user_id).where(orgs.c.event_id == event_id, orgs.c.removed_at.is_(None))).all()
+                       if c != user["user_id"]]
+            for cohost in cohosts:
+                conn.execute(orgs.insert().values(organizer_id=uid(), event_id=new_id, user_id=cohost, assigned_by=user["user_id"], assigned_at=now()))
+            if event["visibility"] == "INVITATION_ONLY":
+                hosts = {user["user_id"], *cohosts}
+                invitees = {i for i in conn.scalars(select(invitations.c.invitee_id).where(invitations.c.event_id == event_id,
+                            invitations.c.status != "REVOKED")).all() if i not in hosts}
+                for invitee in sorted(invitees):
+                    conn.execute(invitations.insert().values(invitation_id=uid(), event_id=new_id, invitee_id=invitee, issued_by=user["user_id"],
+                                 token_hash=digest(secrets.token_urlsafe(32)), status="ISSUED", issued_at=now()))
+            return new_id
 
     def seat_status(self, conn, event):
         # Invitation-only events have no capacity and no waitlist (FR-042).

@@ -741,3 +741,171 @@ def test_demo_time_is_development_only(app):
     with pytest.raises(RuntimeError):
         demo_time(app.state.db, replace(app.state.settings, environment="production"), "sea", "checkin")
 
+
+def ended_and_checked_in(app, client, who="zoro"):
+    """A public event whose participant checked in and which has now ended."""
+    event_id, registration_id = registered_event(app, client, who)
+    post(client, f"/events/{event_id}/check-in")
+    demo_time(app.state.db, app.state.settings, event_id, "ended")
+    return event_id
+
+
+def board(client):
+    return client.get("/api/board").json()
+
+
+def test_share_requires_ended_event_and_own_check_in(app, client):
+    event_id, registration_id = registered_event(app, client)
+    post(client, f"/events/{event_id}/reviews", {"rating": 5}, 400)
+    login(client, "nami")
+    post(client, f"/events/{event_id}/registrations", expected=400)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("INSERT INTO registration (registration_id, event_id, user_id, status, registered_at) "
+                          "VALUES (:id, :event, 'nami', 'APPROVED', NOW())"), {"id": "nami-" + event_id[:28], "event": event_id})
+    login(client, "zoro")
+    post(client, f"/events/{event_id}/check-in")
+    demo_time(app.state.db, app.state.settings, event_id, "ended")
+    login(client, "nami")
+    post(client, f"/events/{event_id}/reviews", {"rating": 4}, 403)
+    login(client)
+    post(client, f"/events/{event_id}/reviews", {"rating": 4}, 403)
+    login(client, "sanji")
+    post(client, f"/events/{event_id}/reviews", {"rating": 4}, 403)
+    login(client, "zoro")
+    assert event_id in {e["eventId"] for e in board(client)["eligible"]}
+    post(client, f"/events/{event_id}/reviews", {"rating": 5}, 201)
+    assert event_id not in {e["eventId"] for e in board(client)["eligible"]}
+
+
+def test_share_validation(app, client):
+    event_id = ended_and_checked_in(app, client)
+    for values in ({"rating": 0}, {"rating": 6}, {"rating": "5"}, {"rating": 3, "text": "好" * 301}, {"rating": 3, "extra": 1}):
+        post(client, f"/events/{event_id}/reviews", values, 422)
+    share_id = post(client, f"/events/{event_id}/reviews", {"rating": 3, "text": "  " + "好" * 300 + "  "}, 201)["id"]
+    share = next(x for x in board(client)["shares"] if x["id"] == share_id)
+    assert share["text"] == "好" * 300 and share["rating"] == 3 and share["mine"]
+
+
+def test_one_live_share_self_delete_reposts_admin_delete_blocks(app, client):
+    event_id = ended_and_checked_in(app, client)
+    first = post(client, f"/events/{event_id}/reviews", {"rating": 4, "text": "第一次"}, 201)["id"]
+    post(client, f"/events/{event_id}/reviews", {"rating": 5}, 409)
+    post(client, f"/reviews/{first}/delete")
+    post(client, f"/reviews/{first}/delete", expected=409)
+    assert first not in {x["id"] for x in board(client)["shares"]}
+    second = post(client, f"/events/{event_id}/reviews", {"rating": 5, "text": "重新發表"}, 201)["id"]
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE review SET delete_source = 'ADMIN', deleted_at = NOW() WHERE review_id = :id"), {"id": second})
+    post(client, f"/events/{event_id}/reviews", {"rating": 5}, 403)
+    assert event_id not in {e["eventId"] for e in board(client)["eligible"]}
+    assert second not in {x["id"] for x in board(client)["shares"]}
+
+
+def test_only_the_author_edits_or_deletes(app, client):
+    event_id = ended_and_checked_in(app, client)
+    share_id = post(client, f"/events/{event_id}/reviews", {"rating": 2, "text": "普通"}, 201)["id"]
+    login(client, "nami")
+    assert client.put(f"/api/reviews/{share_id}", json={"rating": 1}).status_code == 403
+    post(client, f"/reviews/{share_id}/delete", expected=403)
+    login(client, "zoro")
+    assert client.put(f"/api/reviews/{share_id}", json={"rating": 5, "text": "改成很好"}).status_code == 200
+    share = next(x for x in board(client)["shares"] if x["id"] == share_id)
+    assert share["rating"] == 5 and share["text"] == "改成很好" and share["updatedAt"]
+    assert client.put("/api/reviews/no-such-review", json={"rating": 5}).status_code == 404
+
+
+def test_board_is_public_and_masks_restricted_events(app, client):
+    public_id = ended_and_checked_in(app, client)
+    post(client, f"/events/{public_id}/reviews", {"rating": 5, "text": "公開活動心得"}, 201)
+    private_id, code = create_private_event(client)
+    login(client, "zoro")
+    post(client, "/rooms/verify", {"code": code})
+    post(client, f"/events/{private_id}/registrations", expected=201)
+    demo_time(app.state.db, app.state.settings, private_id, "checkin")
+    post(client, f"/events/{private_id}/check-in")
+    demo_time(app.state.db, app.state.settings, private_id, "ended")
+    post(client, f"/events/{private_id}/reviews", {"rating": 4, "text": "私人活動心得"}, 201)
+    client.cookies.clear()
+    data = board(client)
+    assert data["eligible"] == []
+    by_text = {x["text"]: x for x in data["shares"]}
+    public, private = by_text["公開活動心得"], by_text["私人活動心得"]
+    assert public["event"] == {"id": public_id, "title": "API 整合驗收活動", "hostNickname": "魯夫", "visibility": "PUBLIC",
+                               "region": "臺北市"}
+    assert private["event"] == {"id": None, "title": "API 整合驗收活動", "hostNickname": "魯夫", "visibility": "PRIVATE_ROOM",
+                                "region": None}
+    assert set(private) == {"id", "event", "authorNickname", "rating", "text", "createdAt", "updatedAt", "mine"}
+    assert private["authorNickname"] == "索隆" and not private["mine"]
+    assert "測試集合處" not in str(data) and "後端整合測試建立的活動" not in str(data)
+
+
+def test_taken_down_event_hides_shares_and_blocks_edits(app, client):
+    event_id = ended_and_checked_in(app, client)
+    share_id = post(client, f"/events/{event_id}/reviews", {"rating": 5, "text": "下架前的評價"}, 201)["id"]
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET status = 'TAKEN_DOWN' WHERE event_id = :id"), {"id": event_id})
+    assert share_id not in {x["id"] for x in board(client)["shares"]}
+    assert client.put(f"/api/reviews/{share_id}", json={"rating": 1}).status_code == 400
+    with app.state.db.engine.connect() as conn:
+        assert conn.scalar(text("SELECT delete_source FROM review WHERE review_id = :id"), {"id": share_id}) == "NONE"
+
+
+def test_seeded_ended_event_is_ready_to_share(client):
+    login(client, "zoro")
+    data = board(client)
+    assert "lighthouse" in {e["eventId"] for e in data["eligible"]}
+    assert any(x["event"]["id"] == "lighthouse" and x["authorNickname"] == "娜美" for x in data["shares"])
+
+
+def test_repeat_copies_settings_cohosts_and_invitations_only(app, client):
+    event_id = create_invite_event(client, approvalMode="MANUAL", categories=["CAT-006", "CAT-007"])
+    accepted = invite_and_accept(client, event_id, "zoro")
+    post(client, f"/events/{event_id}/registrations", expected=201)
+    login(client)
+    declined = post(client, f"/events/{event_id}/invitations", {"email": "nami@example.com"}, 201)["id"]
+    revoked = post(client, f"/events/{event_id}/invitations", {"email": "sanji@example.com"}, 201)["id"]
+    post(client, f"/invitations/{revoked}/revoke")
+    login(client, "nami")
+    post(client, f"/invitations/{declined}/decline")
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("INSERT INTO event_organizer (organizer_id, event_id, user_id, assigned_by, assigned_at) "
+                          "VALUES (:id, :event, 'sanji', 'luffy', NOW())"), {"id": "org-" + event_id[:30], "event": event_id})
+    login(client, "sanji")
+    post(client, f"/events/{event_id}/repeat", expected=403)
+    login(client)
+    new_id = post(client, f"/events/{event_id}/repeat", expected=201)["id"]
+    assert new_id != event_id
+    with app.state.db.engine.connect() as conn:
+        row = conn.execute(text("SELECT * FROM event WHERE event_id = :id"), {"id": new_id}).mappings().one()
+        assert row["source_event_id"] == event_id and row["created_by"] == "luffy" and row["published_at"] is None
+        assert (row["visibility"], row["approval_mode"], row["capacity"], row["title"]) == ("INVITATION_ONLY", "MANUAL", None, "API 整合驗收活動")
+        assert row["start_at"] is None and row["registration_start_at"] is None and row["status"] == "DRAFT"
+        categories = conn.scalars(text("SELECT category_id FROM event_category WHERE event_id = :id ORDER BY category_id"), {"id": new_id}).all()
+        assert categories == ["CAT-006", "CAT-007"]
+        assert conn.scalars(text("SELECT user_id FROM event_organizer WHERE event_id = :id"), {"id": new_id}).all() == ["sanji"]
+        invited = conn.execute(text("SELECT invitee_id, status FROM invitation WHERE event_id = :id ORDER BY invitee_id"), {"id": new_id}).all()
+        assert [tuple(r) for r in invited] == [("nami", "ISSUED"), ("zoro", "ISSUED")]
+        assert conn.scalar(text("SELECT COUNT(*) FROM registration WHERE event_id = :id"), {"id": new_id}) == 0
+    # Copied invitations stay silent until the new draft is published.
+    login(client, "zoro")
+    assert new_id not in {n["eventId"] for n in client.get("/api/state").json()["notifications"]}
+    assert accepted not in {i["id"] for i in client.get("/api/state").json()["invitations"] if i["eventId"] == new_id}
+
+
+def test_repeat_private_event_needs_a_new_code_and_successor_can_repeat(app, client):
+    event_id, code = create_private_event(client)
+    new_id = post(client, f"/events/{event_id}/repeat", expected=201)["id"]
+    draft = next(e for e in client.get("/api/state").json()["events"] if e["id"] == new_id)
+    assert draft["roomCode"] == "" and draft["visibility"] == "PRIVATE_ROOM" and draft["startAt"] is None
+    post(client, "/events", {"values": private_form(code), "publish": False}, 409)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET owner_id = 'nami' WHERE event_id = :id"), {"id": event_id})
+    login(client, "nami")
+    successor_copy = post(client, f"/events/{event_id}/repeat", expected=201)["id"]
+    # The former Owner has no access left to this private event.
+    login(client)
+    post(client, f"/events/{event_id}/repeat", expected=404)
+    post(client, f"/events/{new_id}/repeat", expected=400)
+    login(client, "nami")
+    assert next(e for e in client.get("/api/state").json()["events"] if e["id"] == successor_copy)["createdBy"] == "nami"
+

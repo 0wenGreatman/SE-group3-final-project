@@ -46,6 +46,15 @@ def seed(db, settings):
         for r in source["registrations"]:
             if r["eventId"] in inserted:
                 conn.execute(regs.insert().values(registration_id=r["id"], event_id=r["eventId"], user_id=r["userId"], status=r["status"], registered_at=time(r["appliedAt"])))
+        checks, reviews = db.table("check_in"), db.table("review")
+        for c in source.get("checkIns", []):
+            r = next(x for x in source["registrations"] if x["id"] == c["registrationId"])
+            if r["eventId"] in inserted:
+                conn.execute(checks.insert().values(checkin_id=c["id"], registration_id=r["id"], operator_id=r["userId"], method="SELF", checked_at=time(c["checkedAt"])))
+        for v in source.get("reviews", []):
+            if v["eventId"] in inserted:
+                conn.execute(reviews.insert().values(review_id=v["id"], event_id=v["eventId"], author_id=v["authorId"], checkin_id=v["checkinId"],
+                             rating=v["rating"], text=v["text"], delete_source="NONE", created_at=time(v["createdAt"])))
 
 
 def demo_time(db, settings, event_id, phase):

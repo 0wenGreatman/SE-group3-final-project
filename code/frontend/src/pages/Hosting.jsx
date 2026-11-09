@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import {
   ArrowRight,
   ArrowUpRight,
+  CopyPlus,
   Download,
   Eye,
   KeyRound,
@@ -441,6 +442,7 @@ export function ManageEvent({ id }) {
   const [query, setQuery] = useState("");
   const [review, setReview] = useState(null);
   const [checking, setChecking] = useState(null);
+  const [repeating, setRepeating] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const event = state.events.find((e) => e.id === id);
@@ -486,6 +488,16 @@ export function ManageEvent({ id }) {
               <Pencil size={15} />
               編輯活動
             </a>
+            {event.ownerId === state.user.id && event.publishedAt && (
+              <Button
+                secondary
+                className="compact"
+                onClick={() => setRepeating(true)}
+              >
+                <CopyPlus size={15} />
+                再辦一次
+              </Button>
+            )}
           </div>
         }
       />
@@ -674,6 +686,33 @@ export function ManageEvent({ id }) {
         <ShieldCheck size={15} />
         報名資料僅供本場活動管理；不提供參與者生日。
       </p>
+      {repeating && (
+        <Dialog title="再辦一次" onClose={() => setRepeating(false)}>
+          <p>
+            會建立一份新的草稿，複製名稱、介紹、地點、類型、分類、存取與審核方式、人數上限、共同主辦和指定名單。
+          </p>
+          <p className="muted">
+            活動與報名時間需要重新填寫；私人活動要設定新的房間碼。報名、簽到和評價不會複製，新名單的邀請要到發布後才會通知。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setRepeating(false)}>
+              取消
+            </Button>
+            <Button
+              onClick={async () => {
+                const newId = await run(
+                  () => api.repeatEvent(id),
+                  "已建立新的草稿，請填寫時間後發布",
+                );
+                setRepeating(false);
+                if (newId) go(`/edit/${newId}`);
+              }}
+            >
+              建立草稿
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {checking && (
         <Dialog title="確認人工簽到" onClose={() => setChecking(null)}>
           <p>
