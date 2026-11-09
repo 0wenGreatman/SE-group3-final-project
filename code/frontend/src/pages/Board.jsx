@@ -215,7 +215,7 @@ export function SharingBoard() {
               發表評價
             </Button>
           ) : (
-            <Button secondary onClick={() => go("/login")}>
+            <Button secondary onClick={() => go("/login?next=/board")}>
               登入後發表評價
             </Button>
           )

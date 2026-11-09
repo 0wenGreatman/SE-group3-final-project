@@ -102,7 +102,9 @@ export function AuthPage({ route }) {
         toast("登入成功");
         const next = new URLSearchParams(route.split("?")[1]).get("next");
         go(
-          next && /^\/(events|invitations|checkin)\/[a-zA-Z0-9-]+$/.test(next)
+          next &&
+            (next === "/board" ||
+              /^\/(events|invitations|checkin)\/[a-zA-Z0-9-]+$/.test(next))
             ? next
             : "/",
         );

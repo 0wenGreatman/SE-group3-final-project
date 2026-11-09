@@ -488,7 +488,7 @@ export function ManageEvent({ id }) {
               <Pencil size={15} />
               編輯活動
             </a>
-            {event.ownerId === state.user.id && (
+            {event.ownerId === state.user.id && event.publishedAt && (
               <Button
                 secondary
                 className="compact"
