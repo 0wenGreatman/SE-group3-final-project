@@ -270,6 +270,20 @@ export default function App() {
     };
     document.title = `${titles[route.split("/")[1]?.split("?")[0]] || "活動與揪團"} | JoinPal`;
   }, [route]);
+  // Show notifications as read at once; returns an undo for a failed request.
+  const markReadLocally = (id) => {
+    const before = state;
+    const at = Date.now() + clockOffset.current;
+    setState((s) => ({
+      ...s,
+      notifications: s.notifications.map((n) =>
+        n.userId === s.user?.id && !n.readAt && (!id || n.id === id)
+          ? { ...n, readAt: at }
+          : n,
+      ),
+    }));
+    return () => setState(before);
+  };
   const run = async (fn, success) => {
     try {
       const result = await fn();
@@ -362,7 +376,9 @@ export default function App() {
       </Empty>
     );
   return (
-    <Context.Provider value={{ state, api, refresh, run, toast, now }}>
+    <Context.Provider
+      value={{ state, api, refresh, run, toast, now, markReadLocally }}
+    >
       <Shell route={path}>
         <div key={route}>{page}</div>
       </Shell>

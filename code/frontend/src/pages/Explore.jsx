@@ -946,10 +946,15 @@ export function Registrations() {
   );
 }
 export function Notifications() {
-  const { state, api, run, now } = useApp();
+  const { state, api, run, now, markReadLocally } = useApp();
   const [onlyUnread, setOnlyUnread] = useState(false);
   const mine = state.notifications.filter((n) => n.userId === state.user?.id);
   const rows = mine.filter((n) => !onlyUnread || !n.readAt);
+  // Update the screen first, then confirm with the server (undo on failure).
+  const markRead = async (id, success) => {
+    const undo = markReadLocally(id);
+    if ((await run(() => api.markRead(id), success)) === false) undo();
+  };
   return (
     <>
       <PageTitle
@@ -958,7 +963,7 @@ export function Notifications() {
         action={
           <Button
             secondary
-            onClick={() => run(() => api.markRead(), "通知已全部標為已讀")}
+            onClick={() => markRead(undefined, "通知已全部標為已讀")}
             disabled={!mine.some((n) => !n.readAt)}
           >
             <CheckCheck size={16} />
@@ -1024,7 +1029,7 @@ export function Notifications() {
                     <button
                       className="icon-button"
                       aria-label={`將${n.title}標為已讀`}
-                      onClick={() => run(() => api.markRead(n.id))}
+                      onClick={() => markRead(n.id)}
                     >
                       <Check size={18} />
                     </button>
@@ -1033,7 +1038,7 @@ export function Notifications() {
                     className="icon-button"
                     href={`#/events/${n.eventId}`}
                     aria-label="查看相關活動"
-                    onClick={() => run(() => api.markRead(n.id))}
+                    onClick={() => !n.readAt && markRead(n.id)}
                   >
                     <ArrowUpRight size={18} />
                   </a>
