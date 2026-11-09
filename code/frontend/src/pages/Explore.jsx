@@ -29,6 +29,7 @@ import {
 import {
   ACTIVE,
   CATEGORIES,
+  EXPLORE_STATUSES,
   REGIONS,
   ROOM_CODE_ERROR,
   MINUTE,
@@ -159,18 +160,22 @@ export function Explore() {
     type: "",
     from: "",
     to: "",
+    status: "",
     sort: "date",
   };
   const [filters, setFilters] = useState(defaults);
   const [more, setMore] = useState(false);
   const update = (key, value) => setFilters((f) => ({ ...f, [key]: value }));
-  const events = filterEvents(state.events, filters, now);
+  const events = filterEvents(state.events, filters, now, (e) =>
+    approvedCount(state, e.id),
+  );
   const invalidDates = filters.from && filters.to && filters.from > filters.to;
   const countFilters = [
     filters.region,
     filters.type,
     filters.from,
     filters.to,
+    filters.status,
   ].filter(Boolean).length;
   return (
     <>
@@ -284,7 +289,9 @@ export function Explore() {
             onChange={(e) => update("sort", e.target.value)}
           >
             <option value="date">活動日期：近到遠</option>
+            <option value="dateDesc">活動日期：遠到近</option>
             <option value="newest">發布時間：新到舊</option>
+            <option value="oldest">發布時間：舊到新</option>
           </select>
         </div>
       </div>
@@ -318,6 +325,19 @@ export function Explore() {
             value={filters.to}
             onChange={(e) => update("to", e.target.value)}
           />
+          <Field label="活動狀態" name="filter-status">
+            <select
+              id="filter-status"
+              value={filters.status}
+              onChange={(e) => update("status", e.target.value)}
+            >
+              {EXPLORE_STATUSES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label="活動類型" name="filter-type">
             <select
               id="filter-type"
