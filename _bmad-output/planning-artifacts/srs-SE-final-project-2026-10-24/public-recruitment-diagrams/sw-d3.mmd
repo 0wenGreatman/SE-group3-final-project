@@ -1,0 +1,29 @@
+flowchart LR
+    subgraph H["主辦團隊"]
+        A[修改活動資訊]
+        Z[查看更新結果]
+    end
+    subgraph UI["React／HTTP Adapter"]
+        B[PUT event：完整表單]
+        K[refresh snapshot]
+        X[顯示錯誤]
+    end
+    subgraph S["Service／MySQL"]
+        C[BEGIN；驗有效會員；鎖活動列]
+        D{具管理權且尚可編輯？}
+        E{欄位合法、鎖定值未改、容量足夠？}
+        F{地點或地區異動？}
+        G[查 PENDING／WAITLISTED／APPROVED 收件者]
+        H[同交易寫站內通知、更新活動及分類]
+        I[更新活動及分類]
+        J[COMMIT]
+        R[ROLLBACK]
+    end
+    A --> B --> C --> D
+    D -->|否| R --> X
+    D -->|是| E
+    E -->|否| R
+    E -->|是| F
+    F -->|是| G --> H --> J
+    F -->|否| I --> J
+    J --> K --> Z

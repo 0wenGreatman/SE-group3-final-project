@@ -1,0 +1,51 @@
+flowchart LR
+    subgraph H["主辦團隊"]
+        H1[建立草稿並設定模式]
+        H2[發布活動]
+        H3[開啟工作台處理待審]
+        H4{核准或拒絕？}
+    end
+    subgraph P["訪客／報名會員"]
+        P1[搜尋／篩選／排序公開活動]
+        P2[查看詳情；登入且驗證後確認報名]
+        P3[我的報名／通知查看結果]
+    end
+    subgraph UI["React／HTTP Adapter"]
+        U1[提交活動與刷新 snapshot]
+        U2[瀏覽器 filterEvents]
+        U3[POST registrations]
+        U4[POST review]
+        U5[成功後 refresh；另 15 秒輪詢]
+    end
+    subgraph S["FastAPI／Service／MySQL"]
+        S1[驗權、欄位驗證；交易儲存／發布]
+        S2[回傳可見活動 snapshot]
+        S3{活動列鎖內：身分、OPEN、非主辦、未重複？}
+        S4{審核模式？}
+        S5[寫 PENDING；不占正式容量]
+        S6{已核准＋有效保留小於容量？}
+        S7[寫 APPROVED]
+        S8[寫 WAITLISTED]
+        S9[同交易寫報名者及 Owner 通知並提交]
+        S10{重驗主辦、時窗、PENDING？}
+        S11[寫 REJECTED 與必填原因]
+        S12{鎖內重算容量足夠？}
+        S13[更新 APPROVED 或 WAITLISTED]
+        S14[同交易記審核者／時間、報名者通知並提交]
+        X[回滾並回傳錯誤]
+    end
+    H1 --> H2 --> U1 --> S1 --> S2
+    S2 --> P1 --> U2 --> P2 --> U3 --> S3
+    S3 -->|否| X
+    S3 -->|是| S4
+    S4 -->|Manual| S5 --> S9
+    S4 -->|Auto| S6
+    S6 -->|是| S7 --> S9
+    S6 -->|否| S8 --> S9
+    S9 --> U5 --> P3
+    S5 -.->|待審名單經 snapshot 顯示| H3
+    H3 --> H4 --> U4 --> S10
+    S10 -->|否| X
+    S10 -->|是且拒絕| S11 --> S14
+    S10 -->|是且核准| S12 --> S13 --> S14
+    S14 --> U5

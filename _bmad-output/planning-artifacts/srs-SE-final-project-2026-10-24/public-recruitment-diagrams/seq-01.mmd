@@ -1,0 +1,32 @@
+sequenceDiagram
+    autonumber
+    actor U as 訪客
+    participant UI as AuthPage
+    participant R as HTTP Adapter
+    participant A as FastAPI
+    participant S as Service
+    participant D as domain.py
+    participant DB as MySQL
+    U->>UI: 提交註冊資料
+    UI->>R: register(values)
+    R->>A: POST /api/auth/register
+    A->>A: guard、RegistrationInput、IP 限流
+    A->>S: register(values)
+    S->>D: registration_values：欄位、生日、年齡、密碼
+    D-->>S: 正規化資料或 Problem
+    S->>S: Argon2 雜湊密碼
+    S->>DB: BEGIN；檢查 Email 唯一
+    S->>DB: INSERT user
+    S->>S: issue(VERIFY)：產生 30 分鐘 token
+    S->>DB: INSERT email_verification 與 api_mail_outbox
+    S->>DB: INSERT api_session；COMMIT
+    S->>DB: 獨立限流交易記錄驗證信冷卻
+    S-->>A: Session token
+    A->>S: logout(舊 Cookie Session)
+    A-->>R: 201；Set-Cookie HttpOnly
+    R-->>UI: 成功
+    UI->>R: snapshot()
+    R->>A: GET /api/state
+    A-->>UI: 經 adapter 回傳未驗證會員 snapshot
+    UI-->>U: 前往驗證頁
+    Note over DB,S: 寄信 worker 另次讀取已提交 outbox；不在註冊請求內直接投遞

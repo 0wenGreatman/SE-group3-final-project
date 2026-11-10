@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    actor H as 主辦團隊
+    participant UI as EventEditor
+    participant A as HTTP Adapter／FastAPI
+    participant S as Service
+    participant D as domain.py
+    participant DB as MySQL
+    H->>UI: 修改一般欄位／容量／合法截止
+    UI->>A: PUT /api/events/id，完整 values
+    A->>S: save_event(token, values, publish, id)
+    S->>DB: BEGIN；驗有效會員；鎖 event
+    S->>S: host_ids 與 can_review：主辦權／開始前 30 分鐘
+    S->>DB: 查啟用分類＋原已用分類
+    S->>D: event_values：按完整發布規則驗證
+    S->>S: 比對鎖定欄位；延後截止目前只驗現任 Owner 及 OPEN
+    S->>DB: 查 APPROVED 數與未到期 waitlist_offer 數
+    S->>S: capacity 不低於占用
+    opt location 或 region 改變
+        S->>DB: 查 ACTIVE 報名者
+        loop 每個有效報名者
+            S->>DB: INSERT notification，共用該次 source_event_key
+        end
+    end
+    S->>DB: UPDATE event；重寫分類關聯；COMMIT
+    S-->>UI: event_id；成功後刷新 snapshot
+    UI-->>H: 活動已更新
+    Note over S,DB: 任一 SQL 失敗，活動及通知一併回滾

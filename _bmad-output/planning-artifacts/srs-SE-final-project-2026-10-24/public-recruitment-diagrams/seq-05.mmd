@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    actor U as 訪客／會員
+    participant UI as App／Explore／EventDetail
+    participant R as HTTP Adapter
+    participant A as FastAPI
+    participant S as Service
+    participant DB as MySQL
+    participant D as 前端 domain.js
+    UI->>R: 初始化或 15 秒輪詢 snapshot()
+    R->>A: GET /api/state
+    A->>S: snapshot(cookieToken)
+    S->>DB: BEGIN REPEATABLE READ；查目前使用者與管理關係
+    S->>DB: 可見活動、分類、團隊、人數與必要資料
+    S->>S: _snapshot／public_user 組裝並裁切
+    S->>DB: 結束讀取交易
+    S-->>UI: 經 API／adapter 回傳 snapshot
+    U->>UI: 調整關鍵字／日期／地區／類型／分類／排序
+    UI->>D: filterEvents(state.events, filters, now)
+    D-->>UI: 分類 OR、條件 AND、唯一活動、排序結果
+    UI-->>U: 顯示列表及全部分類
+    U->>UI: 點選活動詳情
+    UI->>UI: 從 state.events 取資料並檢查公開可見
+    UI-->>U: 顯示詳情及報名入口／狀態
+    Note over UI,A: 篩選與開啟詳情沒有專用搜尋／單場詳情 API
