@@ -10,6 +10,7 @@ import {
   validateShare,
   canReview,
   eventStatus,
+  exploreStatus,
   filterEvents,
   taipeiInput,
   timestamp,
@@ -385,4 +386,79 @@ test("邀請在報名截止後顯示為已過期，已回應的維持原狀態",
     "ACCEPTED",
   );
   assert.equal(invitationStatus(issued, undefined, event.endAt), "ISSUED");
+});
+
+test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種排序", () => {
+  const now = Date.parse("2026-12-01T10:00:00+08:00");
+  const hour = 60 * MINUTE;
+  const make = (id, startAt, publishedAt, extra = {}) => ({
+    id,
+    title: id,
+    description: "",
+    location: "",
+    region: "臺北市",
+    type: "SOCIAL",
+    categories: [],
+    visibility: "PUBLIC",
+    status: "PUBLISHED",
+    capacity: 2,
+    approvedCount: 0,
+    publishedAt,
+    startAt,
+    endAt: startAt + 2 * hour,
+    regStartAt: startAt - 72 * hour,
+    regEndAt: startAt - 2 * hour,
+    ...extra,
+  });
+  const events = [
+    make("ended", now - 5 * hour, 1),
+    make("open", now + 48 * hour, 3),
+    make("full", now + 24 * hour, 2, { approvedCount: 2 }),
+    make("soon", now + 200 * hour, 4),
+    make("cancelled", now + 30 * hour, 5, { status: "CANCELLED" }),
+  ];
+  const ids = (filters) => filterEvents(events, filters, now).map((e) => e.id);
+  assert.deepEqual(ids({}), ["full", "cancelled", "open", "soon"]);
+  assert.deepEqual(ids({ status: "ENDED" }), ["ended"]);
+  assert.deepEqual(ids({ status: "OPEN" }), ["open"]);
+  assert.deepEqual(ids({ status: "FULL" }), ["full"]);
+  assert.deepEqual(ids({ status: "SCHEDULED" }), ["soon"]);
+  assert.deepEqual(ids({ status: "CANCELLED" }), ["cancelled"]);
+  assert.equal(ids({ status: "ALL" }).length, 5);
+  assert.deepEqual(ids({ sort: "dateDesc" }), [
+    "soon",
+    "open",
+    "cancelled",
+    "full",
+  ]);
+  assert.deepEqual(ids({ sort: "newest" }), [
+    "cancelled",
+    "soon",
+    "open",
+    "full",
+  ]);
+  assert.deepEqual(ids({ sort: "oldest" }), [
+    "full",
+    "open",
+    "soon",
+    "cancelled",
+  ]);
+  // Times relative to now for the remaining FR-023 statuses.
+  const more = [
+    make("closed", now + 1 * hour, 6),
+    make("checkin", now + 20 * MINUTE, 7),
+    make("ongoing", now - 1 * hour, 8),
+  ];
+  const all = [...events, ...more];
+  const pick = (status) =>
+    filterEvents(all, { status }, now).map((e) => e.id);
+  assert.deepEqual(pick("CLOSED"), ["closed"]);
+  assert.deepEqual(pick("CHECKIN_OPEN"), ["checkin"]);
+  assert.deepEqual(pick("ONGOING"), ["ongoing"]);
+  assert.deepEqual(
+    filterEvents(all, {}, now).map((e) => e.id).sort(),
+    ["cancelled", "checkin", "closed", "full", "ongoing", "open", "soon"],
+  );
+  assert.equal(exploreStatus(events[2], 2, now), "FULL");
+  assert.equal(exploreStatus({ ...events[2], capacity: null }, 2, now), "OPEN");
 });

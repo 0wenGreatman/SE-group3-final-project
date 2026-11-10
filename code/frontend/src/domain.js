@@ -243,7 +243,35 @@ export function validateEvent(values, publish = true) {
     errors.regEndAt = "報名須在活動開始至少 90 分鐘前截止";
   return errors;
 }
-export function filterEvents(events, filters = {}, now = Date.now()) {
+// Explore status filter options (FR-023 statuses; OPEN splits by capacity).
+export const EXPLORE_STATUSES = [
+  ["", "全部（不含已結束）"],
+  ["OPEN", "開放報名中"],
+  ["FULL", "額滿可候補"],
+  ["SCHEDULED", "即將開放報名"],
+  ["CLOSED", "報名截止"],
+  ["CHECKIN_OPEN", "開放簽到"],
+  ["ONGOING", "進行中"],
+  ["ENDED", "已結束"],
+  ["CANCELLED", "已取消"],
+  ["ALL", "全部（含已結束）"],
+];
+export function exploreStatus(event, count, now = Date.now()) {
+  const status = eventStatus(event, now);
+  return status === "OPEN" && isFull(event, count) ? "FULL" : status;
+}
+const SORTS = {
+  date: (a, b) => a.startAt - b.startAt,
+  dateDesc: (a, b) => b.startAt - a.startAt,
+  newest: (a, b) => b.publishedAt - a.publishedAt,
+  oldest: (a, b) => a.publishedAt - b.publishedAt,
+};
+export function filterEvents(
+  events,
+  filters = {},
+  now = Date.now(),
+  countOf = (e) => e.approvedCount ?? 0,
+) {
   return events
     .filter(
       (e) =>
@@ -251,6 +279,13 @@ export function filterEvents(events, filters = {}, now = Date.now()) {
         e.visibility === "PUBLIC" &&
         eventStatus(e, now) !== "TAKEN_DOWN",
     )
+    .filter((e) => {
+      // Ended events stay off Explore unless the status filter asks for them.
+      const status = exploreStatus(e, countOf(e), now);
+      if (filters.status === "ALL") return true;
+      if (!filters.status) return status !== "ENDED";
+      return status === filters.status;
+    })
     .filter(
       (e) =>
         !filters.query ||
@@ -274,8 +309,6 @@ export function filterEvents(events, filters = {}, now = Date.now()) {
     )
     .sort(
       (a, b) =>
-        (filters.sort === "newest"
-          ? b.publishedAt - a.publishedAt
-          : a.startAt - b.startAt) || a.id.localeCompare(b.id),
+        (SORTS[filters.sort] || SORTS.date)(a, b) || a.id.localeCompare(b.id),
     );
 }
