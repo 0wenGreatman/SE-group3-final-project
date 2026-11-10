@@ -90,6 +90,24 @@ email/password and do not authorize Gmail access.
 
 ## Verification and rollback
 
+### Railway client IP and rate limits
+
+The deployment image sets `CLIENT_IP_SOURCE=railway` and starts Uvicorn with
+`--no-proxy-headers`. Application limits use the single, validated `X-Real-IP`
+provided by Railway's HTTP edge, never a client-supplied `X-Forwarded-For` chain.
+IPv6 and IPv4-mapped addresses are canonicalized. Missing, duplicate, or invalid
+edge identities fail closed on rate-limited operations. Local serving defaults
+to `CLIENT_IP_SOURCE=direct` and ignores forwarding headers.
+
+This mode is only for Railway HTTP domains. Do not expose the app through a TCP
+proxy or an alternate ingress that preserves user-supplied `X-Real-IP`. Verify
+edge overwriting after deployment by varying both forwarding headers and checking
+that 16 unknown-email requests still hit the shared 15-per-60-second IP gate.
+Unknown-email requests send no email. Also verify a second real egress IP receives
+an independent quota; a forged header is not a second visitor.
+
+Reference: [Railway request headers](https://docs.railway.com/networking/public-networking/specs-and-limits).
+
 Verified on 2026-11-02:
 
 - Live application deployment `821cc416-560d-46eb-8333-29339c80f39b` succeeded

@@ -10,10 +10,14 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from .config import Settings
+from .client_ip import client_ip
 from .db import Database
-from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput
+from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput, ShareInput
 from .mail import deliver_pending
 from .service import Service
+from .domain import ProfileInput, NameInput, EmailChangeInput
+from .polls import register_poll_routes
+from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
 logger = logging.getLogger(__name__)
@@ -84,12 +88,17 @@ def create_app(settings=None):
     def token(request):
         return request.cookies.get(COOKIE)
 
+    def source_ip(request):
+        return client_ip(request, settings.client_ip_source)
+
     def throttle(request, label, maximum=30):
-        ip = request.client.host if request.client else "unknown"
+        ip = source_ip(request)
         require(service.rate(f"{label}:{ip}", maximum, 300), "操作太頻繁，請稍後再試", 429)
 
     def set_session(response, value):
         response.set_cookie(COOKIE, value, max_age=7 * 86400, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/api")
+
+    register_poll_routes(app, service, token, throttle)
 
     @app.get("/api/health")
     def health():
@@ -103,8 +112,7 @@ def create_app(settings=None):
 
     @app.post("/api/auth/register", status_code=201)
     def register(values: RegistrationInput, request: Request, response: Response):
-        throttle(request, "register", 60)
-        session = service.register(values)
+        session = service.register(values, source_ip(request))
         service.logout(token(request))
         set_session(response, session)
         return {"ok": True}
@@ -125,20 +133,37 @@ def create_app(settings=None):
 
     @app.post("/api/auth/verification-email")
     def verification_email(values: MailInput, request: Request):
-        throttle(request, "mail", 60)
-        service.request_mail(values.email, "VERIFY")
+        service.request_mail(values.email, "VERIFY", source_ip(request))
         return {"message": "若此信箱符合條件，驗證信已排入寄送"}
 
     @app.post("/api/auth/password-email")
     def password_email(values: MailInput, request: Request):
-        throttle(request, "mail", 60)
-        service.request_mail(values.email, "RESET")
+        service.request_mail(values.email, "RESET", source_ip(request))
         return {"message": "若此信箱符合條件，重設信已排入寄送"}
 
     @app.post("/api/auth/verify")
     def verify(values: TokenInput, request: Request):
         throttle(request, "token", 60)
-        service.consume(values.token)
+        return service.consume(values.token, session_token=token(request))
+
+    @app.patch("/api/profile")
+    def update_profile(values: ProfileInput, request: Request):
+        service.update_profile(token(request), values)
+        return {"ok": True}
+
+    @app.get("/api/profiles/{user_id}")
+    def public_profile(user_id: str):
+        return service.profile(user_id)
+
+    @app.patch("/api/account/name")
+    def update_name(values: NameInput, request: Request):
+        service.update_name(token(request), values)
+        return {"ok": True}
+
+    @app.post("/api/account/email-change")
+    def email_change(values: EmailChangeInput, request: Request):
+        throttle(request, "email-change", 30)
+        service.request_email_change(token(request), values, source_ip(request))
         return {"ok": True}
 
     @app.post("/api/auth/reset-password")
@@ -156,6 +181,41 @@ def create_app(settings=None):
     def edit_event(event_id: str, values: EventWrite, request: Request):
         return {"id": service.save_event(token(request), values.values, values.publish, event_id)}
 
+    @app.post("/api/events/{event_id}/room-code")
+    def change_room_code(event_id: str, values: RoomInput, request: Request):
+        throttle(request, "room", 60)
+        service.change_room_code(token(request), event_id, values.code)
+        return {"ok": True}
+
+    @app.post("/api/rooms/verify")
+    def verify_room(values: RoomVerificationInput, request: Request):
+        return service.verify_room(token(request), values.code)
+
+    @app.post("/api/events/{event_id}/invitations/preview")
+    def preview_invitee(event_id: str, values: MemberReference, request: Request):
+        throttle(request, "invite", 60)
+        return service.preview_invitee(token(request), event_id, values.reference)
+
+    @app.post("/api/events/{event_id}/invitations", status_code=201)
+    def invite(event_id: str, values: InviteSelection, request: Request):
+        throttle(request, "invite", 60)
+        return service.invite(token(request), event_id, values.userId)
+
+    @app.post("/api/invitations/{invitation_id}/accept")
+    def accept_invitation(invitation_id: str, request: Request):
+        service.respond_invitation(token(request), invitation_id, "ACCEPTED")
+        return {"ok": True}
+
+    @app.post("/api/invitations/{invitation_id}/decline")
+    def decline_invitation(invitation_id: str, request: Request):
+        service.respond_invitation(token(request), invitation_id, "DECLINED")
+        return {"ok": True}
+
+    @app.post("/api/invitations/{invitation_id}/revoke")
+    def revoke_invitation(invitation_id: str, request: Request):
+        service.revoke_invitation(token(request), invitation_id)
+        return {"ok": True}
+
     @app.post("/api/events/{event_id}/registrations", status_code=201)
     def apply(event_id: str, request: Request):
         return service.apply(token(request), event_id)
@@ -163,6 +223,48 @@ def create_app(settings=None):
     @app.post("/api/registrations/{registration_id}/review")
     def review(registration_id: str, values: ReviewInput, request: Request):
         return {"status": service.review(token(request), registration_id, values.decision, values.reason)}
+
+    @app.post("/api/events/{event_id}/check-in")
+    def check_in_self(event_id: str, request: Request):
+        return service.check_in_self(token(request), event_id)
+
+    @app.post("/api/registrations/{registration_id}/check-in")
+    def check_in_manual(registration_id: str, request: Request):
+        return {"checkedAt": service.check_in_manual(token(request), registration_id)}
+
+    @app.get("/api/board")
+    def board(request: Request):
+        return service.board(token(request))
+
+    @app.post("/api/events/{event_id}/reviews", status_code=201)
+    def create_share(event_id: str, values: ShareInput, request: Request):
+        return {"id": service.create_share(token(request), event_id, values)}
+
+    @app.put("/api/reviews/{review_id}")
+    def update_share(review_id: str, values: ShareInput, request: Request):
+        service.update_share(token(request), review_id, values)
+        return {"ok": True}
+
+    @app.post("/api/reviews/{review_id}/delete")
+    def delete_share(review_id: str, request: Request):
+        service.delete_share(token(request), review_id)
+        return {"ok": True}
+
+    @app.post("/api/events/{event_id}/repeat", status_code=201)
+    def repeat_event(event_id: str, request: Request):
+        return {"id": service.repeat_event(token(request), event_id)}
+
+    @app.get("/api/notifications")
+    def notifications(request: Request):
+        return service.notifications(token(request))
+
+    @app.post("/api/admin/members/lookup")
+    def admin_lookup(values: MemberReference, request: Request):
+        return service.lookup_member(token(request), values.reference)
+
+    @app.patch("/api/admin/members/{user_id}")
+    def admin_correct(user_id: str, values: MemberCorrection, request: Request):
+        return service.correct_member(token(request), user_id, values)
 
     @app.post("/api/notifications/read-all")
     def read_all(request: Request):

@@ -1,25 +1,37 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
 import {
   ArrowRight,
   ArrowUpRight,
+  CopyPlus,
+  Download,
   Eye,
+  KeyRound,
   LoaderCircle,
   Pencil,
   Plus,
   Search,
   ShieldCheck,
+  UserPlus,
   Users,
 } from "lucide-react";
 import {
   CATEGORIES,
+  MINUTE,
   REGIONS,
+  ROOM_CODE_ERROR,
   approvedCount,
+  canCheckIn,
   canEdit,
+  canManageInvitations,
   canReview,
   eventStatus,
   formatTime,
+  isFull,
+  isRoomCode,
   length,
   taipeiInput,
+  validateEvent,
   waitlistRank,
 } from "../domain.js";
 import {
@@ -161,11 +173,278 @@ export function Hosting() {
     </>
   );
 }
+function CheckInQrPanel({ event }) {
+  const [image, setImage] = useState("");
+  const url = `${location.origin}/#/checkin/${event.id}`;
+  useEffect(() => {
+    let current = true;
+    QRCode.toDataURL(url, { width: 320, margin: 1 }).then((data) => {
+      if (current) setImage(data);
+    });
+    return () => {
+      current = false;
+    };
+  }, [url]);
+  return (
+    <section className="qr-panel">
+      {image && <img src={image} alt={`${event.title} 的簽到 QR 碼`} />}
+      <div>
+        <h2>活動簽到 QR</h2>
+        <p>
+          簽到時間：{formatTime(event.startAt - 30 * MINUTE)} 至{" "}
+          {formatTime(event.endAt)}。這段時間由系統固定，不能提早開放。
+        </p>
+        <p className="muted">
+          只有已核准的參與者能用這個 QR 完成簽到，其他人掃了也不會取得資格。
+        </p>
+        {image && (
+          <a
+            className="button secondary compact"
+            href={image}
+            download={`checkin-${event.id}.png`}
+          >
+            <Download size={15} />
+            下載 QR 碼
+          </a>
+        )}
+      </div>
+    </section>
+  );
+}
+function RoomCodePanel({ event }) {
+  const { state, now, api, refresh, toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const canChange =
+    event.ownerId === state.user.id &&
+    event.createdBy === state.user.id &&
+    !!event.publishedAt &&
+    canReview(event, now);
+  const submit = async () => {
+    if (!isRoomCode(code)) {
+      setError(ROOM_CODE_ERROR);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.changeRoomCode(event.id, code.trim());
+      await refresh();
+      toast("房間碼已更新，舊碼已失效");
+      setOpen(false);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="room-panel">
+      <div>
+        <span>房間碼</span>
+        <strong className="tabular">{event.roomCode || "尚未設定"}</strong>
+        <small>把房間碼給夥伴，他們登入後輸入就能查看活動。</small>
+      </div>
+      {canChange && (
+        <Button
+          secondary
+          className="compact"
+          onClick={() => {
+            setCode("");
+            setError("");
+            setOpen(true);
+          }}
+        >
+          <KeyRound size={15} />
+          更換房間碼
+        </Button>
+      )}
+      {open && (
+        <Dialog title="更換房間碼" onClose={() => setOpen(false)}>
+          <p>
+            舊碼會立即失效且不能再使用。待審核、候補中與已核准的人不用重新輸入，其他人需要新碼。
+          </p>
+          <Field
+            label="新的房間碼 *"
+            name="newRoomCode"
+            value={code}
+            errors={{ newRoomCode: error }}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError("");
+            }}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={6}
+            hint="6 位數字，不能與任何用過的房間碼相同"
+            autoFocus
+          />
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setOpen(false)}>
+              取消
+            </Button>
+            <Button onClick={submit} disabled={busy}>
+              確認更換
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+function InvitationPanel({ event }) {
+  const { state, now, api, refresh, toast, run } = useApp();
+  const [email, setEmail] = useState("");
+  const [nickname, setNickname] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [revoking, setRevoking] = useState(null);
+  const rows = state.invitations.filter((i) => i.eventId === event.id);
+  const canManage =
+    event.ownerId === state.user.id &&
+    event.createdBy === state.user.id &&
+    canManageInvitations(event, now);
+  const attempt = async (action) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (failure) {
+      setNickname("");
+      setError(failure.fields?.email || failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const lookup = (e) => {
+    e.preventDefault();
+    attempt(async () =>
+      setNickname(await api.previewInvitee(event.id, email.trim())),
+    );
+  };
+  const send = () =>
+    attempt(async () => {
+      await api.invite(event.id, nickname.id);
+      await refresh();
+      toast(
+        event.publishedAt
+          ? `已邀請 ${nickname.nickname}`
+          : `已將 ${nickname.nickname} 加入名單，發布後才會通知對方`,
+      );
+      setEmail("");
+      setNickname("");
+    });
+  return (
+    <section className="invitation-panel">
+      <h2>邀請名單</h2>
+      {canManage && (
+        <form onSubmit={lookup} noValidate>
+          <Field
+            label="受邀者 Email 或會員 ID"
+            name="inviteEmail"
+            type="text"
+            disabled={busy}
+            autoComplete="off"
+            value={email}
+            errors={{ inviteEmail: error }}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setNickname("");
+              setError("");
+            }}
+            hint="請輸入完整 Email 或會員 ID，確認後邀請會綁定所選帳號。"
+          />
+          {nickname ? (
+            <div className="actions">
+              <span>
+                要邀請 <strong>{nickname.nickname}</strong>（{nickname.id}） 嗎？
+              </span>
+              <Button
+                type="button"
+                className="compact"
+                onClick={send}
+                disabled={busy}
+              >
+                <UserPlus size={15} />
+                確認邀請
+              </Button>
+            </div>
+          ) : (
+            <Button
+              secondary
+              type="submit"
+              className="compact"
+              disabled={busy || !email.trim()}
+            >
+              查詢會員
+            </Button>
+          )}
+        </form>
+      )}
+      {rows.length ? (
+        <ul>
+          {rows.map((row) => {
+            const user = state.users.find((u) => u.id === row.inviteeId);
+            return (
+              <li key={row.id}>
+                <span className="person-cell">
+                  <Avatar user={user} small />
+                  {user?.nickname}
+                </span>
+                <span className="actions">
+                  <Status value={row.status} />
+                  {canManage && ["ISSUED", "ACCEPTED"].includes(row.status) && (
+                    <Button
+                      secondary
+                      className="compact"
+                      onClick={() => setRevoking({ row, user })}
+                    >
+                      撤銷
+                    </Button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="muted">還沒有邀請任何人。</p>
+      )}
+      {revoking && (
+        <Dialog title="撤銷這筆邀請" onClose={() => setRevoking(null)}>
+          <p>
+            撤銷後，{revoking.user?.nickname}
+            會失去這場活動的存取資格，已成立的報名也會取消，並收到站內通知。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setRevoking(null)}>
+              取消
+            </Button>
+            <Button
+              onClick={async () => {
+                await run(
+                  () => api.revokeInvitation(revoking.row.id),
+                  "邀請已撤銷",
+                );
+                setRevoking(null);
+              }}
+            >
+              確認撤銷
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
+}
 export function ManageEvent({ id }) {
   const { state, now, api, run } = useApp();
   const [filter, setFilter] = useState("ALL");
   const [query, setQuery] = useState("");
   const [review, setReview] = useState(null);
+  const [checking, setChecking] = useState(null);
+  const [repeating, setRepeating] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const event = state.events.find((e) => e.id === id);
@@ -211,15 +490,27 @@ export function ManageEvent({ id }) {
               <Pencil size={15} />
               編輯活動
             </a>
+            {event.ownerId === state.user.id && event.publishedAt && (
+              <Button
+                secondary
+                className="compact"
+                onClick={() => setRepeating(true)}
+              >
+                <CopyPlus size={15} />
+                再辦一次
+              </Button>
+            )}
           </div>
         }
       />
       <div className="host-summary">
         <div>
-          <span>已核准 / 容量</span>
+          <span>{event.capacity == null ? "已核准" : "已核准 / 容量"}</span>
           <strong>
             {approvedCount(state, id)}
-            <small>/ {event.capacity} 人</small>
+            <small>
+              {event.capacity == null ? "人" : `/ ${event.capacity} 人`}
+            </small>
           </strong>
         </div>
         <div>
@@ -236,7 +527,19 @@ export function ManageEvent({ id }) {
             <small>人</small>
           </strong>
         </div>
+        <div>
+          <span>已簽到</span>
+          <strong>
+            {all.filter((r) => r.checkedInAt).length}
+            <small>/ {all.filter((r) => r.status === "APPROVED").length} 人</small>
+          </strong>
+        </div>
       </div>
+      {event.publishedAt && <CheckInQrPanel event={event} />}
+      {event.visibility === "PRIVATE_ROOM" && <RoomCodePanel event={event} />}
+      {event.visibility === "INVITATION_ONLY" && (
+        <InvitationPanel event={event} />
+      )}
       {!canReview(event, now) && (
         <Notice>
           目前不能審核報名。簽到開啟後，待審與候補紀錄會保留，但不能再核准。
@@ -280,6 +583,7 @@ export function ManageEvent({ id }) {
                 <th>報名時間</th>
                 <th>狀態</th>
                 <th>審核操作</th>
+                <th>簽到</th>
               </tr>
             </thead>
             <tbody>
@@ -346,6 +650,29 @@ export function ManageEvent({ id }) {
                         </span>
                       )}
                     </td>
+                    <td>
+                      {row.checkedInAt ? (
+                        <>
+                          <Status value="APPROVED">已簽到</Status>
+                          <small className="block muted tabular">
+                            {formatTime(row.checkedInAt)} ·{" "}
+                            {row.checkInMethod === "MANUAL" ? "人工" : "自助"}
+                          </small>
+                        </>
+                      ) : row.status !== "APPROVED" ? (
+                        <span className="muted">—</span>
+                      ) : canCheckIn(event, now) ? (
+                        <Button
+                          secondary
+                          className="compact"
+                          onClick={() => setChecking({ row, user })}
+                        >
+                          人工簽到
+                        </Button>
+                      ) : (
+                        <span className="muted">未簽到</span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -361,12 +688,63 @@ export function ManageEvent({ id }) {
         <ShieldCheck size={15} />
         報名資料僅供本場活動管理；不提供參與者生日。
       </p>
+      {repeating && (
+        <Dialog title="再辦一次" onClose={() => setRepeating(false)}>
+          <p>
+            會建立一份新的草稿，複製名稱、介紹、地點、類型、分類、存取與審核方式、人數上限、共同主辦和指定名單。
+          </p>
+          <p className="muted">
+            活動與報名時間需要重新填寫；私人活動要設定新的房間碼。報名、簽到和評價不會複製，新名單的邀請要到發布後才會通知。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setRepeating(false)}>
+              取消
+            </Button>
+            <Button
+              onClick={async () => {
+                const newId = await run(
+                  () => api.repeatEvent(id),
+                  "已建立新的草稿，請填寫時間後發布",
+                );
+                setRepeating(false);
+                if (newId) go(`/edit/${newId}`);
+              }}
+            >
+              建立草稿
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {checking && (
+        <Dialog title="確認人工簽到" onClose={() => setChecking(null)}>
+          <p>
+            要替 {checking.user?.nickname}
+            記錄簽到嗎？系統會保留操作者與時間，完成後不能取消。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setChecking(null)}>
+              取消
+            </Button>
+            <Button
+              onClick={async () => {
+                await run(
+                  () => api.manualCheckIn(checking.row.id),
+                  "已完成人工簽到",
+                );
+                setChecking(null);
+              }}
+            >
+              確認簽到
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {review && (
         <Dialog
           title={
             review.decision === "REJECTED"
               ? "拒絕這筆報名"
-              : approvedCount(state, id) >= event.capacity
+              : isFull(event, approvedCount(state, id))
                 ? "審核通過並加入候補"
                 : "核准這筆報名"
           }
@@ -375,7 +753,7 @@ export function ManageEvent({ id }) {
           <p>
             {review.decision === "REJECTED"
               ? "請說明原因，報名者會收到這段內容。"
-              : approvedCount(state, id) >= event.capacity
+              : isFull(event, approvedCount(state, id))
                 ? "目前正取已額滿，通過後會加入候補，尚未取得正式名額。"
                 : "確認後即正式加入，系統會傳送站內通知。"}
           </p>
@@ -410,6 +788,8 @@ export function EventEditor({ id }) {
     original
       ? {
           ...original,
+          type: original.type || "SOCIAL",
+          approvalMode: original.approvalMode || "AUTO",
           capacity: original.capacity ?? "",
           ...Object.fromEntries(
             ["startAt", "endAt", "regStartAt", "regEndAt"].map((k) => [
@@ -425,6 +805,8 @@ export function EventEditor({ id }) {
           region: "",
           categories: [],
           type: "SOCIAL",
+          visibility: "PUBLIC",
+          roomCode: "",
           approvalMode: "AUTO",
           capacity: "",
           startAt: "",
@@ -436,6 +818,15 @@ export function EventEditor({ id }) {
   const [errors, setErrors] = useState({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const previewHeading = useRef(null);
+  const publishButton = useRef(null);
+  const previousReviewing = useRef(false);
+  useEffect(() => {
+    if (reviewing) previewHeading.current?.focus();
+    else if (previousReviewing.current) publishButton.current?.focus();
+    previousReviewing.current = reviewing;
+  }, [reviewing]);
   const update = (k, v) => {
     setValues((s) => ({ ...s, [k]: v }));
     setErrors((s) => ({ ...s, [k]: "" }));
@@ -456,6 +847,7 @@ export function EventEditor({ id }) {
       );
       go(publish || original?.publishedAt ? `/events/${eventId}` : "/hosting");
     } catch (e) {
+      setReviewing(false);
       setErrors(e.fields || {});
       setError(e.message);
       requestAnimationFrame(() =>
@@ -483,6 +875,14 @@ export function EventEditor({ id }) {
     errors,
     name: key,
   });
+  if (reviewing) return <><Back href="#/hosting">返回主辦工作台</Back><div className="page-title"><h1 ref={previewHeading} tabIndex={-1}>確認活動資訊</h1><p>請確認以下資訊，正式發布後時間、存取模式與審核方式將鎖定。</p></div>
+    <section className="form-section"><h2>{values.title}</h2><p className="preserve-lines">{values.description}</p>
+      <dl><dt>活動地點</dt><dd>{values.region} · {values.location}</dd><dt>活動類型與分類</dt><dd>{values.type === "SOCIAL" ? "社交揪團" : "正式活動"} · {values.categories.map(id => CATEGORIES.find(c => c.id === id)?.name).join("、")}</dd>
+      <dt>活動時間（台灣時間）</dt><dd>{values.startAt.replace("T", " ")} ～ {values.endAt.replace("T", " ")}</dd><dt>報名期間</dt><dd>{values.regStartAt.replace("T", " ")} ～ {values.regEndAt.replace("T", " ")}</dd>
+      <dt>存取模式</dt><dd>{{ PUBLIC: "公開", PRIVATE_ROOM: "私人房間", INVITATION_ONLY: "指定名單" }[values.visibility]}{values.visibility === "PRIVATE_ROOM" && ` · 房間碼 ${values.roomCode}`}</dd><dt>審核方式與人數</dt><dd>{values.approvalMode === "AUTO" ? "自動核准" : "人工審核"} · {values.visibility === "INVITATION_ONLY" ? "指定名單，不設容量" : `${values.capacity} 人`}</dd></dl>
+      {values.visibility === "INVITATION_ONLY" && <p>邀請名單：{state.invitations.filter(i => i.eventId === id && i.status !== "REVOKED").map(i => state.users.find(u => u.id === i.inviteeId)?.nickname).join("、") || "尚未加入邀請"}</p>}
+      <div className="actions"><Button secondary disabled={busy} onClick={() => setReviewing(false)}>返回編輯</Button><Button disabled={busy} onClick={() => save(true)}>確認資訊並發布</Button></div>
+    </section></>;
   return (
     <>
       <Back href="#/hosting">返回主辦工作台</Back>
@@ -494,12 +894,27 @@ export function EventEditor({ id }) {
             : "一場散步、一次分享，都值得有人一起。"
         }
       />
+      {original?.visibility === "INVITATION_ONLY" ? (
+        <InvitationPanel event={original} />
+      ) : (
+        values.visibility === "INVITATION_ONLY" && (
+          <Notice>
+            先儲存草稿，就能加入邀請名單；活動發布後受邀者才會收到通知。
+          </Notice>
+        )
+      )}
       <div className="editor-layout">
         <form
           className="editor-form"
           onSubmit={(e) => {
             e.preventDefault();
-            save(true);
+            if (locked) save(true);
+            else {
+              const found = validateEvent(values, true);
+              setErrors(found);
+              if (Object.keys(found).length) setError("請先完成必填欄位，再確認發布資訊。");
+              else { setError(""); setReviewing(true); }
+            }
           }}
           noValidate
         >
@@ -548,13 +963,43 @@ export function EventEditor({ id }) {
                   </select>
                 </Field>
                 <Field
-                  label="公開範圍"
+                  label="存取模式 *"
                   name="visibility"
-                  value="公開活動"
-                  readOnly
-                  hint="本階段開放建立 Public 公開活動"
-                />
+                  errors={errors}
+                  hint="發布後不能變更存取模式。"
+                >
+                  <select
+                    id="visibility"
+                    value={values.visibility}
+                    onChange={(e) => update("visibility", e.target.value)}
+                    disabled={locked}
+                  >
+                    <option value="PUBLIC">Public 公開活動</option>
+                    <option value="PRIVATE_ROOM">Private Room 私人房間</option>
+                    <option value="INVITATION_ONLY">
+                      Invitation-only 指定名單
+                    </option>
+                  </select>
+                </Field>
               </div>
+              {values.visibility === "PRIVATE_ROOM" && (
+                <Field
+                  label="六位房間碼 *"
+                  {...bind("roomCode")}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={6}
+                  placeholder="例如 012345"
+                  disabled={
+                    locked || (original && original.createdBy !== state.user.id)
+                  }
+                  hint={
+                    locked
+                      ? "發布後請到活動管理頁更換房間碼"
+                      : "6 位數字，全平台不可重複；儲存後這組碼就會被占用，不會回收。"
+                  }
+                />
+              )}
               <Field
                 label="活動分類 *"
                 name="categories"
@@ -659,13 +1104,15 @@ export function EventEditor({ id }) {
                 />
               </div>
               <div className="form-grid">
-                <Field
-                  label="人數上限 *"
-                  {...bind("capacity")}
-                  inputMode="numeric"
-                  placeholder="例如 12"
-                  hint="1～9,999 人；候補與待審不占正式名額"
-                />
+                {values.visibility !== "INVITATION_ONLY" && (
+                  <Field
+                    label="人數上限 *"
+                    {...bind("capacity")}
+                    inputMode="numeric"
+                    placeholder="例如 12"
+                    hint="1～9,999 人；候補與待審不占正式名額"
+                  />
+                )}
                 <Field label="審核方式 *" name="approvalMode" errors={errors}>
                   <select
                     id="approvalMode"
@@ -679,9 +1126,13 @@ export function EventEditor({ id }) {
                 </Field>
               </div>
               <Notice>
-                {values.approvalMode === "AUTO"
-                  ? "符合資格且有名額即可核准；額滿時加入候補。"
-                  : "報名先進入待審核，不占名額。主辦核准時，依當下名額決定正式加入或候補。"}
+                {values.visibility === "INVITATION_ONLY"
+                  ? values.approvalMode === "AUTO"
+                    ? "受邀者同意邀請後報名，即可直接核准；不設人數上限與候補。"
+                    : "受邀者同意邀請後報名，先進入待審核，由主辦核准；不設人數上限與候補。"
+                  : values.approvalMode === "AUTO"
+                    ? "符合資格且有名額即可核准；額滿時加入候補。"
+                    : "報名先進入待審核，不占名額。主辦核准時，依當下名額決定正式加入或候補。"}
                 發布後不能變更審核方式。
               </Notice>
             </section>
@@ -691,9 +1142,9 @@ export function EventEditor({ id }) {
                   儲存草稿
                 </Button>
               )}
-              <Button type="submit" disabled={busy || disabled}>
+              <Button ref={publishButton} type="submit" disabled={busy || disabled}>
                 {busy && <LoaderCircle className="spin" size={16} />}{" "}
-                {locked ? "儲存變更" : "發布活動"}
+                {locked ? "儲存變更" : "確認發布資訊"}
                 <ArrowUpRight size={17} />
               </Button>
             </div>

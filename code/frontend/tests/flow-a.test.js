@@ -5,8 +5,12 @@ import {
   DEMO_PASSWORD,
   MINUTE,
   approvedCount,
+  canCheckIn,
+  invitationStatus,
+  validateShare,
   canReview,
   eventStatus,
+  exploreStatus,
   filterEvents,
   taipeiInput,
   timestamp,
@@ -320,4 +324,141 @@ test("台灣時間不依瀏覽器時區漂移，非法日期拒絕", () => {
     Date.parse("2026-11-01T00:00:00Z"),
   );
   assert.ok(Number.isNaN(timestamp("2026-02-30T08:00")));
+});
+
+test("私人房間碼須為六位 ASCII 數字，草稿可先不填", () => {
+  const room = { ...form, visibility: "PRIVATE_ROOM" };
+  for (const roomCode of ["", "12345", "1234567", "12a456", "１２３４５６"])
+    assert.ok(validateEvent({ ...room, roomCode }).roomCode, roomCode);
+  assert.equal(validateEvent({ ...room, roomCode: "012345" }).roomCode, undefined);
+  assert.equal(validateEvent({ ...room, roomCode: "" }, false).roomCode, undefined);
+  assert.equal(validateEvent({ ...form, roomCode: "" }).roomCode, undefined);
+});
+
+test("指定名單活動不檢查人數上限", () => {
+  const invite = { ...form, visibility: "INVITATION_ONLY", capacity: "" };
+  assert.equal(validateEvent(invite).capacity, undefined);
+  assert.ok(validateEvent({ ...form, capacity: "" }).capacity);
+});
+
+test("簽到窗口為活動開始前 30 分鐘到活動結束", () => {
+  const startAt = Date.parse("2026-12-01T10:00:00+08:00");
+  const event = {
+    publishedAt: 1,
+    startAt,
+    endAt: startAt + 120 * MINUTE,
+    regStartAt: startAt - 2880 * MINUTE,
+    regEndAt: startAt - 120 * MINUTE,
+  };
+  assert.equal(canCheckIn(event, startAt - 30 * MINUTE - 1), false);
+  assert.equal(canCheckIn(event, startAt - 30 * MINUTE), true);
+  assert.equal(canCheckIn(event, startAt + 60 * MINUTE), true);
+  assert.equal(canCheckIn(event, event.endAt), false);
+  assert.equal(canCheckIn({ ...event, status: "TAKEN_DOWN" }, startAt), false);
+});
+
+test("評價為 1～5 顆整數星，文字最多 300 字且可留空", () => {
+  assert.deepEqual(validateShare({ eventId: "sea", rating: 5, text: "" }), {});
+  assert.ok(validateShare({ eventId: "sea", rating: 0 }).rating);
+  assert.ok(validateShare({ eventId: "sea", rating: 4.5 }).rating);
+  assert.ok(validateShare({ eventId: "", rating: 3 }).eventId);
+  assert.ok(validateShare({ eventId: "sea", rating: 3, text: "好".repeat(301) }).text);
+  assert.deepEqual(validateShare({ rating: 3, text: "好".repeat(300) }, false), {});
+});
+
+
+test("邀請在報名截止後顯示為已過期，已回應的維持原狀態", () => {
+  const startAt = Date.UTC(2026, 11, 1, 10);
+  const event = {
+    publishedAt: 1,
+    status: "PUBLISHED",
+    startAt,
+    endAt: startAt + 120 * MINUTE,
+    regStartAt: startAt - 2 * 24 * 60 * MINUTE,
+    regEndAt: startAt - 120 * MINUTE,
+  };
+  const issued = { status: "ISSUED" };
+  assert.equal(invitationStatus(issued, event, event.regEndAt - 1), "ISSUED");
+  assert.equal(invitationStatus(issued, event, event.regEndAt), "EXPIRED");
+  assert.equal(invitationStatus(issued, event, event.endAt + 1), "EXPIRED");
+  assert.equal(
+    invitationStatus({ status: "ACCEPTED" }, event, event.endAt + 1),
+    "ACCEPTED",
+  );
+  assert.equal(invitationStatus(issued, undefined, event.endAt), "ISSUED");
+});
+
+test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種排序", () => {
+  const now = Date.parse("2026-12-01T10:00:00+08:00");
+  const hour = 60 * MINUTE;
+  const make = (id, startAt, publishedAt, extra = {}) => ({
+    id,
+    title: id,
+    description: "",
+    location: "",
+    region: "臺北市",
+    type: "SOCIAL",
+    categories: [],
+    visibility: "PUBLIC",
+    status: "PUBLISHED",
+    capacity: 2,
+    approvedCount: 0,
+    publishedAt,
+    startAt,
+    endAt: startAt + 2 * hour,
+    regStartAt: startAt - 72 * hour,
+    regEndAt: startAt - 2 * hour,
+    ...extra,
+  });
+  const events = [
+    make("ended", now - 5 * hour, 1),
+    make("open", now + 48 * hour, 3),
+    make("full", now + 24 * hour, 2, { approvedCount: 2 }),
+    make("soon", now + 200 * hour, 4),
+    make("cancelled", now + 30 * hour, 5, { status: "CANCELLED" }),
+  ];
+  const ids = (filters) => filterEvents(events, filters, now).map((e) => e.id);
+  assert.deepEqual(ids({}), ["full", "cancelled", "open", "soon"]);
+  assert.deepEqual(ids({ status: "ENDED" }), ["ended"]);
+  assert.deepEqual(ids({ status: "OPEN" }), ["open"]);
+  assert.deepEqual(ids({ status: "FULL" }), ["full"]);
+  assert.deepEqual(ids({ status: "SCHEDULED" }), ["soon"]);
+  assert.deepEqual(ids({ status: "CANCELLED" }), ["cancelled"]);
+  assert.equal(ids({ status: "ALL" }).length, 5);
+  assert.deepEqual(ids({ sort: "dateDesc" }), [
+    "soon",
+    "open",
+    "cancelled",
+    "full",
+  ]);
+  assert.deepEqual(ids({ sort: "newest" }), [
+    "cancelled",
+    "soon",
+    "open",
+    "full",
+  ]);
+  assert.deepEqual(ids({ sort: "oldest" }), [
+    "full",
+    "open",
+    "soon",
+    "cancelled",
+  ]);
+  // Times relative to now for the remaining FR-023 statuses.
+  const more = [
+    make("closed", now + 1 * hour, 6),
+    make("checkin", now + 20 * MINUTE, 7),
+    make("ongoing", now - 1 * hour, 8),
+  ];
+  const all = [...events, ...more];
+  const pick = (status) =>
+    filterEvents(all, { status }, now).map((e) => e.id);
+  assert.deepEqual(pick("CLOSED"), ["closed"]);
+  assert.deepEqual(pick("CHECKIN_OPEN"), ["checkin"]);
+  assert.deepEqual(pick("ONGOING"), ["ongoing"]);
+  assert.deepEqual(
+    filterEvents(all, {}, now).map((e) => e.id).sort(),
+    ["cancelled", "checkin", "closed", "full", "ongoing", "open", "soon"],
+  );
+  assert.equal(exploreStatus(events[2], 2, now), "FULL");
+  assert.equal(exploreStatus({ ...events[2], capacity: null }, 2, now), "OPEN");
 });

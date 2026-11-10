@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
@@ -14,6 +14,7 @@ import {
   Ellipsis,
   Footprints,
   GraduationCap,
+  LoaderCircle,
   Mail,
   MapPin,
   Mic2,
@@ -28,13 +29,19 @@ import {
 import {
   ACTIVE,
   CATEGORIES,
+  EXPLORE_STATUSES,
   REGIONS,
+  ROOM_CODE_ERROR,
+  MINUTE,
   STATUS,
   approvedCount,
   canReview,
   eventStatus,
   filterEvents,
   formatTime,
+  invitationStatus,
+  isFull,
+  isRoomCode,
   waitlistRank,
 } from "../domain.js";
 import {
@@ -46,6 +53,7 @@ import {
   Field,
   Notice,
   PageTitle,
+  RequireMember,
   Status,
   go,
   images,
@@ -152,18 +160,22 @@ export function Explore() {
     type: "",
     from: "",
     to: "",
+    status: "",
     sort: "date",
   };
   const [filters, setFilters] = useState(defaults);
   const [more, setMore] = useState(false);
   const update = (key, value) => setFilters((f) => ({ ...f, [key]: value }));
-  const events = filterEvents(state.events, filters, now);
+  const events = filterEvents(state.events, filters, now, (e) =>
+    approvedCount(state, e.id),
+  );
   const invalidDates = filters.from && filters.to && filters.from > filters.to;
   const countFilters = [
     filters.region,
     filters.type,
     filters.from,
     filters.to,
+    filters.status,
   ].filter(Boolean).length;
   return (
     <>
@@ -277,7 +289,9 @@ export function Explore() {
             onChange={(e) => update("sort", e.target.value)}
           >
             <option value="date">活動日期：近到遠</option>
+            <option value="dateDesc">活動日期：遠到近</option>
             <option value="newest">發布時間：新到舊</option>
+            <option value="oldest">發布時間：舊到新</option>
           </select>
         </div>
       </div>
@@ -311,6 +325,19 @@ export function Explore() {
             value={filters.to}
             onChange={(e) => update("to", e.target.value)}
           />
+          <Field label="活動狀態" name="filter-status">
+            <select
+              id="filter-status"
+              value={filters.status}
+              onChange={(e) => update("status", e.target.value)}
+            >
+              {EXPLORE_STATUSES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label="活動類型" name="filter-type">
             <select
               id="filter-type"
@@ -352,6 +379,206 @@ export function Explore() {
     </>
   );
 }
+function CheckInAttempt({ id }) {
+  const { state, now, api, refresh } = useApp();
+  const [result, setResult] = useState(null);
+  const started = useRef(false);
+  const event = state.events.find((e) => e.id === id);
+  const attempt = async () => {
+    setResult(null);
+    try {
+      const response = await api.checkIn(id);
+      await refresh();
+      setResult(response);
+    } catch (failure) {
+      setResult({ error: failure.message, code: failure.status });
+    }
+  };
+  useEffect(() => {
+    // The scan itself is the action: run once, without a second confirmation.
+    if (!started.current) {
+      started.current = true;
+      attempt();
+    }
+  }, []);
+  if (!result)
+    return (
+      <p className="checkin-result">
+        <LoaderCircle className="spin" size={18} /> 正在確認簽到資格…
+      </p>
+    );
+  if (result.code === 404)
+    return (
+      <Empty
+        title="找不到這場活動"
+        action={
+          <a href="#/" className="button secondary">
+            返回探索
+          </a>
+        }
+      >
+        活動可能尚未發布，或你沒有這場活動的存取資格。
+      </Empty>
+    );
+  if (result.error)
+    return (
+      <section className="checkin-result">
+        <h1>無法完成簽到</h1>
+        {event && <p className="dialog-event">{event.title}</p>}
+        <Notice error>{result.error}</Notice>
+        {event && now < event.startAt - 30 * MINUTE && (
+          <p>簽到將於 {formatTime(event.startAt - 30 * MINUTE)} 開放。</p>
+        )}
+        <div className="actions">
+          <Button secondary onClick={attempt}>
+            重新確認
+          </Button>
+          {event && (
+            <a className="button secondary" href={`#/events/${id}`}>
+              查看活動
+            </a>
+          )}
+        </div>
+      </section>
+    );
+  return (
+    <section className="checkin-result success">
+      <span className="checkin-icon">
+        <Check size={30} />
+      </span>
+      <h1>{result.status === "ALREADY" ? "你已經簽到過了" : "簽到完成"}</h1>
+      <p className="dialog-event">{event?.title}</p>
+      <p>簽到時間：{formatTime(result.checkedAt, { year: "numeric" })}</p>
+      <a className="button secondary" href={`#/events/${id}`}>
+        查看活動
+      </a>
+    </section>
+  );
+}
+export function CheckInPage({ id }) {
+  const { state } = useApp();
+  if (!state.user)
+    return (
+      <Empty
+        title="登入後完成簽到"
+        action={
+          <Button onClick={() => go(`/login?next=/checkin/${id}`)}>
+            登入 <ArrowRight size={16} />
+          </Button>
+        }
+      >
+        登入後會自動回到這場活動的簽到頁。
+      </Empty>
+    );
+  return (
+    <RequireMember>
+      <CheckInAttempt id={id} />
+    </RequireMember>
+  );
+}
+function InvitationButtons({ invitation }) {
+  const { api, run } = useApp();
+  return (
+    <div className="actions invitation-actions">
+      <Button
+        secondary
+        className="compact"
+        onClick={() =>
+          run(
+            () => api.respondInvitation(invitation.id, "decline"),
+            "已拒絕邀請",
+          )
+        }
+      >
+        拒絕
+      </Button>
+      <Button
+        className="compact"
+        onClick={() =>
+          run(
+            () => api.respondInvitation(invitation.id, "accept"),
+            "已同意邀請，現在可以報名了",
+          )
+        }
+      >
+        同意
+      </Button>
+    </div>
+  );
+}
+export function InvitationLink({ id }) {
+  const { state } = useApp();
+  if (!state.user)
+    return (
+      <Empty
+        title="登入後查看邀請"
+        action={
+          <Button onClick={() => go(`/login?next=/invitations/${id}`)}>
+            登入 <ArrowRight size={16} />
+          </Button>
+        }
+      >
+        邀請綁定受邀者本人的帳號，轉傳給其他帳號無法使用。
+      </Empty>
+    );
+  // Anyone but the invitee gets the same not-found page as a wrong link.
+  const invitation = state.invitations.find((i) => i.id === id);
+  return <EventDetail id={invitation?.eventId} />;
+}
+export function EnterRoom() {
+  const { api, refresh } = useApp();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!isRoomCode(code)) {
+      setError(ROOM_CODE_ERROR);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const target = await api.verifyRoom(code.trim());
+      await refresh();
+      if (target.pollId) go(`/polls/${target.pollId}`);
+      else if (target.eventId) go(`/events/${target.eventId}`);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <PageTitle
+        title="輸入房間碼"
+        subtitle="輸入夥伴給你的六位數房間碼，查看私人活動或時間調查。"
+      />
+      <form className="room-form" onSubmit={submit} noValidate>
+        <Field
+          label="房間碼 *"
+          name="code"
+          value={code}
+          errors={{ code: error }}
+          onChange={(e) => {
+            setCode(e.target.value);
+            setError("");
+          }}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          placeholder="例如 012345"
+          hint="輸入正確只代表可以查看活動，報名是否核准仍依活動規則。"
+          autoFocus
+        />
+        <Button type="submit" disabled={busy}>
+          查看活動 <ArrowRight size={17} />
+        </Button>
+      </form>
+    </>
+  );
+}
 export function EventDetail({ id }) {
   const { state, now, run, api } = useApp();
   const [confirm, setConfirm] = useState(false);
@@ -360,7 +587,6 @@ export function EventDetail({ id }) {
   if (
     !event ||
     !event.publishedAt ||
-    event.visibility !== "PUBLIC" ||
     eventStatus(event, now) === "TAKEN_DOWN"
   )
     return (
@@ -376,14 +602,29 @@ export function EventDetail({ id }) {
       </Empty>
     );
   const count = approvedCount(state, id);
+  const full = isFull(event, count);
   const row = state.registrations.find(
     (r) =>
       r.eventId === id &&
       r.userId === state.user?.id &&
       ACTIVE.includes(r.status),
   );
+  const missedCheckIn =
+    row?.status === "APPROVED" &&
+    !row.checkedInAt &&
+    eventStatus(event, now) === "ENDED";
   const managing = [event.ownerId, ...event.cohostIds].includes(state.user?.id);
   const open = eventStatus(event, now) === "OPEN";
+  const inviteOnly = event.visibility === "INVITATION_ONLY";
+  const invitations = state.invitations.filter(
+    (i) => i.eventId === id && i.inviteeId === state.user?.id,
+  );
+  const issued = invitations.find((i) => i.status === "ISSUED");
+  const expiredInvitation =
+    issued && invitationStatus(issued, event, now) === "EXPIRED";
+  const pendingInvitation = expiredInvitation ? null : issued;
+  const needsInvitation =
+    inviteOnly && !managing && !row && !invitations.some((i) => i.usable);
   const actionLabel = !state.user
     ? "登入後報名"
     : !state.user.verified
@@ -392,13 +633,15 @@ export function EventDetail({ id }) {
         ? "前往管理活動"
         : row
           ? "查看我的報名"
-          : !open
-            ? STATUS[eventStatus(event, now)]
-            : event.approvalMode === "MANUAL"
-              ? "申請報名"
-              : count >= event.capacity
-                ? "加入候補"
-                : "我要參加";
+          : needsInvitation
+            ? "需要有效的邀請"
+            : !open
+              ? STATUS[eventStatus(event, now)]
+              : event.approvalMode === "MANUAL"
+                ? "申請報名"
+                : full
+                  ? "加入候補"
+                  : "我要參加";
   const apply = async () => {
     const result = await run(() => api.apply(id), "報名結果已更新");
     if (result) setConfirm(false);
@@ -416,7 +659,11 @@ export function EventDetail({ id }) {
         <section>
           <div className="detail-heading">
             <Status value={eventStatus(event, now)} />
-            <span className="muted">免費活動</span>
+            <span className="muted">
+              {{ PRIVATE_ROOM: "私人活動", INVITATION_ONLY: "指定名單活動" }[
+                event.visibility
+              ] || "免費活動"}
+            </span>
           </div>
           <h1 className="detail-title">{event.title}</h1>
           <div className="tags">
@@ -462,7 +709,9 @@ export function EventDetail({ id }) {
             <Avatar user={owner} />
             <div>
               <small>這場活動由</small>
-              <h3>{owner?.nickname} 發起</h3>
+              <h3><a href={`#/profiles/${owner?.id}`}>{owner?.nickname}</a> 發起</h3>
+              {owner?.bio && <p className="preserve-lines">{owner.bio}</p>}
+              {owner?.city && <p>{owner.city}</p>}
               <p>一起把喜歡的事，變成生活中的好時光。</p>
             </div>
           </div>
@@ -474,20 +723,28 @@ export function EventDetail({ id }) {
           </div>
           <p>
             {event.approvalMode === "AUTO"
-              ? "自動核准・有名額即加入"
+              ? inviteOnly
+                ? "自動核准・同意邀請後即可加入"
+                : "自動核准・有名額即加入"
               : "人工審核・由主辦確認資格"}
           </p>
           <div className="capacity-big">
             <strong>{count}</strong>
-            <span>/ {event.capacity} 人已加入</span>
+            <span>
+              {event.capacity == null
+                ? "人已加入"
+                : `/ ${event.capacity} 人已加入`}
+            </span>
           </div>
-          <div className="capacity-track">
-            <span
-              style={{
-                width: `${Math.min(100, (count / event.capacity) * 100)}%`,
-              }}
-            />
-          </div>
+          {event.capacity != null && (
+            <div className="capacity-track">
+              <span
+                style={{
+                  width: `${Math.min(100, (count / event.capacity) * 100)}%`,
+                }}
+              />
+            </div>
+          )}
           <div className="registration-meta">
             <span>參加費用</span>
             <strong>免費</strong>
@@ -498,38 +755,65 @@ export function EventDetail({ id }) {
           </div>
           {row && (
             <Notice>
-              <Status value={row.status} />
+              <div className="registration-tags">
+                <Status value={row.status} />
+                {missedCheckIn && <Status value="MISSED">未簽到</Status>}
+              </div>
               <p>
                 {row.status === "WAITLISTED"
                   ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
                   : row.status === "PENDING"
                     ? "申請已送出，請等候主辦審核。"
-                    : "你已正式加入這場活動。"}
+                    : row.checkedInAt
+                      ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
+                      : missedCheckIn
+                        ? "活動已結束，你沒有完成簽到，所以無法發表評價。"
+                        : "你已正式加入這場活動。"}
               </p>
             </Notice>
           )}
-          <Button
-            className="wide"
-            disabled={!open && !row && !managing && !!state.user?.verified}
-            onClick={() =>
-              !state.user
-                ? go(`/login?next=/events/${id}`)
-                : !state.user.verified
-                  ? go("/verify")
-                  : managing
-                    ? go(`/hosting/${id}`)
-                    : row
-                      ? go("/registrations")
-                      : setConfirm(true)
-            }
-          >
-            {actionLabel}
-            <ArrowRight size={17} />
-          </Button>
+          {row?.checkedInAt && eventStatus(event, now) === "ENDED" && (
+            <a className="button secondary wide" href={`#/board?event=${id}`}>
+              到分享討論發表評價
+            </a>
+          )}
+          {expiredInvitation && (
+            <Notice>這份邀請已過期，報名截止後不能再同意或拒絕。</Notice>
+          )}
+          {pendingInvitation ? (
+            <>
+              <Notice>主辦邀請你參加這場活動，同意後才能報名。</Notice>
+              <InvitationButtons invitation={pendingInvitation} />
+            </>
+          ) : (
+            <Button
+              className="wide"
+              disabled={
+                (!open && !row && !managing && !!state.user?.verified) ||
+                needsInvitation
+              }
+              onClick={() =>
+                !state.user
+                  ? go(`/login?next=/events/${id}`)
+                  : !state.user.verified
+                    ? go("/verify")
+                    : managing
+                      ? go(`/hosting/${id}`)
+                      : row
+                        ? go("/registrations")
+                        : setConfirm(true)
+              }
+            >
+              {actionLabel}
+              <ArrowRight size={17} />
+            </Button>
+          )}
           <small className="muted registration-note">
             {managing
               ? "主辦團隊不能報名自己管理的活動。"
-              : "額滿後可候補；以「已核准」為正式加入。"}
+              : inviteOnly
+                ? "指定名單活動不設人數上限與候補。"
+                : "額滿後可候補；以「已核准」為正式加入。"}
           </small>
         </aside>
       </div>
@@ -538,7 +822,7 @@ export function EventDetail({ id }) {
           title={
             event.approvalMode === "MANUAL"
               ? "確認送出報名申請"
-              : count >= event.capacity
+              : full
                 ? "確認加入候補"
                 : "確認參加這場活動"
           }
@@ -548,7 +832,7 @@ export function EventDetail({ id }) {
           <p>
             {event.approvalMode === "MANUAL"
               ? "送出後為待審核，不占正式名額。審核後會透過站內通知告知結果。"
-              : count >= event.capacity
+              : full
                 ? "目前正取已額滿，加入候補不代表正式核准。"
                 : "確認後將自動核准，可在「我的報名」查看結果。"}
           </p>
@@ -617,13 +901,20 @@ export function Registrations() {
             const closed =
               ["PENDING", "WAITLISTED"].includes(row.status) &&
               !canReview(event, now);
+            const missed =
+              row.status === "APPROVED" &&
+              !row.checkedInAt &&
+              eventStatus(event, now) === "ENDED";
             return (
               <article key={row.id} className="registration-row">
                 <img src={images[event.art] || images.custom} alt="" />
                 <div className="registration-info">
-                  <Status value={row.status}>
-                    {closed ? `${STATUS[row.status]}・已關閉` : null}
-                  </Status>
+                  <div className="registration-tags">
+                    <Status value={row.status}>
+                      {closed ? `${STATUS[row.status]}・已關閉` : null}
+                    </Status>
+                    {missed && <Status value="MISSED">未簽到</Status>}
+                  </div>
                   <h2>
                     <a href={`#/events/${event.id}`}>{event.title}</a>
                   </h2>
@@ -639,7 +930,11 @@ export function Registrations() {
                           ? "等待主辦審核，結果會送到通知中心。"
                           : closed
                             ? "已達簽到開啟時間，無法再核准加入。"
-                            : `報名時間：${formatTime(row.appliedAt)}`}
+                            : missed
+                              ? "活動已結束，沒有完成簽到，所以無法發表評價。"
+                              : row.checkedInAt
+                                ? `已簽到：${formatTime(row.checkedInAt)}`
+                                : `報名時間：${formatTime(row.appliedAt)}`}
                   </small>
                 </div>
                 <a
@@ -674,10 +969,15 @@ export function Registrations() {
   );
 }
 export function Notifications() {
-  const { state, api, run } = useApp();
+  const { state, api, run, now, markReadLocally } = useApp();
   const [onlyUnread, setOnlyUnread] = useState(false);
   const mine = state.notifications.filter((n) => n.userId === state.user?.id);
   const rows = mine.filter((n) => !onlyUnread || !n.readAt);
+  // Update the screen first, then confirm with the server (undo on failure).
+  const markRead = async (id, success) => {
+    const settle = markReadLocally(id);
+    settle((await run(() => api.markRead(id), success)) !== false);
+  };
   return (
     <>
       <PageTitle
@@ -686,7 +986,7 @@ export function Notifications() {
         action={
           <Button
             secondary
-            onClick={() => run(() => api.markRead(), "通知已全部標為已讀")}
+            onClick={() => markRead(undefined, "通知已全部標為已讀")}
             disabled={!mine.some((n) => !n.readAt)}
           >
             <CheckCheck size={16} />
@@ -710,50 +1010,72 @@ export function Notifications() {
       </div>
       {rows.length ? (
         <div className="notification-list">
-          {rows.map((n) => (
-            <article
-              className={`notification ${!n.readAt ? "unread" : ""}`}
-              key={n.id}
-            >
-              <span className="notification-symbol">
-                <Bell size={20} />
-              </span>
-              <div>
-                <h2>
-                  {n.title}
-                  {!n.readAt && <span className="unread-dot" />}
-                </h2>
-                <p>{n.body}</p>
-                <small>{formatTime(n.createdAt, { year: "numeric" })}</small>
-              </div>
-              <div className="notification-actions">
-                {!n.readAt && (
-                  <button
+          {rows.map((n) => {
+            const invitation = state.invitations.find(
+              (i) => i.id === n.invitationId,
+            );
+            const shown =
+              invitation &&
+              invitationStatus(
+                invitation,
+                state.events.find((e) => e.id === invitation.eventId),
+                now,
+              );
+            return (
+              <article
+                className={`notification ${!n.readAt ? "unread" : ""}`}
+                key={n.id}
+              >
+                <span className="notification-symbol">
+                  <Bell size={20} />
+                </span>
+                <div>
+                  <h2>
+                    {n.title}
+                    {!n.readAt && <span className="unread-dot" />}
+                  </h2>
+                  <p>{n.body}</p>
+                  {invitation && (
+                    <div className="notification-invitation">
+                      <a href={`#/invitations/${invitation.id}`}>邀請連結</a>
+                      {shown === "ISSUED" ? (
+                        <InvitationButtons invitation={invitation} />
+                      ) : (
+                        <Status value={shown} />
+                      )}
+                    </div>
+                  )}
+                  <small>{formatTime(n.createdAt, { year: "numeric" })}</small>
+                </div>
+                <div className="notification-actions">
+                  {!n.readAt && (
+                    <button
+                      className="icon-button"
+                      aria-label={`將${n.title}標為已讀`}
+                      onClick={() => markRead(n.id)}
+                    >
+                      <Check size={18} />
+                    </button>
+                  )}
+                  <a
                     className="icon-button"
-                    aria-label={`將${n.title}標為已讀`}
-                    onClick={() => run(() => api.markRead(n.id))}
+                    href={`#/events/${n.eventId}`}
+                    aria-label="查看相關活動"
+                    onClick={() => !n.readAt && markRead(n.id)}
                   >
-                    <Check size={18} />
-                  </button>
-                )}
-                <a
-                  className="icon-button"
-                  href={`#/events/${n.eventId}`}
-                  aria-label="查看相關活動"
-                  onClick={() => run(() => api.markRead(n.id))}
-                >
-                  <ArrowUpRight size={18} />
-                </a>
-              </div>
-            </article>
-          ))}
+                    <ArrowUpRight size={18} />
+                  </a>
+                </div>
+              </article>
+            );
+          })}
         </div>
       ) : (
         <Empty
           icon={Bell}
           title={onlyUnread ? "所有消息都看過了" : "目前沒有新消息"}
         >
-          報名結果與活動地點更新，會在這裡通知你。
+          報名結果、活動邀請與地點更新，會在這裡通知你。
         </Empty>
       )}
     </>

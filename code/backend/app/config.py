@@ -10,6 +10,7 @@ load_dotenv(ROOT / ".env")
 
 @dataclass
 class Settings:
+    client_ip_source: str = os.getenv("CLIENT_IP_SOURCE", "direct")
     database_url: str = field(default=os.getenv("DATABASE_URL", ""), repr=False)
     environment: str = os.getenv("APP_ENV", "production")
     dev_tools: bool = os.getenv("DEV_TOOLS", "false").lower() == "true"
@@ -31,6 +32,8 @@ class Settings:
     mailpit_url: str = os.getenv("MAILPIT_URL", "http://127.0.0.1:8025")
 
     def validate(self):
+        if self.client_ip_source not in {"direct", "railway"}:
+            raise ValueError("CLIENT_IP_SOURCE must be direct or railway")
         if self.mail_transport not in {"smtp", "gmail"}:
             raise ValueError("MAIL_TRANSPORT must be smtp or gmail")
         if self.mail_transport == "gmail":

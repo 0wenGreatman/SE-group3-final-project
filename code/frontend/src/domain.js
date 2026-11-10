@@ -45,6 +45,11 @@ export const STATUS = {
   ONGOING: "進行中",
   ENDED: "已結束",
   CANCELLED: "已取消",
+  ISSUED: "等待回應",
+  ACCEPTED: "已同意",
+  DECLINED: "已拒絕",
+  REVOKED: "已撤銷",
+  EXPIRED: "已過期",
   TAKEN_DOWN: "已下架",
   PENDING: "待審核",
   APPROVED: "已核准",
@@ -156,6 +161,32 @@ export function validateRegistration(values, now = Date.now()) {
     errors.birthday = "請填寫有效生日；註冊當日須年滿 18 歲";
   return errors;
 }
+export function validateShare(values, needsEvent = true) {
+  const errors = {};
+  if (needsEvent && !values.eventId) errors.eventId = "請選擇要評價的活動";
+  if (!Number.isInteger(values.rating) || values.rating < 1 || values.rating > 5)
+    errors.rating = "請選擇 1～5 顆星";
+  const error = textError(values.text ?? "", 0, 300, true);
+  if (error) errors.text = error;
+  return errors;
+}
+// Matches the server: an invitation can be answered until registration closes.
+export const invitationStatus = (invitation, event, now = Date.now()) =>
+  invitation.status === "ISSUED" &&
+  event &&
+  !["SCHEDULED", "OPEN"].includes(eventStatus(event, now))
+    ? "EXPIRED"
+    : invitation.status;
+export const canCheckIn = (event, now = Date.now()) =>
+  ["CHECKIN_OPEN", "ONGOING"].includes(eventStatus(event, now));
+export const isFull = (event, count) =>
+  event.capacity != null && count >= event.capacity;
+export const canManageInvitations = (event, now) =>
+  !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
+  (!event.startAt || now < event.startAt - 30 * MINUTE);
+export const ROOM_CODE_ERROR = "房間碼須為 6 位數字";
+export const isRoomCode = (value) =>
+  /^[0-9]{6}$/.test(String(value ?? "").trim());
 export function validateEvent(values, publish = true) {
   const errors = {};
   for (const [key, max, multiline] of [
@@ -186,12 +217,19 @@ export function validateEvent(values, publish = true) {
   )
     errors.categories = "請選擇 1～3 個不同的活動分類";
   if (
+    values.visibility !== "INVITATION_ONLY" &&
     (publish || values.capacity !== "") &&
     (!/^\d+$/.test(String(values.capacity)) ||
       Number(values.capacity) < 1 ||
       Number(values.capacity) > 9999)
   )
     errors.capacity = "人數上限須為 1～9,999 的整數";
+  if (
+    values.visibility === "PRIVATE_ROOM" &&
+    (publish || values.roomCode) &&
+    !isRoomCode(values.roomCode)
+  )
+    errors.roomCode = ROOM_CODE_ERROR;
   const times = {};
   for (const key of ["startAt", "endAt", "regStartAt", "regEndAt"]) {
     times[key] = timestamp(values[key]);
@@ -205,7 +243,35 @@ export function validateEvent(values, publish = true) {
     errors.regEndAt = "報名須在活動開始至少 90 分鐘前截止";
   return errors;
 }
-export function filterEvents(events, filters = {}, now = Date.now()) {
+// Explore status filter options (FR-023 statuses; OPEN splits by capacity).
+export const EXPLORE_STATUSES = [
+  ["", "全部（不含已結束）"],
+  ["OPEN", "開放報名中"],
+  ["FULL", "額滿可候補"],
+  ["SCHEDULED", "即將開放報名"],
+  ["CLOSED", "報名截止"],
+  ["CHECKIN_OPEN", "開放簽到"],
+  ["ONGOING", "進行中"],
+  ["ENDED", "已結束"],
+  ["CANCELLED", "已取消"],
+  ["ALL", "全部（含已結束）"],
+];
+export function exploreStatus(event, count, now = Date.now()) {
+  const status = eventStatus(event, now);
+  return status === "OPEN" && isFull(event, count) ? "FULL" : status;
+}
+const SORTS = {
+  date: (a, b) => a.startAt - b.startAt,
+  dateDesc: (a, b) => b.startAt - a.startAt,
+  newest: (a, b) => b.publishedAt - a.publishedAt,
+  oldest: (a, b) => a.publishedAt - b.publishedAt,
+};
+export function filterEvents(
+  events,
+  filters = {},
+  now = Date.now(),
+  countOf = (e) => e.approvedCount ?? 0,
+) {
   return events
     .filter(
       (e) =>
@@ -213,6 +279,13 @@ export function filterEvents(events, filters = {}, now = Date.now()) {
         e.visibility === "PUBLIC" &&
         eventStatus(e, now) !== "TAKEN_DOWN",
     )
+    .filter((e) => {
+      // Ended events stay off Explore unless the status filter asks for them.
+      const status = exploreStatus(e, countOf(e), now);
+      if (filters.status === "ALL") return true;
+      if (!filters.status) return status !== "ENDED";
+      return status === filters.status;
+    })
     .filter(
       (e) =>
         !filters.query ||
@@ -236,8 +309,6 @@ export function filterEvents(events, filters = {}, now = Date.now()) {
     )
     .sort(
       (a, b) =>
-        (filters.sort === "newest"
-          ? b.publishedAt - a.publishedAt
-          : a.startAt - b.startAt) || a.id.localeCompare(b.id),
+        (SORTS[filters.sort] || SORTS.date)(a, b) || a.id.localeCompare(b.id),
     );
 }

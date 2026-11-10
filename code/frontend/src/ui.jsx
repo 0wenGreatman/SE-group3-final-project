@@ -175,7 +175,10 @@ export function Dialog({ title, onClose, children }) {
   return (
     <dialog
       ref={ref}
-      onCancel={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
@@ -204,7 +207,7 @@ export function RequireMember({ children }) {
         headingLevel={1}
         title={state.user ? "還差一步，驗證你的 Email" : "登入，讓相遇開始"}
         action={
-          <Button onClick={() => go(state.user ? "/verify" : "/login")}>
+          <Button onClick={() => go(state.user ? "/verify" : `/login?next=${encodeURIComponent(location.hash.slice(1).split("?")[0])}`)}>
             {state.user ? "前往驗證" : "登入 / 註冊"}
             <ArrowRight size={16} />
           </Button>

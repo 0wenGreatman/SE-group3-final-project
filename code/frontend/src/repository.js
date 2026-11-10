@@ -15,7 +15,7 @@ export function createRepository() {
           "X-JoinPal-Request": "1",
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(10000),
       });
     } catch {
       throw new Error("無法連線到伺服器，請確認後端服務已啟動後重試。");
@@ -47,6 +47,10 @@ export function createRepository() {
         { email },
       ),
     verify: (token) => request("/auth/verify", { token }),
+    profile: (id) => request(`/profiles/${encodeURIComponent(id)}`),
+    updateProfile: (values) => request("/profile", values, "PATCH"),
+    updateName: (name) => request("/account/name", { name }, "PATCH"),
+    changeEmail: (email, password) => request("/account/email-change", { email, password }),
     resetPassword: (token, password, confirmPassword) =>
       request("/auth/reset-password", { token, password, confirmPassword }),
     saveEvent: async (values, id, publish) => {
@@ -64,8 +68,12 @@ export function createRepository() {
         "endAt",
         "regStartAt",
         "regEndAt",
+        "visibility",
       ];
       const payload = Object.fromEntries(fields.map((k) => [k, values[k]]));
+      payload.roomCode =
+        values.visibility === "PRIVATE_ROOM" ? values.roomCode : "";
+      if (values.visibility === "INVITATION_ONLY") payload.capacity = "";
       const result = await request(
         id ? `/events/${encodeURIComponent(id)}` : "/events",
         { values: payload, publish },
@@ -73,6 +81,38 @@ export function createRepository() {
       );
       return result.id;
     },
+    verifyRoom: (code) => request("/rooms/verify", { code }),
+    polls: () => request("/polls"),
+    poll: (id) => request(`/polls/${encodeURIComponent(id)}`),
+    createPoll: (values) => request("/polls", values),
+    editPoll: (id, values) => request(`/polls/${encodeURIComponent(id)}`, values, "PATCH"),
+    previewPollInvitee: (reference) => request("/polls/invitees/preview", { reference }),
+    replyPoll: (id, slotIds) => request(`/polls/${encodeURIComponent(id)}/reply`, { slotIds, confirmed: true }, "PUT"),
+    respondPollInvitation: (id, action) => request(`/poll-invitations/${encodeURIComponent(id)}/${action}`, {}),
+    convertPoll: (id, slotIds) => request(`/polls/${encodeURIComponent(id)}/convert`, { slotIds }),
+    changeRoomCode: (id, code) =>
+      request(`/events/${encodeURIComponent(id)}/room-code`, { code }),
+    previewInvitee: (id, reference) => request(`/events/${encodeURIComponent(id)}/invitations/preview`, { reference }),
+    invite: (id, userId) => request(`/events/${encodeURIComponent(id)}/invitations`, { userId }),
+    notifications: () => request("/notifications"),
+    lookupMember: (reference) => request("/admin/members/lookup", { reference }),
+    correctMember: (id, values) => request(`/admin/members/${encodeURIComponent(id)}`, values, "PATCH"),
+    respondInvitation: (id, action) =>
+      request(`/invitations/${encodeURIComponent(id)}/${action}`, {}),
+    revokeInvitation: (id) =>
+      request(`/invitations/${encodeURIComponent(id)}/revoke`, {}),
+    checkIn: (id) => request(`/events/${encodeURIComponent(id)}/check-in`, {}),
+    manualCheckIn: (id) =>
+      request(`/registrations/${encodeURIComponent(id)}/check-in`, {}),
+    board: () => request("/board"),
+    createShare: (id, values) =>
+      request(`/events/${encodeURIComponent(id)}/reviews`, values),
+    updateShare: (id, values) =>
+      request(`/reviews/${encodeURIComponent(id)}`, values, "PUT"),
+    deleteShare: (id) =>
+      request(`/reviews/${encodeURIComponent(id)}/delete`, {}),
+    repeatEvent: async (id) =>
+      (await request(`/events/${encodeURIComponent(id)}/repeat`, {})).id,
     apply: (id) =>
       request(`/events/${encodeURIComponent(id)}/registrations`, {}),
     review: (id, decision, reason) =>

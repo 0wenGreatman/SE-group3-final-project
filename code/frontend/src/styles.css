@@ -529,6 +529,8 @@
     color: #816020;
   }
   .status-rejected,
+  .status-expired,
+  .status-missed,
   .status-cancelled,
   .status-taken_down {
     background: #f6e8e3;
@@ -1254,6 +1256,11 @@
     flex: 1;
     min-width: 0;
   }
+  .registration-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .registration-info h2 {
     font-size: 1.25rem;
     margin: 7px 0;
@@ -1312,7 +1319,7 @@
     background: var(--surface);
     border-radius: 20px;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     padding: 24px 0;
     margin-bottom: 30px;
   }
@@ -2395,4 +2402,282 @@
       scroll-behavior: auto !important;
     }
   }
+}
+
+.room-form {
+  max-width: 420px;
+  display: grid;
+  gap: 18px;
+}
+
+.room-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.room-panel > div {
+  display: grid;
+  gap: 4px;
+}
+
+.room-panel span,
+.room-panel small {
+  color: var(--muted);
+}
+
+.room-panel strong {
+  font-size: 1.5rem;
+  letter-spacing: 0.12em;
+}
+
+.invitation-panel {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.invitation-panel h2 {
+  font-size: 1.1rem;
+}
+
+.invitation-panel form {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.invitation-panel form .field {
+  width: min(100%, 420px);
+}
+
+.invitation-panel ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invitation-panel li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.invitation-actions {
+  justify-content: flex-end;
+}
+
+.notification-invitation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.qr-panel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.qr-panel img {
+  width: 148px;
+  height: 148px;
+}
+
+.qr-panel > div {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 8px;
+  justify-items: start;
+}
+
+.qr-panel h2 {
+  font-size: 1.1rem;
+}
+
+.checkin-result {
+  display: grid;
+  max-width: 480px;
+  gap: 14px;
+  justify-items: start;
+  padding: 24px 0;
+}
+
+.checkin-result h1 {
+  font-size: 1.6rem;
+}
+
+.checkin-icon {
+  display: inline-flex;
+  padding: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+
+.share-card {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.share-form {
+  display: grid;
+  gap: 14px;
+  max-width: 560px;
+}
+
+.share-list {
+  display: grid;
+  gap: 16px;
+}
+
+/* The site footer rule also matches this element; reset its spacing. */
+.share-card footer {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.share-card header,
+.share-card footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.share-card h3 {
+  font-size: 1.05rem;
+}
+
+/* Collapsed cards share one height: fixed title, three text lines, one action row. */
+.share-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-title h3,
+.share-title small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-text {
+  --share-line: 1.6em;
+  display: -webkit-box;
+  height: calc(var(--share-line) * 3);
+  margin: 0;
+  overflow: hidden;
+  line-height: var(--share-line);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.share-text.open {
+  display: block;
+  height: auto;
+  -webkit-line-clamp: unset;
+}
+
+.share-more {
+  height: 1.6em;
+  margin-top: -8px;
+}
+
+.share-more button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.share-more button.hidden {
+  visibility: hidden;
+}
+
+/* Matches the compact buttons, so cards with and without them line up. */
+.share-card footer {
+  flex-wrap: nowrap;
+  align-items: center;
+  height: 37px;
+}
+
+.share-card footer small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-card footer .actions {
+  flex: none;
+}
+
+.stars {
+  display: inline-flex;
+  gap: 2px;
+  color: var(--line);
+}
+
+.stars .on,
+.star-picker .on,
+.star-picker .on svg {
+  color: #d99a1e;
+  fill: currentColor;
+}
+
+.star-picker {
+  display: flex;
+  gap: 4px;
+}
+
+.star-picker button {
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.share-hint {
+  margin-bottom: 24px;
+}
+
+.share-rules {
+  margin: 0 0 12px;
+  padding-left: 1.25em;
+  line-height: 1.8;
 }

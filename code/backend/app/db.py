@@ -1,8 +1,20 @@
 from pathlib import Path
 import re
-from sqlalchemy import create_engine, event, MetaData, text
+from sqlalchemy import create_engine, event, inspect, MetaData, text
 
 API_SCHEMA = """
+CREATE TABLE IF NOT EXISTS api_rolling_gate (
+ gate_key CHAR(64) PRIMARY KEY,
+ blocked_until DATETIME NULL,
+ cleanup_after DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX idx_rolling_gate_cleanup(cleanup_after)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS api_rolling_attempt (
+ attempt_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+ gate_key CHAR(64) NOT NULL,
+ occurred_at DATETIME NOT NULL,
+ INDEX(gate_key, occurred_at)
+) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS api_session (
  token_hash CHAR(64) PRIMARY KEY,
  user_id VARCHAR(36) NOT NULL,
@@ -68,6 +80,12 @@ class Database:
                 for statement in API_SCHEMA.split(";"):
                     if statement.strip():
                         conn.exec_driver_sql(statement)
+                # Additive upgrade for databases created before bounded gate cleanup.
+                inspector = inspect(conn)
+                if "cleanup_after" not in {c["name"] for c in inspector.get_columns("api_rolling_gate")}:
+                    conn.exec_driver_sql("ALTER TABLE api_rolling_gate ADD COLUMN cleanup_after DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP")
+                if "idx_rolling_gate_cleanup" not in {i["name"] for i in inspector.get_indexes("api_rolling_gate")}:
+                    conn.exec_driver_sql("CREATE INDEX idx_rolling_gate_cleanup ON api_rolling_gate (cleanup_after)")
                 conn.execute(text("INSERT IGNORE INTO api_schema_migration VALUES ('001_week_one_api', NOW())"))
                 conn.commit()
             finally:

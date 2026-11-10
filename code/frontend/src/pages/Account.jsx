@@ -46,6 +46,7 @@ export function AuthPage({ route }) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [done, setDone] = useState(false);
+  const [verification, setVerification] = useState(null);
   const update = (k, v) => {
     setValues((s) => ({ ...s, [k]: v }));
     setErrors((s) => ({ ...s, [k]: "" }));
@@ -88,7 +89,7 @@ export function AuthPage({ route }) {
         setDone(true);
       } else if (verify) {
         if (token) {
-          await api.verify(token);
+          setVerification(await api.verify(token));
           await refresh();
           setDone(true);
         } else {
@@ -101,7 +102,13 @@ export function AuthPage({ route }) {
         await refresh();
         toast("登入成功");
         const next = new URLSearchParams(route.split("?")[1]).get("next");
-        go(next && /^\/events\/[a-zA-Z0-9-]+$/.test(next) ? next : "/");
+        go(
+          next &&
+            (["/board", "/profile", "/polls", "/hosting", "/registrations", "/notifications", "/room", "/create"].includes(next) ||
+              /^\/(events|invitations|checkin|polls|hosting|edit)\/[a-zA-Z0-9-]+$/.test(next))
+            ? next
+            : "/",
+        );
       }
     } catch (err) {
       setError(err.message);
@@ -134,7 +141,7 @@ export function AuthPage({ route }) {
                   ? "新密碼須與目前密碼不同，完成後請重新登入。"
                   : verify
                     ? done
-                      ? "現在可以報名活動，也能發起自己的相聚。"
+                      ? verification?.sessionMatch === "different" ? "已完成連結所屬帳號的驗證，目前登入的帳號保持不變。" : "連結所屬信箱已完成驗證。"
                       : "點擊驗證信中的連結，完成最後一步。連結在 30 分鐘後到期。"
                     : "登入 JoinPal，把想參加的事變成真的。"}
           </p>
@@ -157,7 +164,9 @@ export function AuthPage({ route }) {
                   ? "密碼已更新，先前的登入已失效。"
                   : "Email 已成功驗證。"}
               </p>
-              <Button onClick={() => go(reset || !state.user ? "/login" : "/")}>
+              {verification?.sessionMatch === "different" && <Notice>這是另一個帳號的驗證連結。目前仍登入 {state.user?.nickname}，不會自動切換帳號。</Notice>}
+              {verification?.sessionMatch === "different" && <Button disabled={busy} onClick={async () => { setBusy(true); try { await api.logout(); await refresh(); go("/login"); } catch (e) { setError(e.message); } finally { setBusy(false); } }}>登出目前帳號，登入已驗證帳號</Button>}
+              <Button secondary={verification?.sessionMatch === "different"} onClick={() => go(reset || !state.user ? "/login" : "/")}>
                 {reset || !state.user ? "前往登入" : "開始探索"}
                 <ArrowRight size={16} />
               </Button>

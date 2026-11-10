@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
 TZ = timezone(timedelta(hours=8))
 ACTIVE = ("PENDING", "WAITLISTED", "APPROVED")
+ROOM_CODE_ERROR = "房間碼須為 6 位數字"
 REGIONS = "臺北市 新北市 桃園市 臺中市 臺南市 高雄市 基隆市 新竹市 嘉義市 新竹縣 苗栗縣 彰化縣 南投縣 雲林縣 嘉義縣 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣 其他地區".split()
 
 
@@ -49,6 +50,12 @@ def email(value):
     return value
 
 
+def room_code_error(value):
+    # G07: ASCII digits only; a string so leading zeros survive.
+    if not re.fullmatch(r"[0-9]{6}", value):
+        return ROOM_CODE_ERROR
+
+
 def password_error(value):
     if not 15 <= len(value) <= 64 or not value.strip():
         return "密碼須為 15～64 字，且不能全部是空白；空格會保留。"
@@ -86,6 +93,21 @@ class ResetInput(TokenInput):
     confirmPassword: StrictStr
 
 
+class ProfileInput(Input):
+    nickname: StrictStr | None = None
+    bio: StrictStr | None = None
+    city: StrictStr | None = None
+
+
+class NameInput(Input):
+    name: StrictStr
+
+
+class EmailChangeInput(Input):
+    password: StrictStr
+    email: StrictStr
+
+
 class EventInput(Input):
     title: StrictStr = ""
     description: StrictStr = ""
@@ -99,6 +121,12 @@ class EventInput(Input):
     endAt: StrictStr = ""
     regStartAt: StrictStr = ""
     regEndAt: StrictStr = ""
+    visibility: StrictStr = "PUBLIC"
+    roomCode: StrictStr = ""
+
+
+class RoomInput(Input):
+    code: StrictStr
 
 
 class EventWrite(Input):
@@ -109,6 +137,22 @@ class EventWrite(Input):
 class ReviewInput(Input):
     decision: StrictStr
     reason: StrictStr = ""
+
+
+class ShareInput(Input):
+    rating: StrictInt
+    text: StrictStr = ""
+
+
+def share_values(values):
+    errors = {}
+    if not 1 <= values.rating <= 5:
+        errors["rating"] = "請選擇 1～5 顆星"
+    if message := text_error(values.text, 0, 300, True):
+        errors["text"] = message
+    if errors:
+        raise Problem(next(iter(errors.values())), 422, errors)
+    return dict(rating=values.rating, text=clean(values.text))
 
 
 def registration_values(values):
@@ -157,7 +201,10 @@ def event_values(values, publish, allowed_categories):
         errors["categories"] = "請選擇 1～3 個有效的活動分類"
     cap = str(values.capacity)
     result["capacity"] = None
-    if publish or cap:
+    if values.visibility == "INVITATION_ONLY":
+        if cap:
+            errors["capacity"] = "指定名單活動不設人數上限"
+    elif publish or cap:
         if not re.fullmatch(r"[0-9]{1,4}", cap) or not 1 <= int(cap) <= 9999:
             errors["capacity"] = "人數上限須為 1～9,999 的整數"
         else:
@@ -179,9 +226,18 @@ def event_values(values, publish, allowed_categories):
         errors["regEndAt"] = "報名結束須晚於報名開始"
     if start and reg_end and reg_end > start - timedelta(minutes=90):
         errors["regEndAt"] = "報名須在活動開始至少 90 分鐘前截止"
+    result["visibility"] = values.visibility
+    code = values.roomCode.strip()
+    if values.visibility not in ("PUBLIC", "PRIVATE_ROOM", "INVITATION_ONLY"):
+        errors["visibility"] = "請選擇有效的存取模式"
+    elif values.visibility == "PRIVATE_ROOM":
+        if publish or code:
+            if message := room_code_error(code):
+                errors["roomCode"] = message
+    elif code:
+        errors["roomCode"] = "只有私人房間活動需要房間碼"
     if errors:
         raise Problem(next(iter(errors.values())), 422, errors)
-    result["visibility"] = "PUBLIC"
     return result, categories
 
 
@@ -199,6 +255,13 @@ def event_status(event, at=None):
     if event["registration_closed_early_at"] or at >= event["registration_end_at"]:
         return "CLOSED"
     return "SCHEDULED" if at < event["registration_start_at"] else "OPEN"
+
+
+def invitation_window_open(event):
+    # Drafts have no times yet; published events close at check-in (FR-029).
+    if event["deleted_at"] or event["status"] in ("CANCELLED", "TAKEN_DOWN"):
+        return False
+    return not event["start_at"] or now() < event["start_at"] - timedelta(minutes=30)
 
 
 def can_review(event):
