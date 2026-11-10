@@ -31,7 +31,7 @@ def main():
         db.engine.dispose()
     os.execvp("uvicorn", ["uvicorn", "app.main:app", "--host", "0.0.0.0",
                          "--port", os.environ.get("PORT", "8080"),
-                         "--workers", "1", "--no-access-log"])
+                         "--workers", "1", "--no-access-log", "--no-proxy-headers"])
 
 
 if __name__ == "__main__":

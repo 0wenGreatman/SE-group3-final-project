@@ -539,9 +539,10 @@ export function EnterRoom() {
     setBusy(true);
     setError("");
     try {
-      const eventId = await api.verifyRoom(code.trim());
+      const target = await api.verifyRoom(code.trim());
       await refresh();
-      go(`/events/${eventId}`);
+      if (target.pollId) go(`/polls/${target.pollId}`);
+      else if (target.eventId) go(`/events/${target.eventId}`);
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -552,7 +553,7 @@ export function EnterRoom() {
     <>
       <PageTitle
         title="輸入房間碼"
-        subtitle="輸入夥伴給你的六位數房間碼，就能查看私人活動並申請報名。"
+        subtitle="輸入夥伴給你的六位數房間碼，查看私人活動或時間調查。"
       />
       <form className="room-form" onSubmit={submit} noValidate>
         <Field
@@ -708,7 +709,9 @@ export function EventDetail({ id }) {
             <Avatar user={owner} />
             <div>
               <small>這場活動由</small>
-              <h3>{owner?.nickname} 發起</h3>
+              <h3><a href={`#/profiles/${owner?.id}`}>{owner?.nickname}</a> 發起</h3>
+              {owner?.bio && <p className="preserve-lines">{owner.bio}</p>}
+              {owner?.city && <p>{owner.city}</p>}
               <p>一起把喜歡的事，變成生活中的好時光。</p>
             </div>
           </div>
@@ -972,8 +975,8 @@ export function Notifications() {
   const rows = mine.filter((n) => !onlyUnread || !n.readAt);
   // Update the screen first, then confirm with the server (undo on failure).
   const markRead = async (id, success) => {
-    const undo = markReadLocally(id);
-    if ((await run(() => api.markRead(id), success)) === false) undo();
+    const settle = markReadLocally(id);
+    settle((await run(() => api.markRead(id), success)) !== false);
   };
   return (
     <>

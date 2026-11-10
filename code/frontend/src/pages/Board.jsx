@@ -244,7 +244,7 @@ export function SharingBoard() {
                       : share.event.visibility === "PRIVATE_ROOM"
                         ? "私人活動・"
                         : "指定名單活動・"}
-                    {share.event.hostNickname} 發起
+                    <a href={`#/profiles/${share.event.hostId}`}>{share.event.hostNickname}</a> 發起
                   </small>
                 </div>
                 <Stars value={share.rating} />

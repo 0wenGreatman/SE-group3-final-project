@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   ArrowRight,
@@ -31,6 +31,7 @@ import {
   isRoomCode,
   length,
   taipeiInput,
+  validateEvent,
   waitlistRank,
 } from "../domain.js";
 import {
@@ -324,12 +325,12 @@ function InvitationPanel({ event }) {
   };
   const send = () =>
     attempt(async () => {
-      await api.invite(event.id, email.trim());
+      await api.invite(event.id, nickname.id);
       await refresh();
       toast(
         event.publishedAt
-          ? `已邀請 ${nickname}`
-          : `已將 ${nickname} 加入名單，發布後才會通知對方`,
+          ? `已邀請 ${nickname.nickname}`
+          : `已將 ${nickname.nickname} 加入名單，發布後才會通知對方`,
       );
       setEmail("");
       setNickname("");
@@ -340,9 +341,10 @@ function InvitationPanel({ event }) {
       {canManage && (
         <form onSubmit={lookup} noValidate>
           <Field
-            label="受邀者 Email"
+            label="受邀者 Email 或會員 ID"
             name="inviteEmail"
-            type="email"
+            type="text"
+            disabled={busy}
             autoComplete="off"
             value={email}
             errors={{ inviteEmail: error }}
@@ -351,12 +353,12 @@ function InvitationPanel({ event }) {
               setNickname("");
               setError("");
             }}
-            hint="請輸入完整 Email，邀請只會綁定這個帳號。"
+            hint="請輸入完整 Email 或會員 ID，確認後邀請會綁定所選帳號。"
           />
           {nickname ? (
             <div className="actions">
               <span>
-                要邀請 <strong>{nickname}</strong> 嗎？
+                要邀請 <strong>{nickname.nickname}</strong>（{nickname.id}） 嗎？
               </span>
               <Button
                 type="button"
@@ -786,6 +788,8 @@ export function EventEditor({ id }) {
     original
       ? {
           ...original,
+          type: original.type || "SOCIAL",
+          approvalMode: original.approvalMode || "AUTO",
           capacity: original.capacity ?? "",
           ...Object.fromEntries(
             ["startAt", "endAt", "regStartAt", "regEndAt"].map((k) => [
@@ -814,6 +818,15 @@ export function EventEditor({ id }) {
   const [errors, setErrors] = useState({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const previewHeading = useRef(null);
+  const publishButton = useRef(null);
+  const previousReviewing = useRef(false);
+  useEffect(() => {
+    if (reviewing) previewHeading.current?.focus();
+    else if (previousReviewing.current) publishButton.current?.focus();
+    previousReviewing.current = reviewing;
+  }, [reviewing]);
   const update = (k, v) => {
     setValues((s) => ({ ...s, [k]: v }));
     setErrors((s) => ({ ...s, [k]: "" }));
@@ -834,6 +847,7 @@ export function EventEditor({ id }) {
       );
       go(publish || original?.publishedAt ? `/events/${eventId}` : "/hosting");
     } catch (e) {
+      setReviewing(false);
       setErrors(e.fields || {});
       setError(e.message);
       requestAnimationFrame(() =>
@@ -861,6 +875,14 @@ export function EventEditor({ id }) {
     errors,
     name: key,
   });
+  if (reviewing) return <><Back href="#/hosting">返回主辦工作台</Back><div className="page-title"><h1 ref={previewHeading} tabIndex={-1}>確認活動資訊</h1><p>請確認以下資訊，正式發布後時間、存取模式與審核方式將鎖定。</p></div>
+    <section className="form-section"><h2>{values.title}</h2><p className="preserve-lines">{values.description}</p>
+      <dl><dt>活動地點</dt><dd>{values.region} · {values.location}</dd><dt>活動類型與分類</dt><dd>{values.type === "SOCIAL" ? "社交揪團" : "正式活動"} · {values.categories.map(id => CATEGORIES.find(c => c.id === id)?.name).join("、")}</dd>
+      <dt>活動時間（台灣時間）</dt><dd>{values.startAt.replace("T", " ")} ～ {values.endAt.replace("T", " ")}</dd><dt>報名期間</dt><dd>{values.regStartAt.replace("T", " ")} ～ {values.regEndAt.replace("T", " ")}</dd>
+      <dt>存取模式</dt><dd>{{ PUBLIC: "公開", PRIVATE_ROOM: "私人房間", INVITATION_ONLY: "指定名單" }[values.visibility]}{values.visibility === "PRIVATE_ROOM" && ` · 房間碼 ${values.roomCode}`}</dd><dt>審核方式與人數</dt><dd>{values.approvalMode === "AUTO" ? "自動核准" : "人工審核"} · {values.visibility === "INVITATION_ONLY" ? "指定名單，不設容量" : `${values.capacity} 人`}</dd></dl>
+      {values.visibility === "INVITATION_ONLY" && <p>邀請名單：{state.invitations.filter(i => i.eventId === id && i.status !== "REVOKED").map(i => state.users.find(u => u.id === i.inviteeId)?.nickname).join("、") || "尚未加入邀請"}</p>}
+      <div className="actions"><Button secondary disabled={busy} onClick={() => setReviewing(false)}>返回編輯</Button><Button disabled={busy} onClick={() => save(true)}>確認資訊並發布</Button></div>
+    </section></>;
   return (
     <>
       <Back href="#/hosting">返回主辦工作台</Back>
@@ -886,7 +908,13 @@ export function EventEditor({ id }) {
           className="editor-form"
           onSubmit={(e) => {
             e.preventDefault();
-            save(true);
+            if (locked) save(true);
+            else {
+              const found = validateEvent(values, true);
+              setErrors(found);
+              if (Object.keys(found).length) setError("請先完成必填欄位，再確認發布資訊。");
+              else { setError(""); setReviewing(true); }
+            }
           }}
           noValidate
         >
@@ -1114,9 +1142,9 @@ export function EventEditor({ id }) {
                   儲存草稿
                 </Button>
               )}
-              <Button type="submit" disabled={busy || disabled}>
+              <Button ref={publishButton} type="submit" disabled={busy || disabled}>
                 {busy && <LoaderCircle className="spin" size={16} />}{" "}
-                {locked ? "儲存變更" : "發布活動"}
+                {locked ? "儲存變更" : "確認發布資訊"}
                 <ArrowUpRight size={17} />
               </Button>
             </div>
