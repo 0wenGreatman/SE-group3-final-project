@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from .config import Settings
+from .client_ip import client_ip
 from .db import Database
 from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput, ShareInput
 from .mail import deliver_pending
@@ -88,10 +89,10 @@ def create_app(settings=None):
         return request.cookies.get(COOKIE)
 
     def source_ip(request):
-        return request.client.host if request.client else "unknown"
+        return client_ip(request, settings.client_ip_source)
 
     def throttle(request, label, maximum=30):
-        ip = request.client.host if request.client else "unknown"
+        ip = source_ip(request)
         require(service.rate(f"{label}:{ip}", maximum, 300), "操作太頻繁，請稍後再試", 429)
 
     def set_session(response, value):

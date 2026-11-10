@@ -263,6 +263,18 @@ def test_mail_unknown_quota_shared_ip_uniform_rejection_and_exact_expiry(app, cl
     post(client, "/auth/password-email", {"email": "unknown@example.com"})
 
 
+def test_railway_ip_quota_separates_visitors_and_ignores_xff(app, client, monkeypatch):
+    monkeypatch.setattr(app.state.settings, "client_ip_source", "railway")
+    for i in range(16):
+        response = client.post("/api/auth/password-email", json={"email": "no-railway-user@example.com"},
+                               headers={"X-Real-IP": "203.0.113.7", "X-Forwarded-For": f"198.51.100.{i}"})
+        assert response.status_code == (200 if i < 15 else 429)
+    response = client.post("/api/auth/password-email", json={"email": "no-railway-user@example.com"},
+                           headers={"X-Real-IP": "203.0.113.8"})
+    assert response.status_code == 200
+    post(client, "/auth/password-email", {"email": "no-railway-user@example.com"}, 503)
+
+
 def test_unknown_email_quota_rolls_back_registration_and_purposes_are_separate(app, client, clock):
     values = registration()
     post(client, "/auth/verification-email", {"email": values["email"].upper()})
