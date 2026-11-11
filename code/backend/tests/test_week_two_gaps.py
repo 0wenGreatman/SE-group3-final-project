@@ -263,14 +263,17 @@ def test_mail_unknown_quota_shared_ip_uniform_rejection_and_exact_expiry(app, cl
     post(client, "/auth/password-email", {"email": "unknown@example.com"})
 
 
-def test_railway_ip_quota_separates_visitors_and_ignores_xff(app, client, monkeypatch):
-    monkeypatch.setattr(app.state.settings, "client_ip_source", "railway")
+@pytest.mark.parametrize("source", ["railway", "cloud-run"])
+def test_edge_ip_quota_separates_visitors_and_ignores_spoofed_prefixes(app, client, monkeypatch, source):
+    monkeypatch.setattr(app.state.settings, "client_ip_source", source)
     for i in range(16):
+        forwarded = f"198.51.100.{i}" + (", 203.0.113.7" if source == "cloud-run" else "")
         response = client.post("/api/auth/password-email", json={"email": "no-railway-user@example.com"},
-                               headers={"X-Real-IP": "203.0.113.7", "X-Forwarded-For": f"198.51.100.{i}"})
+                               headers={"X-Real-IP": "203.0.113.7", "X-Forwarded-For": forwarded})
         assert response.status_code == (200 if i < 15 else 429)
+    headers = {"X-Real-IP": "203.0.113.8"} if source == "railway" else {"X-Forwarded-For": "spoof, 203.0.113.8"}
     response = client.post("/api/auth/password-email", json={"email": "no-railway-user@example.com"},
-                           headers={"X-Real-IP": "203.0.113.8"})
+                           headers=headers)
     assert response.status_code == 200
     post(client, "/auth/password-email", {"email": "no-railway-user@example.com"}, 503)
 

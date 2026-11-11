@@ -80,3 +80,5 @@ $RECYCLE.BIN/
 /output/playwright/
 /output/joinpal-public-*/
 /output/joinpal-app-*/
+# Local GCP provisioning helpers, rendered manifests and acceptance artifacts
+/output/gcp-*
