@@ -1,0 +1,10 @@
+# Replace __IMAGE_URI__ and submit only deploy/app/package.mjs output.
+# Supply the dedicated build service account and source bucket on the CLI.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '__IMAGE_URI__', '.']
+images:
+  - '__IMAGE_URI__'
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1200s
