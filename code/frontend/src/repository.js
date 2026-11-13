@@ -127,6 +127,8 @@ export function createRepository() {
         decision,
         note,
       }),
+    respondOffer: (id, action) =>
+      request(`/offers/${encodeURIComponent(id)}/${action}`, {}),
     repeatEvent: async (id) =>
       (await request(`/events/${encodeURIComponent(id)}/repeat`, {})).id,
     apply: (id) =>

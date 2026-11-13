@@ -592,6 +592,9 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
                 conn.execute(table.insert().values(**data, event_id=event_id, owner_id=user["user_id"], created_by=user["user_id"]))
             if categories:
                 conn.execute(links.insert(), [dict(event_id=event_id, category_id=c) for c in categories])
+            if existing and existing["published_at"] and data["capacity"] != existing["capacity"]:
+                # A raised capacity frees seats for the waitlist (FR-037).
+                self.promote(conn, conn.execute(select(table).where(table.c.event_id == event_id)).mappings().one())
             self.sync_room_code(conn, user, event_id, existing, data["visibility"], values.roomCode.strip())
             if publish and data["visibility"] == "INVITATION_ONLY" and not (existing and existing["published_at"]):
                 # Invitees added to the draft only hear about it now.
@@ -666,6 +669,7 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
         rows = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings()
         return [dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
                      invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
+                     offerId=n["source_event_key"].removeprefix("offer:") if n["source_event_key"].startswith("offer:") else None,
                      createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in rows]
 
     def public_user(self, user, private=False, self_view=False):
@@ -726,6 +730,9 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
         cancel_requests = self.t("cancellation_request")
         request_rows = conn.execute(select(cancel_requests).where(cancel_requests.c.registration_id.in_(
             [r["registration_id"] for r in own_rows]))).mappings().all()
+        waitlist_offers = self.t("waitlist_offer")
+        offer_rows = conn.execute(select(waitlist_offers).where(waitlist_offers.c.event_id.in_(event_ids), or_(
+            waitlist_offers.c.invitee_id == user_id, waitlist_offers.c.event_id.in_(managed)))).mappings().all() if user else []
         notifications = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings().all() if user else []
         return dict(
             source="api", serverTime=millis(now()), user=self.public_user(user, self_view=True) if user else None,
@@ -749,10 +756,14 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
             cancellationRequests=[dict(id=q["request_id"], registrationId=q["registration_id"], status=q["status"], reason=q["request_reason"] or "",
                                        note=q["review_note"] or "", requestedAt=millis(q["requested_at"]), deadlineAt=millis(q["deadline_at"]),
                                        resolvedAt=millis(q["resolved_at"])) for q in request_rows],
+            offers=[dict(id=o["offer_id"], eventId=o["event_id"], inviteeId=o["invitee_id"], registrationId=o["registration_id"],
+                         type=o["offer_type"], manual=o["issued_by"] is not None, status=o["status"], issuedAt=millis(o["issued_at"]),
+                         expiresAt=millis(o["expires_at"]), resolvedAt=millis(o["resolved_at"])) for o in offer_rows],
             invitations=[dict(id=i["invitation_id"], eventId=i["event_id"], inviteeId=i["invitee_id"], status=i["status"], issuedAt=millis(i["issued_at"]),
                               usable=i["status"] == "ACCEPTED" and i["invitation_id"] not in used) for i in invitation_rows],
             notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
                                 invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
+                                offerId=n["source_event_key"].removeprefix("offer:") if n["source_event_key"].startswith("offer:") else None,
                                 createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in notifications],
             devTools=self.settings.dev_tools, demoAccounts=DEMO_ACCOUNTS if self.settings.dev_tools else [],
             mailpitUrl=self.settings.mailpit_url if self.settings.dev_tools else None,

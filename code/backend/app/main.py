@@ -251,6 +251,14 @@ def create_app(settings=None):
     def review_cancel_request(request_id: str, values: CancelDecisionInput, request: Request):
         return {"status": service.resolve_cancel_request(token(request), request_id, values)}
 
+    @app.post("/api/offers/{offer_id}/accept")
+    def accept_offer(offer_id: str, request: Request):
+        return {"status": service.respond_offer(token(request), offer_id, True)}
+
+    @app.post("/api/offers/{offer_id}/decline")
+    def decline_offer(offer_id: str, request: Request):
+        return {"status": service.respond_offer(token(request), offer_id, False)}
+
     @app.post("/api/events/{event_id}/check-in")
     def check_in_self(event_id: str, request: Request):
         return service.check_in_self(token(request), event_id)

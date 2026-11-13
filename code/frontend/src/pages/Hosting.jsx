@@ -514,6 +514,13 @@ export function ManageEvent({ id }) {
       (q) => q.registrationId === row.id && q.status === "PENDING",
     );
   const openRequests = all.filter(requestOf).length;
+  const heldOffer = (row) =>
+    (state.offers || []).find(
+      (o) =>
+        o.registrationId === row.id &&
+        o.status === "OFFERED" &&
+        now < o.expiresAt,
+    );
   const submitCancelReview = async () => {
     const note = reviewNote.trim();
     if ((cancelReview.decision === "REJECTED" && !note) || length(note) > 500) {
@@ -747,11 +754,17 @@ export function ManageEvent({ id }) {
                     <td className="tabular">{formatTime(row.appliedAt)}</td>
                     <td>
                       <Status value={row.status} />
-                      {row.status === "WAITLISTED" && (
-                        <small className="block muted">
-                          順位 {waitlistRank(state, row)}
-                        </small>
-                      )}
+                      {row.status === "WAITLISTED" &&
+                        (heldOffer(row) ? (
+                          <small className="block muted">
+                            名額保留中・{formatTime(heldOffer(row).expiresAt)}{" "}
+                            前回覆
+                          </small>
+                        ) : (
+                          <small className="block muted">
+                            順位 {waitlistRank(state, row)}
+                          </small>
+                        ))}
                     </td>
                     <td>
                       {requestOf(row) ? (

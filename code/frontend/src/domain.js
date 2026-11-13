@@ -50,6 +50,7 @@ export const STATUS = {
   DECLINED: "已拒絕",
   REVOKED: "已撤銷",
   EXPIRED: "已過期",
+  OFFERED: "遞補邀請中",
   TAKEN_DOWN: "已下架",
   PENDING: "待審核",
   APPROVED: "已核准",
@@ -135,6 +136,15 @@ export function cancelMode(event, row, request, now = Date.now()) {
   if (now >= eventDayStart(event)) return "DAY";
   return now < event.startAt - 48 * 60 * MINUTE ? "FREE" : "REQUEST";
 }
+// A waitlist or manual join offer the user can still answer (FR-071, FR-072).
+export const openOffer = (state, eventId, userId, now = Date.now()) =>
+  (state.offers || []).find(
+    (o) =>
+      o.eventId === eventId &&
+      o.inviteeId === userId &&
+      o.status === "OFFERED" &&
+      now < o.expiresAt,
+  );
 export const canEdit = (event, now = Date.now()) =>
   !event.publishedAt || canReview(event, now);
 export const approvedCount = (state, eventId) =>

@@ -10,6 +10,7 @@ import {
   canCheckIn,
   canCloseEarly,
   hostTab,
+  openOffer,
   invitationStatus,
   validateShare,
   canReview,
@@ -527,4 +528,14 @@ test("取消報名：48 小時前自由取消、48 小時內申請、當天與�
   assert.equal(cancelMode(event, { status: "CANCELLED" }, null, midnight - 1), null);
   assert.equal(cancelMode({ ...event, status: "CANCELLED" }, approved, null, midnight - 1), null);
   assert.equal(cancelMode(event, { ...approved, checkedInAt: 1 }, null, startAt - 50 * hour), null);
+});
+
+test("遞補邀請只在本人、有效期限內且尚未回覆時可以回覆", () => {
+  const offer = { id: "o1", eventId: "e1", inviteeId: "nami", status: "OFFERED", expiresAt: 1000 };
+  const state = { offers: [offer, { ...offer, id: "o2", eventId: "e2", status: "DECLINED" }] };
+  assert.equal(openOffer(state, "e1", "nami", 999), offer);
+  assert.equal(openOffer(state, "e1", "nami", 1000), undefined);
+  assert.equal(openOffer(state, "e1", "zoro", 999), undefined);
+  assert.equal(openOffer(state, "e2", "nami", 999), undefined);
+  assert.equal(openOffer({}, "e1", "nami", 999), undefined);
 });

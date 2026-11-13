@@ -3,7 +3,7 @@ from datetime import timedelta
 import uuid
 import pytest
 from sqlalchemy import text
-from app.domain import now
+from app.domain import now, TZ
 from test_api import app, client, fresh_rate_limits, post, login, create_event
 
 MODULES = ("app.service", "app.gaps", "app.domain", "app.account", "app.polls", "app.hosting", "app.registrations")
@@ -183,3 +183,195 @@ def test_cancelled_event_closes_pending_requests(app, client, clock):
     assert scalar(app, "SELECT status FROM cancellation_request WHERE registration_id=:id", id=registration_id) == "CLOSED"
     login(client, "zoro")
     cancel(client, registration_id, REASON, expected=400)
+
+
+# ---------- Waitlist promotion (FR-035～037, FR-040, FR-071) ----------
+
+def offers_of(client, event_id):
+    return [o for o in state(client)["offers"] if o["eventId"] == event_id]
+
+
+def open_offer(client, event_id):
+    return next((o for o in offers_of(client, event_id) if o["status"] == "OFFERED"), None)
+
+
+def full_event(client, mode="AUTO"):
+    """Capacity 1: zoro holds the seat, nami and sanji wait in that order."""
+    event_id = create_event(client, mode, capacity=1)
+    seat = registered(client, event_id)
+    nami = registered(client, event_id, "nami")
+    sanji = registered(client, event_id, "sanji")
+    # Same-second registrations tie-break on ID; spread them so the queue order is explicit.
+    with client.app.state.db.engine.begin() as conn:
+        for offset, rid in enumerate((seat, nami, sanji)):
+            conn.execute(text("UPDATE registration SET registered_at = registered_at - INTERVAL :s SECOND WHERE registration_id=:id"),
+                         {"s": 10 - offset, "id": rid})
+    return event_id, seat, nami, sanji
+
+
+def test_freed_seat_is_offered_to_the_first_waitlisted_and_reserved(app, client, clock):
+    event_id, seat, nami, sanji = full_event(client)
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(days=3))
+    cancel(client, seat)
+    login(client, "nami")
+    offer = open_offer(client, event_id)
+    assert offer["registrationId"] == nami and not offer["manual"]
+    assert offer["expiresAt"] - offer["issuedAt"] == 12 * 3600 * 1000
+    assert any(n["offerId"] == offer["id"] for n in state(client)["notifications"])
+    login(client, "sanji")
+    assert open_offer(client, event_id) is None
+    # The offer reserves the seat: approved + reserved never exceeds capacity.
+    assert scalar(app, "SELECT COUNT(*) FROM waitlist_offer WHERE event_id=:id AND resolved_at IS NULL", id=event_id) == 1
+    post(client, f"/offers/{offer['id']}/accept", expected=404)
+    login(client, "nami")
+    assert post(client, f"/offers/{offer['id']}/accept")["status"] == "ACCEPTED"
+    post(client, f"/offers/{offer['id']}/decline", expected=409)
+    assert tuple(registration_row(app, nami)) == ("APPROVED", None)
+    assert tuple(registration_row(app, sanji)) == ("WAITLISTED", None)
+    assert scalar(app, "SELECT COUNT(*) FROM registration WHERE event_id=:id AND status='APPROVED'", id=event_id) == 1
+
+
+def test_declining_leaves_the_waitlist_and_offers_the_next(app, client, clock):
+    event_id, seat, nami, sanji = full_event(client)
+    travel(client, clock, start_of(app, event_id) - timedelta(days=3))
+    cancel(client, seat)
+    login(client, "nami")
+    assert post(client, f"/offers/{open_offer(client, event_id)['id']}/decline")["status"] == "DECLINED"
+    assert tuple(registration_row(app, nami)) == ("CANCELLED", "OFFER_DECLINED")
+    login(client, "sanji")
+    assert open_offer(client, event_id)["registrationId"] == sanji
+    # Re-applying puts nami at the end of the queue with a new registration time.
+    login(client, "nami")
+    assert post(client, f"/events/{event_id}/registrations", expected=201)["status"] == "WAITLISTED"
+
+
+def test_expired_offer_leaves_the_waitlist_and_offers_the_next(app, client, clock):
+    event_id, seat, nami, sanji = full_event(client)
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(days=3))
+    cancel(client, seat)
+    login(client, "nami")
+    offer = open_offer(client, event_id)
+    travel(client, clock, start - timedelta(days=3) + timedelta(hours=12), "nami")
+    post(client, f"/offers/{offer['id']}/accept", expected=409)
+    assert tuple(registration_row(app, nami)) == ("CANCELLED", "OFFER_EXPIRED")
+    assert any(n["title"] == "遞補邀請已過期" for n in state(client)["notifications"])
+    login(client, "sanji")
+    assert open_offer(client, event_id)["registrationId"] == sanji
+
+
+def test_pending_registrations_are_skipped(app, client, clock):
+    event_id = create_event(client, "MANUAL", capacity=1)
+    seat = registered(client, event_id)
+    pending = registered(client, event_id, "nami")
+    waiting = registered(client, event_id, "sanji")
+    login(client)
+    post(client, f"/registrations/{seat}/review", {"decision": "APPROVED"})
+    assert post(client, f"/registrations/{waiting}/review", {"decision": "APPROVED"})["status"] == "WAITLISTED"
+    travel(client, clock, start_of(app, event_id) - timedelta(days=3))
+    cancel(client, seat)
+    login(client, "sanji")
+    assert open_offer(client, event_id)["registrationId"] == waiting
+    assert tuple(registration_row(app, pending)) == ("PENDING", None)
+
+
+def test_no_automatic_offer_within_24_hours_of_the_start(app, client, clock):
+    event_id, seat, nami, _ = full_event(client)
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(hours=25))
+    cancel(client, seat, REASON)
+    request_id = request_of(client, seat)["id"]
+    travel(client, clock, start - timedelta(hours=24), "luffy")
+    post(client, f"/cancellation-requests/{request_id}/review", {"decision": "APPROVED"})
+    assert scalar(app, "SELECT COUNT(*) FROM waitlist_offer WHERE event_id=:id", id=event_id) == 0
+    assert tuple(registration_row(app, nami)) == ("WAITLISTED", None)
+
+
+def test_approved_request_before_cutoff_promotes(app, client, clock):
+    event_id, seat, nami, _ = full_event(client)
+    travel(client, clock, start_of(app, event_id) - timedelta(hours=30))
+    cancel(client, seat, REASON)
+    request_id = request_of(client, seat)["id"]
+    login(client)
+    post(client, f"/cancellation-requests/{request_id}/review", {"decision": "APPROVED"})
+    login(client, "nami")
+    assert open_offer(client, event_id)["registrationId"] == nami
+
+
+def test_offer_expiry_is_capped_at_event_day_midnight(app, client, clock):
+    event_id, seat, nami, _ = full_event(client)
+    late = start_of(app, event_id).replace(hour=23)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET start_at=:s, end_at=:e WHERE event_id=:id"),
+                     {"s": late, "e": late + timedelta(hours=1), "id": event_id})
+    travel(client, clock, late - timedelta(days=3))
+    cancel(client, seat)
+    login(client, "nami")
+    offer = open_offer(client, event_id)
+    assert offer["expiresAt"] - offer["issuedAt"] == 12 * 3600 * 1000
+    # An offer issued 25 hours before a 23:00 start would run past midnight of the event day.
+    login(client, "nami")
+    post(client, f"/offers/{offer['id']}/decline")
+    login(client, "sanji")
+    second = open_offer(client, event_id)
+    assert second is not None
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("DELETE FROM waitlist_offer WHERE offer_id=:id"), {"id": second["id"]})
+    travel(client, clock, late - timedelta(hours=24, minutes=30), "luffy")
+    client.put(f"/api/events/{event_id}", json={"values": {**edit_values(app, event_id), "capacity": "2"}, "publish": False})
+    login(client, "sanji")
+    offer = open_offer(client, event_id)
+    midnight = late.replace(hour=0)
+    assert offer["expiresAt"] == int(midnight.replace(tzinfo=TZ).timestamp() * 1000)
+
+
+def edit_values(app, event_id):
+    from test_api import form
+    with app.state.db.engine.connect() as conn:
+        e = conn.execute(text("SELECT * FROM event WHERE event_id=:id"), {"id": event_id}).mappings().one()
+    fmt = lambda d: d.strftime("%Y-%m-%dT%H:%M")
+    return {**form(), "capacity": str(e["capacity"]), "startAt": fmt(e["start_at"]), "endAt": fmt(e["end_at"]),
+            "regStartAt": fmt(e["registration_start_at"]), "regEndAt": fmt(e["registration_end_at"])}
+
+
+def test_raising_capacity_offers_new_seats(app, client, clock):
+    event_id, _, nami, sanji = full_event(client)
+    travel(client, clock, start_of(app, event_id) - timedelta(days=3), "luffy")
+    response = client.put(f"/api/events/{event_id}", json={"values": {**edit_values(app, event_id), "capacity": "3"}, "publish": False})
+    assert response.status_code == 200, response.text
+    assert {o["registrationId"] for o in offers_of(client, event_id) if o["status"] == "OFFERED"} == {nami, sanji}
+
+
+def test_cancelled_event_closes_open_offers(app, client, clock):
+    event_id, seat, nami, _ = full_event(client)
+    travel(client, clock, start_of(app, event_id) - timedelta(days=3))
+    cancel(client, seat)
+    login(client, "nami")
+    offer = open_offer(client, event_id)
+    login(client)
+    post(client, f"/events/{event_id}/cancel", {"reason": "場地不能用", "confirmed": True})
+    assert scalar(app, "SELECT status FROM waitlist_offer WHERE offer_id=:id", id=offer["id"]) == "CLOSED"
+    login(client, "nami")
+    post(client, f"/offers/{offer['id']}/accept", expected=409)
+
+
+def test_concurrent_accept_and_decline_resolve_once(app, client, clock):
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi.testclient import TestClient
+    from test_api import HEADERS
+    event_id, seat, nami, _ = full_event(client)
+    travel(client, clock, start_of(app, event_id) - timedelta(days=3))
+    cancel(client, seat)
+    login(client, "nami")
+    offer_id = open_offer(client, event_id)["id"]
+    cookie = client.cookies.get("joinpal_session")
+
+    def act(action):
+        with TestClient(app, headers=HEADERS) as other:
+            other.cookies.set("joinpal_session", cookie, path="/api")
+            return other.post(f"/api/offers/{offer_id}/{action}", json={}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(act, ["accept", "decline"])) == [200, 409]
+    assert scalar(app, "SELECT COUNT(*) FROM waitlist_offer WHERE offer_id=:id AND resolved_at IS NOT NULL", id=offer_id) == 1
