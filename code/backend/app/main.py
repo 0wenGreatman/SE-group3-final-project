@@ -19,6 +19,7 @@ from .domain import ProfileInput, NameInput, EmailChangeInput
 from .polls import register_poll_routes
 from .hosting import CancelEventInput, ConfirmInput
 from .registrations import CancelRegistrationInput, CancelDecisionInput, ManualOfferInput, MemberLookupInput
+from .governance import GovernanceInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
@@ -301,6 +302,31 @@ def create_app(settings=None):
     @app.get("/api/notifications")
     def notifications(request: Request):
         return service.notifications(token(request))
+
+    @app.post("/api/admin/events/lookup")
+    def admin_event_lookup(values: MemberReference, request: Request):
+        return service.lookup_governance_event(token(request), values.reference)
+
+    @app.post("/api/admin/events/{event_id}/takedown")
+    def admin_takedown(event_id: str, values: GovernanceInput, request: Request):
+        service.take_down_event(token(request), event_id, values)
+        return {"ok": True}
+
+    @app.get("/api/admin/members/{user_id}/governance")
+    def admin_member_governance(user_id: str, request: Request):
+        return service.governance_member(token(request), user_id)
+
+    @app.post("/api/admin/members/{user_id}/prepare-suspension")
+    def admin_prepare(user_id: str, values: GovernanceInput, request: Request):
+        return service.prepare_owner_suspension(token(request), user_id, values)
+
+    @app.post("/api/admin/members/{user_id}/suspend")
+    def admin_suspend(user_id: str, values: GovernanceInput, request: Request):
+        return service.set_account_status(token(request), user_id, values, True)
+
+    @app.post("/api/admin/members/{user_id}/restore")
+    def admin_restore(user_id: str, values: GovernanceInput, request: Request):
+        return service.set_account_status(token(request), user_id, values, False)
 
     @app.post("/api/admin/members/lookup")
     def admin_lookup(values: MemberReference, request: Request):

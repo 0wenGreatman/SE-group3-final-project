@@ -7,6 +7,7 @@ from argon2.exceptions import VerificationError, InvalidHashError
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .account import AccountService
+from .governance import GovernanceService, retry_deadlock
 from .gaps import GapService, exact_email
 from .polls import PollService
 from .hosting import HostingService, EVENT_CANCELLED
@@ -45,7 +46,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service(AccountService, PollService, GapService, HostingService, RegistrationService):
+class Service(GovernanceService, AccountService, PollService, GapService, HostingService, RegistrationService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
@@ -53,9 +54,14 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
         users, sessions = self.t("user"), self.t("api_session")
         user = None
         if token:
-            user = conn.execute(select(users).join(sessions, users.c.user_id == sessions.c.user_id)
-                                .where(sessions.c.token_hash == digest(token), sessions.c.expires_at > now(),
-                                       users.c.account_status == "ACTIVE")).mappings().first()
+            query = select(users).join(sessions, users.c.user_id == sessions.c.user_id).where(
+                sessions.c.token_hash == digest(token), sessions.c.expires_at > now(), users.c.account_status == "ACTIVE")
+            user = conn.execute(query).mappings().first()
+            if user and verified:
+                # Lock only the account, not the joined session: suspension also
+                # revokes sessions, so locking session first creates a lock cycle.
+                user = conn.execute(select(users).where(users.c.user_id == user["user_id"],
+                                    users.c.account_status == "ACTIVE").with_for_update()).mappings().first()
         if required or verified:
             require(user is not None, "請先登入", 401)
         if verified:
@@ -168,7 +174,7 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
             row = conn.execute(select(table).where(table.c.token_hash == digest(token)).with_for_update()).mappings().first()
             require(row and row["used_at"] is None and row["expires_at"] > now(),
                     "連結無效、已使用或已過期，請重新申請")
-            require(user["account_status"] == "ACTIVE", "帳號目前無法完成此操作", 403)
+            require(reset or user["account_status"] == "ACTIVE", "帳號目前無法完成此操作", 403)
             if reset:
                 require(row["target_email"].lower() == user["email"].lower(), "連結已失效，請重新申請")
                 require(row["invalidated_at"] is None and user["email_verified_at"], "連結已失效，請重新申請")
@@ -311,6 +317,7 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
                 and invitee["user_id"] not in self.host_ids(conn, event), NOT_INVITABLE, 404)
         return invitee
 
+    @retry_deadlock
     def preview_invitee(self, token, event_id, address):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
@@ -321,6 +328,7 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
     def notify_invited(self, conn, invitation_id, invitee_id, event):
         self.notify(conn, invitee_id, event["event_id"], "活動邀請", f"{event['title']}：邀請你參加，請同意或拒絕。", f"invitation:{invitation_id}")
 
+    @retry_deadlock
     def invite(self, token, event_id, user_id):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
@@ -569,6 +577,7 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
             if existing:
                 require(self.has_access(conn, user, existing), "找不到活動", 404)
                 require(user["user_id"] in self.host_ids(conn, existing), "你沒有此活動的管理權限", 403)
+                require(existing["status"] != "TAKEN_DOWN", "已下架活動不能編輯或發布", 409)
                 require(not existing["published_at"] or can_review(existing), "已超過可編輯時間或活動無法編輯")
                 # Already published, unchanged inactive categories may be retained.
                 if existing["published_at"]:

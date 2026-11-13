@@ -18,7 +18,9 @@ export function AdminMembers() {
   };
   const changes = { ...(gender !== target?.gender ? { gender } : {}), ...(birthday !== target?.birthday ? { birthday } : {}) };
   return <>
-    <PageTitle title="會員資料更正" subtitle="查詢指定會員，確認後更正性別或生日。" />
+    <PageTitle title="會員與活動管理" subtitle="查詢指定目標，確認原因後執行管理處置。" />
+    <GovernancePanel />
+    <h2>會員資料更正</h2>
     {error && <Notice error>{error}</Notice>}
     <form onSubmit={(e) => { e.preventDefault(); setTarget(null); attempt(async () => {
       const found = await api.lookupMember(reference.trim()); setTarget(found); setGender(found.gender); setBirthday(found.birthday); setReason("");
@@ -45,4 +47,72 @@ export function AdminMembers() {
       })}>確認並儲存</Button>
     </Dialog>}
   </>;
+}
+
+function GovernancePanel() {
+  const { api, toast } = useApp();
+  const [kind, setKind] = useState("member");
+  const [reference, setReference] = useState("");
+  const [target, setTarget] = useState(null);
+  const [reason, setReason] = useState("");
+  const [action, setAction] = useState(null);
+  const [refreshNeeded, setRefreshNeeded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = async (fn) => {
+    setBusy(true); setError("");
+    try { await fn(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
+  const labels = { takedown: "下架活動", "prepare-suspension": "停權前：下架全部未結束活動", suspend: "停權會員", restore: "恢復帳號" };
+  const valid = [...reason.trim()].length >= 1 && [...reason.trim()].length <= 1000;
+  return <section aria-label="帳號與活動治理">
+    <h2>帳號與活動治理</h2>
+    {error && <Notice error>{error}</Notice>}
+    <form onSubmit={(e) => { e.preventDefault(); setTarget(null); run(async () => {
+      if (kind === "event") setTarget(await api.lookupGovernanceEvent(reference.trim()));
+      else { const member = await api.lookupMember(reference.trim()); setTarget({ ...member, ...await api.memberGovernance(member.id) }); }
+      setReason(""); setRefreshNeeded(false);
+    }); }}>
+      <Field label="管理目標" name="governanceKind"><select id="governanceKind" disabled={busy} value={kind} onChange={(e) => { setKind(e.target.value); setTarget(null); }}><option value="member">會員</option><option value="event">活動</option></select></Field>
+      <Field label={kind === "member" ? "治理會員完整 Email 或 ID" : "活動 ID"} name="governanceReference" disabled={busy} value={reference} onChange={(e) => { setReference(e.target.value); setTarget(null); }} />
+      <Button disabled={busy || !reference.trim()}>查詢管理目標</Button>
+    </form>
+    {target && <>
+      <h3>{target.nickname || target.title}</h3><p>ID：{target.id} · 狀態：{target.status}</p>
+      {target.requiredEvents?.length > 0 && <><p>停權前須先下架以下所有未結束活動（包含草稿）：</p><ul>{target.requiredEvents.map((event) => <li key={event.id}>{event.title}（{event.id} / {event.status}）</li>)}</ul></>}
+      {refreshNeeded && <Button disabled={busy} onClick={() => run(async () => {
+        const fresh = await api.memberGovernance(target.id);
+        setTarget({ ...target, ...fresh }); setRefreshNeeded(false);
+      })}>重新載入管理狀態</Button>}
+      <Field label="管理原因（1～1,000 字）" name="governanceReason"><textarea id="governanceReason" disabled={busy} value={reason} onChange={(e) => setReason(e.target.value)} required /></Field>
+      {kind === "event" ? <Button disabled={busy || refreshNeeded || !valid || !target.published || target.status === "TAKEN_DOWN"} onClick={() => setAction("takedown")}>下架活動</Button> : target.status === "SUSPENDED" ?
+        <Button disabled={busy || refreshNeeded || !valid} onClick={() => setAction("restore")}>恢復帳號</Button> : <>
+          {!!target.requiredEvents?.length && <Button disabled={busy || refreshNeeded || !valid} onClick={() => setAction("prepare-suspension")}>停權前：下架全部未結束活動</Button>}
+          <Button disabled={busy || refreshNeeded || !valid || !!target.requiredEvents?.length} onClick={() => setAction("suspend")}>停權會員</Button>
+        </>}
+    </>}
+    {action && <Dialog title={`確認${labels[action]}`} onClose={() => !busy && setAction(null)}>
+      {error && <Notice error>{error}</Notice>}
+      <p>目標：{target.nickname || target.title}（{target.id}）</p><p>原因：{reason}</p>
+      <p>{action === "suspend" ? "將取消尚未開始活動的有效報名與候補，帳號無法執行會員操作。" : action === "restore" ? "解停不會恢復任何原報名或已下架活動。" : "下架後停止報名、審核、遞補與簽到，原期限繼續計算。此操作不會自動接任或重新開啟活動。"}</p>
+      <Button disabled={busy} onClick={() => run(async () => {
+        const values = { reason, confirmed: true };
+        if (action === "takedown") { await api.takeDownEvent(target.id, values); setTarget({ ...target, status: "TAKEN_DOWN" }); }
+        else {
+          const result = await api.governMember(target.id, action, values);
+          // The write committed. A failed read must never leave its confirmation retryable.
+          toast("管理處置已完成"); setAction(null); setReason("");
+          if (action === "prepare-suspension") {
+            setRefreshNeeded(true);
+            try {
+              const fresh = await api.memberGovernance(target.id);
+              setTarget({ ...target, ...fresh }); setRefreshNeeded(false);
+            } catch { setError("處置已完成，但狀態更新失敗，請重新載入管理狀態。"); }
+          } else setTarget({ ...target, ...result });
+          return;
+        }
+        toast("管理處置已完成"); setAction(null); setReason("");
+      })}>確認執行</Button>
+    </Dialog>}
+  </section>;
 }

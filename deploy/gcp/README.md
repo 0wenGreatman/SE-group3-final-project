@@ -230,3 +230,13 @@ do not fall back to Railway data. Report any missing live evidence honestly.
 Platform references: [Cloud Run YAML](https://docs.cloud.google.com/run/docs/reference/yaml/v1),
 [Cloud SQL sockets and authentication](https://docs.cloud.google.com/sql/docs/mysql/connect-run),
 [minimum instances](https://docs.cloud.google.com/run/docs/configuring/min-instances).
+
+
+### 治理功能的既有資料庫升級
+
+部署套件的 `deploy/app/start.py` 先執行 `db.migrate()`，成功後才啟動 uvicorn。
+此順序不可交換：舊 `cancellation_request` 可能缺少 `request_reason` 或 `review_note`；
+遷移逐欄新增 nullable `VARCHAR(500)`，可重跑且保留既有列。遷移失敗時停止啟動並修正錯誤，
+不要執行 `schema.sql` 的 DROP/重建前導段，也不要用 demo seed 覆蓋正式資料。
+先對備份/隔離副本驗證遷移，再以相同套件啟動服務；治理原因完整記於 audit_log JSON，
+既有 500 字 summary 只存摘要，event.takedown_reason 存受控原因碼。

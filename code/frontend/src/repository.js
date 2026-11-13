@@ -95,6 +95,10 @@ export function createRepository() {
     previewInvitee: (id, reference) => request(`/events/${encodeURIComponent(id)}/invitations/preview`, { reference }),
     invite: (id, userId) => request(`/events/${encodeURIComponent(id)}/invitations`, { userId }),
     notifications: () => request("/notifications"),
+    lookupGovernanceEvent: (reference) => request("/admin/events/lookup", { reference }),
+    memberGovernance: (id) => request(`/admin/members/${encodeURIComponent(id)}/governance`),
+    governMember: (id, action, values) => request(`/admin/members/${encodeURIComponent(id)}/${action}`, values),
+    takeDownEvent: (id, values) => request(`/admin/events/${encodeURIComponent(id)}/takedown`, values),
     lookupMember: (reference) => request("/admin/members/lookup", { reference }),
     correctMember: (id, values) => request(`/admin/members/${encodeURIComponent(id)}`, values, "PATCH"),
     respondInvitation: (id, action) =>
