@@ -6,6 +6,7 @@ import {
   MINUTE,
   approvedCount,
   canCancelEvent,
+  cancelMode,
   canCheckIn,
   canCloseEarly,
   hostTab,
@@ -502,4 +503,28 @@ test("主辦可在簽到前取消活動、報名中提前截止，已取消活�
   // Unanswered invitations close with the cancelled event.
   assert.equal(invitationStatus({ status: "ISSUED" }, cancelled, open), "CANCELLED");
   assert.equal(invitationStatus({ status: "DECLINED" }, cancelled, open), "DECLINED");
+});
+
+test("取消報名：48 小時前自由取消、48 小時內申請、當天與簽到後不能取消", () => {
+  // 2026-12-05 10:00 Taiwan time.
+  const startAt = Date.UTC(2026, 11, 5, 2);
+  const event = { publishedAt: 1, status: "SCHEDULED", startAt, endAt: startAt + 120 * MINUTE };
+  const approved = { status: "APPROVED", closedResult: null };
+  const hour = 60 * MINUTE;
+  const midnight = Date.UTC(2026, 11, 4, 16);
+  assert.equal(cancelMode(event, approved, null, startAt - 48 * hour - 1), "FREE");
+  assert.equal(cancelMode(event, approved, null, startAt - 48 * hour), "REQUEST");
+  assert.equal(cancelMode(event, approved, null, midnight - 1), "REQUEST");
+  assert.equal(cancelMode(event, approved, null, midnight), "DAY");
+  assert.equal(cancelMode(event, approved, { status: "PENDING" }, midnight - 1), "REQUESTED");
+  assert.equal(cancelMode(event, approved, { status: "REJECTED" }, midnight - 1), "REJECTED");
+  // Pending and waitlisted registrations hold no seat and withdraw until check-in.
+  for (const status of ["PENDING", "WAITLISTED"]) {
+    const row = { status, closedResult: null };
+    assert.equal(cancelMode(event, row, null, startAt - 31 * MINUTE), "FREE");
+    assert.equal(cancelMode(event, row, null, startAt - 30 * MINUTE), null);
+  }
+  assert.equal(cancelMode(event, { status: "CANCELLED" }, null, midnight - 1), null);
+  assert.equal(cancelMode({ ...event, status: "CANCELLED" }, approved, null, midnight - 1), null);
+  assert.equal(cancelMode(event, { ...approved, checkedInAt: 1 }, null, startAt - 50 * hour), null);
 });

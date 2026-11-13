@@ -117,6 +117,16 @@ export function createRepository() {
       request(`/events/${encodeURIComponent(id)}/cancel`, { reason, confirmed: true }),
     closeRegistration: (id) =>
       request(`/events/${encodeURIComponent(id)}/close-registration`, { confirmed: true }),
+    cancelRegistration: (id, reason = "") =>
+      request(`/registrations/${encodeURIComponent(id)}/cancel`, {
+        confirmed: true,
+        reason,
+      }),
+    reviewCancelRequest: (id, decision, note = "") =>
+      request(`/cancellation-requests/${encodeURIComponent(id)}/review`, {
+        decision,
+        note,
+      }),
     repeatEvent: async (id) =>
       (await request(`/events/${encodeURIComponent(id)}/repeat`, {})).id,
     apply: (id) =>

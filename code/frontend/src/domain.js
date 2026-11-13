@@ -117,6 +117,24 @@ export const hostTab = (event) =>
     : event.status === "CANCELLED"
       ? "CANCELLED"
       : "PUBLISHED";
+// Midnight Taiwan time on the event's start date (BR-016): no new cancellation from then on.
+export const eventDayStart = (event) =>
+  timestamp(
+    new Date(event.startAt + 8 * 60 * MINUTE).toISOString().slice(0, 10) +
+      "T00:00",
+  );
+// FR-039, mirrors the server, which always decides: FREE, REQUEST, REQUESTED, REJECTED,
+// DAY (event day, no new cancellation) or null (nothing to cancel / check-in has opened).
+export function cancelMode(event, row, request, now = Date.now()) {
+  if (!row || !ACTIVE.includes(row.status) || row.closedResult) return null;
+  if (["CANCELLED", "TAKEN_DOWN"].includes(event.status)) return null;
+  if (request?.status === "PENDING") return "REQUESTED";
+  if (request?.status === "REJECTED") return "REJECTED";
+  if (now >= event.startAt - 30 * MINUTE || row.checkedInAt) return null;
+  if (row.status !== "APPROVED") return "FREE";
+  if (now >= eventDayStart(event)) return "DAY";
+  return now < event.startAt - 48 * 60 * MINUTE ? "FREE" : "REQUEST";
+}
 export const canEdit = (event, now = Date.now()) =>
   !event.publishedAt || canReview(event, now);
 export const approvedCount = (state, eventId) =>

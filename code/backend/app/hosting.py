@@ -66,6 +66,12 @@ class HostingService:
             # Unanswered or accepted-but-unused invitations close with the event: no one can respond or apply any more.
             invitees = conn.scalars(select(invitations.c.invitee_id).where(invitations.c.event_id == event_id,
                                     invitations.c.status.in_(("ISSUED", "ACCEPTED")))).all()
+            # Pending cancellation requests and waitlist offers end with the event, once.
+            requests, offers = self.t("cancellation_request"), self.t("waitlist_offer")
+            conn.execute(requests.update().where(requests.c.status == "PENDING", requests.c.registration_id.in_(
+                select(regs.c.registration_id).where(regs.c.event_id == event_id))).values(status="CLOSED", resolved_at=at))
+            conn.execute(offers.update().where(offers.c.event_id == event_id, offers.c.resolved_at.is_(None))
+                         .values(status="CLOSED", resolved_at=at))
             recipients = {*registrants, *invitees, *self.host_ids(conn, event)} - {user["user_id"]}
             for recipient in sorted(recipients):
                 self.notify(conn, recipient, event_id, "活動已取消", f"{event['title']}：主辦已取消這場活動。原因：{reason}", f"event-cancelled:{event_id}")

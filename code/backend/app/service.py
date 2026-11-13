@@ -10,6 +10,7 @@ from .account import AccountService
 from .gaps import GapService, exact_email
 from .polls import PollService
 from .hosting import HostingService, EVENT_CANCELLED
+from .registrations import RegistrationService
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
                      registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open, share_values)
 
@@ -44,7 +45,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service(AccountService, PollService, GapService, HostingService):
+class Service(AccountService, PollService, GapService, HostingService, RegistrationService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
@@ -676,6 +677,8 @@ class Service(AccountService, PollService, GapService, HostingService):
         return result
 
     def snapshot(self, token):
+        # Passed deadlines are applied first, so nobody sees an expired request or offer as still open.
+        self.sweep()
         # Consistent snapshot prevents mismatched counts/rows if a review commits mid-read.
         with self.db.engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
             with conn.begin():
@@ -720,6 +723,9 @@ class Service(AccountService, PollService, GapService, HostingService):
         used = set(conn.scalars(select(regs.c.invitation_id).where(regs.c.invitation_id.in_([i["invitation_id"] for i in invitation_rows]))).all())
         needed = {e["owner_id"] for e in visible} | {r["user_id"] for r in own_rows} | {user_id} | {i["invitee_id"] for i in invitation_rows}
         user_rows = conn.execute(select(users).where(users.c.user_id.in_(needed))).mappings().all()
+        cancel_requests = self.t("cancellation_request")
+        request_rows = conn.execute(select(cancel_requests).where(cancel_requests.c.registration_id.in_(
+            [r["registration_id"] for r in own_rows]))).mappings().all()
         notifications = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings().all() if user else []
         return dict(
             source="api", serverTime=millis(now()), user=self.public_user(user, self_view=True) if user else None,
@@ -740,6 +746,9 @@ class Service(AccountService, PollService, GapService, HostingService):
                                 appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"]),
                                 checkedInAt=millis(checked[r["registration_id"]]["checked_at"]) if r["registration_id"] in checked else None,
                                 checkInMethod=checked[r["registration_id"]]["method"] if r["registration_id"] in checked else None) for r in own_rows],
+            cancellationRequests=[dict(id=q["request_id"], registrationId=q["registration_id"], status=q["status"], reason=q["request_reason"] or "",
+                                       note=q["review_note"] or "", requestedAt=millis(q["requested_at"]), deadlineAt=millis(q["deadline_at"]),
+                                       resolvedAt=millis(q["resolved_at"])) for q in request_rows],
             invitations=[dict(id=i["invitation_id"], eventId=i["event_id"], inviteeId=i["invitee_id"], status=i["status"], issuedAt=millis(i["issued_at"]),
                               usable=i["status"] == "ACCEPTED" and i["invitation_id"] not in used) for i in invitation_rows],
             notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],

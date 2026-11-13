@@ -18,6 +18,7 @@ from .service import Service
 from .domain import ProfileInput, NameInput, EmailChangeInput
 from .polls import register_poll_routes
 from .hosting import CancelEventInput, ConfirmInput
+from .registrations import CancelRegistrationInput, CancelDecisionInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
@@ -34,6 +35,8 @@ def create_app(settings=None):
         while True:
             try:
                 await run_in_threadpool(deliver_pending, db, settings)
+                # Deadlines (cancellation requests, waitlist offers, check-in) also pass with no request in flight.
+                await run_in_threadpool(service.sweep)
             except SQLAlchemyError:
                 logger.warning("Mail worker cannot reach database; will retry")
             await asyncio.sleep(5)
@@ -239,6 +242,14 @@ def create_app(settings=None):
     @app.post("/api/registrations/{registration_id}/review")
     def review(registration_id: str, values: ReviewInput, request: Request):
         return {"status": service.review(token(request), registration_id, values.decision, values.reason)}
+
+    @app.post("/api/registrations/{registration_id}/cancel")
+    def cancel_registration(registration_id: str, values: CancelRegistrationInput, request: Request):
+        return service.cancel_registration(token(request), registration_id, values)
+
+    @app.post("/api/cancellation-requests/{request_id}/review")
+    def review_cancel_request(request_id: str, values: CancelDecisionInput, request: Request):
+        return {"status": service.resolve_cancel_request(token(request), request_id, values)}
 
     @app.post("/api/events/{event_id}/check-in")
     def check_in_self(event_id: str, request: Request):

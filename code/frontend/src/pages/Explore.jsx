@@ -36,12 +36,14 @@ import {
   STATUS,
   approvedCount,
   canReview,
+  cancelMode,
   eventStatus,
   filterEvents,
   formatTime,
   invitationStatus,
   isFull,
   isRoomCode,
+  length,
   waitlistRank,
 } from "../domain.js";
 import {
@@ -582,6 +584,9 @@ export function EnterRoom() {
 export function EventDetail({ id }) {
   const { state, now, run, api } = useApp();
   const [confirm, setConfirm] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
   const event = state.events.find((e) => e.id === id);
   const owner = state.users.find((u) => u.id === event?.ownerId);
   if (
@@ -614,6 +619,30 @@ export function EventDetail({ id }) {
     !row.checkedInAt &&
     eventStatus(event, now) === "ENDED";
   const cancelled = eventStatus(event, now) === "CANCELLED";
+  const cancelRequest = row
+    ? (state.cancellationRequests || []).find(
+        (q) => q.registrationId === row.id,
+      )
+    : null;
+  const withdraw = row ? cancelMode(event, row, cancelRequest, now) : null;
+  const submitCancel = async () => {
+    if (withdraw === "REQUEST") {
+      const text = cancelReason.trim();
+      if (!text || length(text) > 500) {
+        setCancelError("請填寫 1～500 字的取消申請原因");
+        return;
+      }
+    }
+    const result = await run(
+      () =>
+        api.cancelRegistration(
+          row.id,
+          withdraw === "REQUEST" ? cancelReason : "",
+        ),
+      withdraw === "REQUEST" ? "已送出取消申請，請等候主辦回覆" : "已取消報名",
+    );
+    if (result) setCancelling(false);
+  };
   const cancelledRow = state.registrations.find(
     (r) =>
       r.eventId === id &&
@@ -801,6 +830,38 @@ export function EventDetail({ id }) {
               </p>
             </Notice>
           )}
+          {withdraw === "REQUESTED" && (
+            <Notice>
+              已送出取消申請，主辦回覆前報名仍然有效。若主辦在{" "}
+              {formatTime(cancelRequest.deadlineAt)}{" "}
+              前沒有回覆，會自動核准取消。
+            </Notice>
+          )}
+          {withdraw === "REJECTED" && (
+            <Notice>
+              取消申請未通過：{cancelRequest.note}
+              <br />
+              報名維持有效，這筆報名不能再次申請取消。
+            </Notice>
+          )}
+          {withdraw === "DAY" && (
+            <small className="muted registration-note">
+              活動當天不能取消報名。
+            </small>
+          )}
+          {(withdraw === "FREE" || withdraw === "REQUEST") && (
+            <Button
+              secondary
+              className="wide"
+              onClick={() => {
+                setCancelReason("");
+                setCancelError("");
+                setCancelling(true);
+              }}
+            >
+              {withdraw === "REQUEST" ? "申請取消報名" : "取消報名"}
+            </Button>
+          )}
           {row?.checkedInAt && eventStatus(event, now) === "ENDED" && (
             <a className="button secondary wide" href={`#/board?event=${id}`}>
               到分享討論發表評價
@@ -847,6 +908,57 @@ export function EventDetail({ id }) {
           </small>
         </aside>
       </div>
+      {cancelling && withdraw === "FREE" && (
+        <Dialog title="確認取消報名" onClose={() => setCancelling(false)}>
+          <p className="dialog-event">{event.title}</p>
+          <p>
+            {row.status === "APPROVED"
+              ? "取消後會釋出你的名額。如果之後還想參加，要在報名期間重新報名，並重新排隊。"
+              : "取消後會撤回這筆報名。如果之後還想參加，要在報名期間重新報名，並重新排隊。"}
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelling(false)}>
+              先不要
+            </Button>
+            <Button danger onClick={submitCancel}>
+              確認取消報名
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {cancelling && withdraw === "REQUEST" && (
+        <Dialog title="申請取消報名" onClose={() => setCancelling(false)}>
+          <p className="dialog-event">{event.title}</p>
+          <p>
+            距離活動開始不到 48
+            小時，需要由主辦審核。送出後到主辦回覆前，你的報名仍然有效；主辦未在期限內回覆會自動核准。被拒絕後，這筆報名不能再次申請。
+          </p>
+          <Field
+            label="取消原因"
+            name="withdraw-reason"
+            errors={{ "withdraw-reason": cancelError }}
+            hint="必填，1～500 字，主辦會看到"
+          >
+            <textarea
+              id="withdraw-reason"
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => {
+                setCancelReason(e.target.value);
+                setCancelError("");
+              }}
+            />
+          </Field>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelling(false)}>
+              先不要
+            </Button>
+            <Button danger onClick={submitCancel}>
+              送出取消申請
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {confirm && (
         <Dialog
           title={
@@ -937,12 +1049,23 @@ export function Registrations() {
               !row.checkedInAt &&
               eventStatus(event, now) === "ENDED";
             const eventCancelled = row.closedResult === "EVENT_CANCELLED";
+            const request = (state.cancellationRequests || []).find(
+              (q) => q.registrationId === row.id,
+            );
             const closedNote = eventCancelled
               ? `活動已於 ${formatTime(event.cancelledAt)} 取消` +
                 (event.cancelReason ? `・原因：${event.cancelReason}` : "")
-              : row.closedResult === "INVITATION_REVOKED"
-                ? `主辦已撤銷邀請，報名已於 ${formatTime(row.closedAt)} 取消`
-                : "";
+              : {
+                  INVITATION_REVOKED: `主辦已撤銷邀請，報名已於 ${formatTime(row.closedAt)} 取消`,
+                  SELF_CANCELLED: `你已於 ${formatTime(row.closedAt)} 取消報名`,
+                  CANCEL_APPROVED: `主辦已核准取消申請（${formatTime(row.closedAt)}）`,
+                  CANCEL_AUTO_APPROVED: `取消申請已於 ${formatTime(row.closedAt)} 自動核准`,
+                }[row.closedResult] ||
+                (request?.status === "PENDING"
+                  ? `已申請取消，主辦回覆期限 ${formatTime(request.deadlineAt)}（逾期自動核准）`
+                  : request?.status === "REJECTED"
+                    ? `取消申請未通過：${request.note}`
+                    : "");
             return (
               <article key={row.id} className="registration-row">
                 <img src={images[event.art] || images.custom} alt="" />
@@ -954,6 +1077,9 @@ export function Registrations() {
                     {missed && <Status value="MISSED">未簽到</Status>}
                     {eventCancelled && (
                       <Status value="CANCELLED">活動已取消</Status>
+                    )}
+                    {request?.status === "PENDING" && !row.closedResult && (
+                      <Status value="PENDING">申請取消中</Status>
                     )}
                   </div>
                   <h2>

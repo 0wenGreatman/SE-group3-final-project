@@ -496,6 +496,9 @@ export function ManageEvent({ id }) {
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [closeStep, setCloseStep] = useState(0);
+  const [cancelReview, setCancelReview] = useState(null);
+  const [reviewNote, setReviewNote] = useState("");
+  const [noteError, setNoteError] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const event = state.events.find((e) => e.id === id);
@@ -506,6 +509,34 @@ export function ManageEvent({ id }) {
       </Empty>
     );
   const all = state.registrations.filter((r) => r.eventId === id);
+  const requestOf = (row) =>
+    (state.cancellationRequests || []).find(
+      (q) => q.registrationId === row.id && q.status === "PENDING",
+    );
+  const openRequests = all.filter(requestOf).length;
+  const submitCancelReview = async () => {
+    const note = reviewNote.trim();
+    if ((cancelReview.decision === "REJECTED" && !note) || length(note) > 500) {
+      setNoteError(
+        cancelReview.decision === "REJECTED"
+          ? "請填寫 1～500 字的拒絕說明"
+          : "說明最多 500 字",
+      );
+      return;
+    }
+    const result = await run(
+      () =>
+        api.reviewCancelRequest(
+          cancelReview.request.id,
+          cancelReview.decision,
+          reviewNote,
+        ),
+      cancelReview.decision === "APPROVED"
+        ? "已核准取消，名額已釋出"
+        : "已拒絕取消申請，報名維持有效",
+    );
+    if (result) setCancelReview(null);
+  };
   const rows = all.filter(
     (r) =>
       (filter === "ALL" || r.status === filter) &&
@@ -636,6 +667,12 @@ export function ManageEvent({ id }) {
       {event.visibility === "INVITATION_ONLY" && (
         <InvitationPanel event={event} />
       )}
+      {openRequests > 0 && (
+        <Notice>
+          有 {openRequests}{" "}
+          筆取消申請等待回覆。未在期限前回覆的申請，會自動核准並釋出名額。
+        </Notice>
+      )}
       {!canReview(event, now) && event.status !== "CANCELLED" && (
         <Notice>
           目前不能審核報名。簽到開啟後，待審與候補紀錄會保留，但不能再核准。
@@ -717,7 +754,49 @@ export function ManageEvent({ id }) {
                       )}
                     </td>
                     <td>
-                      {row.status === "PENDING" && canReview(event, now) ? (
+                      {requestOf(row) ? (
+                        <div>
+                          <Status value="PENDING">申請取消</Status>
+                          <small className="block muted preserve-lines">
+                            {requestOf(row).reason}
+                          </small>
+                          <small className="block muted">
+                            {formatTime(requestOf(row).deadlineAt)}{" "}
+                            前未回覆將自動核准
+                          </small>
+                          <div className="actions">
+                            <Button
+                              secondary
+                              className="compact"
+                              onClick={() => {
+                                setCancelReview({
+                                  row,
+                                  request: requestOf(row),
+                                  decision: "REJECTED",
+                                });
+                                setReviewNote("");
+                                setNoteError("");
+                              }}
+                            >
+                              拒絕取消
+                            </Button>
+                            <Button
+                              className="compact"
+                              onClick={() => {
+                                setCancelReview({
+                                  row,
+                                  request: requestOf(row),
+                                  decision: "APPROVED",
+                                });
+                                setReviewNote("");
+                                setNoteError("");
+                              }}
+                            >
+                              同意取消
+                            </Button>
+                          </div>
+                        </div>
+                      ) : row.status === "PENDING" && canReview(event, now) ? (
                         <div className="actions">
                           <Button
                             secondary
@@ -944,6 +1023,64 @@ export function ManageEvent({ id }) {
               }}
             >
               確認簽到
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {cancelReview && (
+        <Dialog
+          title={
+            cancelReview.decision === "APPROVED"
+              ? "同意取消報名"
+              : "拒絕取消申請"
+          }
+          onClose={() => setCancelReview(null)}
+        >
+          <p className="dialog-event">
+            {
+              state.users.find((u) => u.id === cancelReview.row.userId)
+                ?.nickname
+            }
+            ：{cancelReview.request.reason}
+          </p>
+          <p>
+            {cancelReview.decision === "APPROVED"
+              ? "同意後，這筆報名會取消並釋出名額。"
+              : "拒絕後報名維持有效，這筆報名不能再次申請取消。請說明原因，報名者會收到這段內容。"}
+          </p>
+          <Field
+            label={
+              cancelReview.decision === "APPROVED" ? "說明（選填）" : "拒絕說明"
+            }
+            name="cancel-note"
+            errors={{ "cancel-note": noteError }}
+            hint={
+              cancelReview.decision === "APPROVED"
+                ? "最多 500 字"
+                : "必填，1～500 字"
+            }
+          >
+            <textarea
+              id="cancel-note"
+              rows={3}
+              value={reviewNote}
+              onChange={(e) => {
+                setReviewNote(e.target.value);
+                setNoteError("");
+              }}
+            />
+          </Field>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelReview(null)}>
+              返回
+            </Button>
+            <Button
+              danger={cancelReview.decision === "APPROVED"}
+              onClick={submitCancelReview}
+            >
+              {cancelReview.decision === "APPROVED"
+                ? "確認同意取消"
+                : "確認拒絕"}
             </Button>
           </div>
         </Dialog>
