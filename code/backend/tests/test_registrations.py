@@ -462,3 +462,60 @@ def test_check_in_closes_unfinished_registrations_and_offers(app, client, clock)
     # Applied once: another pass changes nothing.
     assert app.state.service.sweep() == 0
 
+
+
+# ---------- Audit (FR-068) and read-only history (FR-038) ----------
+
+def audits(app, event_id):
+    with app.state.db.engine.connect() as conn:
+        return [tuple(r) for r in conn.execute(text("SELECT action, actor_id FROM audit_log WHERE target_id=:id ORDER BY occurred_at, action"),
+                                               {"id": event_id}).all()]
+
+
+def test_cancellation_handling_and_offers_are_audited(app, client, clock):
+    event_id, seat, nami, _ = full_event(client)
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(hours=40))
+    cancel(client, seat, REASON)
+    request_id = request_of(client, seat)["id"]
+    login(client)
+    post(client, f"/cancellation-requests/{request_id}/review", {"decision": "APPROVED"})
+    assert ("CANCEL_REQUEST_APPROVED", "luffy") in audits(app, event_id)
+    # The freed seat went to nami automatically: a system action with no actor.
+    assert ("AUTO_OFFER", None) in audits(app, event_id)
+
+    other = create_event(client)
+    zoro = registered(client, other)
+    travel(client, clock, start_of(app, other) - timedelta(hours=40))
+    cancel(client, zoro, REASON)
+    rejected_id = request_of(client, zoro)["id"]
+    login(client)
+    post(client, f"/cancellation-requests/{rejected_id}/review", {"decision": "REJECTED", "note": "名單已送出"})
+    assert ("CANCEL_REQUEST_REJECTED", "luffy") in audits(app, other)
+
+    third = create_event(client)
+    zoro = registered(client, third)
+    travel(client, clock, start_of(app, third) - timedelta(hours=40))
+    cancel(client, zoro, REASON)
+    travel(client, clock, start_of(app, third) - timedelta(hours=28))
+    state(client)
+    assert ("CANCEL_REQUEST_AUTO_APPROVED", None) in audits(app, third)
+
+
+def test_private_event_history_stays_visible_after_cancelling(app, client, clock):
+    from test_api import create_private_event
+    event_id, code = create_private_event(client)
+    login(client, "zoro")
+    post(client, "/rooms/verify", {"code": code})
+    registration_id = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    # A room code change would otherwise hide the event from anyone without an active registration.
+    login(client)
+    from test_api import ROOM_CODES
+    post(client, f"/events/{event_id}/room-code", {"code": next(ROOM_CODES)})
+    login(client, "zoro")
+    cancel(client, registration_id)
+    data = state(client)
+    assert event_id in {e["id"] for e in data["events"]}
+    assert next(r for r in data["registrations"] if r["id"] == registration_id)["closedResult"] == "SELF_CANCELLED"
+    # Read-only: without the new code, re-applying is still refused.
+    post(client, f"/events/{event_id}/registrations", expected=404)

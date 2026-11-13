@@ -24,6 +24,10 @@ from .domain import ACTIVE, Input, Problem, StrictBool, StrictStr, require, now,
 
 REQUEST_OPEN = "PENDING"
 OFFER_OPEN = "OFFERED"
+# FR-038: the participant keeps seeing these closed registrations (read-only history).
+# INVITATION_REVOKED is excluded: revoking an invitation removes access (FR-029).
+HISTORY_RESULTS = ("SELF_CANCELLED", "CANCEL_APPROVED", "CANCEL_AUTO_APPROVED", "OFFER_DECLINED", "OFFER_EXPIRED",
+                   "CHECKIN_CLOSED", "EVENT_CANCELLED")
 
 
 class CancelRegistrationInput(Input):
@@ -163,6 +167,8 @@ class RegistrationService:
             note = clean(values.note)
             conn.execute(requests.update().where(requests.c.request_id == request_id).values(
                 status=values.decision, resolved_by=user["user_id"], resolved_at=at, review_note=note or None))
+            self.audit(conn, user, event["event_id"], f"CANCEL_REQUEST_{values.decision}",
+                       {"requestId": request_id, "registrationId": registration_id})
             if values.decision == "APPROVED":
                 row = conn.execute(select(regs).where(regs.c.registration_id == registration_id)).mappings().one()
                 self.close_registration_row(conn, event, row, "CANCEL_APPROVED", at)
@@ -200,6 +206,8 @@ class RegistrationService:
         conn.execute(self.t("waitlist_offer").insert().values(offer_id=offer_id, event_id=event["event_id"], invitee_id=user_id,
                      registration_id=registration_id, issued_by=issued_by, offer_type=offer_type, status=OFFER_OPEN,
                      issued_at=now(), expires_at=expires))
+        self.audit(conn, {"user_id": issued_by} if issued_by else None, event["event_id"], "MANUAL_OFFER" if issued_by else "AUTO_OFFER",
+                   {"offerId": offer_id, "type": offer_type, "registrationId": registration_id})
         self.notify(conn, user_id, event["event_id"], "遞補邀請",
                     f"{event['title']}：有名額為你保留，請在 {expires:%m/%d %H:%M} 前接受，逾期視同放棄。", f"offer:{offer_id}")
         return offer_id
@@ -253,7 +261,6 @@ class RegistrationService:
             at = now()
             offer_id = self.issue_offer(conn, event, target, registration_id, user["user_id"], kind,
                                         min(at + timedelta(hours=12), check_in_opens(event)))
-            self.audit(conn, user, event_id, "MANUAL_OFFER", {"offerId": offer_id, "type": kind})
             return dict(id=offer_id)
 
     def respond_offer(self, token, offer_id, accept):
@@ -307,6 +314,8 @@ class RegistrationService:
         for request in due:
             conn.execute(requests.update().where(requests.c.request_id == request["request_id"])
                          .values(status="AUTO_APPROVED", resolved_at=request["deadline_at"]))
+            self.audit(conn, None, event["event_id"], "CANCEL_REQUEST_AUTO_APPROVED",
+                       {"requestId": request["request_id"], "registrationId": request["registration_id"]})
             row = conn.execute(select(regs).where(regs.c.registration_id == request["registration_id"])).mappings().one()
             if row["status"] in ACTIVE and not row["closed_result"]:
                 self.close_registration_row(conn, event, row, "CANCEL_AUTO_APPROVED", request["deadline_at"])

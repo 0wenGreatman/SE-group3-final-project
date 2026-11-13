@@ -10,7 +10,7 @@ from .account import AccountService
 from .gaps import GapService, exact_email
 from .polls import PollService
 from .hosting import HostingService, EVENT_CANCELLED
-from .registrations import RegistrationService
+from .registrations import RegistrationService, HISTORY_RESULTS
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
                      registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open, share_values)
 
@@ -695,8 +695,9 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
         managed = set(conn.scalars(select(events.c.event_id).where(events.c.owner_id == user_id)).all())
         managed.update(conn.scalars(select(orgs.c.event_id).where(orgs.c.user_id == user_id, orgs.c.removed_at.is_(None))).all())
         codes, access = self.t("room_code"), self.t("room_access")
+        # Read-only history: registrations that closed or were rejected stay listed (FR-038).
         rooms = set(conn.scalars(select(regs.c.event_id).where(regs.c.user_id == user_id, or_(
-            regs.c.status.in_(ACTIVE), regs.c.closed_result == EVENT_CANCELLED))).all())
+            regs.c.status.in_(ACTIVE), regs.c.status == "REJECTED", regs.c.closed_result.in_(HISTORY_RESULTS)))).all())
         rooms.update(conn.scalars(select(codes.c.event_id).join(access, access.c.code == codes.c.code).where(
             access.c.user_id == user_id, codes.c.retired_at.is_(None), codes.c.event_id.is_not(None))).all())
         invitations = self.t("invitation")

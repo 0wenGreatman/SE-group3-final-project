@@ -25,7 +25,8 @@ class HostingService:
         return event
 
     def audit(self, conn, user, event_id, action, after, summary=None):
-        conn.execute(self.t("audit_log").insert().values(log_id=str(uuid.uuid4()), actor_id=user["user_id"], target_type="EVENT",
+        # user is None for system actions (deadlines, automatic waitlist offers).
+        conn.execute(self.t("audit_log").insert().values(log_id=str(uuid.uuid4()), actor_id=user["user_id"] if user else None, target_type="EVENT",
                      target_id=event_id, action=action, occurred_at=now(), outcome="SUCCESS",
                      after_state=json.dumps(after, ensure_ascii=False), summary=summary))
 

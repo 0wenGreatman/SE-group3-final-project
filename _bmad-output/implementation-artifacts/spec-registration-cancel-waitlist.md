@@ -10,6 +10,7 @@
 2. `feat: offer freed seats to the waitlist automatically`
 3. `feat: add manual waitlist offers and close pending items at check-in`
 4. `docs`：本文件
+5. `fix`：補上稽核紀錄（FR-068），並讓已關閉的報名仍可在「我的報名」查看（FR-038），見下方「稽核紀錄與報名歷史」
 
 ## 跟組員確認過的決定
 
@@ -88,6 +89,28 @@
 - 進行中的遞補邀請改為 `CLOSED`。
 - 還沒處理的取消申請，期限本來就不會晚於簽到開始，所以在這之前就已經自動核准。
 
+## 稽核紀錄與報名歷史
+
+### 稽核紀錄（FR-068「候補邀請」、「取消處置」）
+
+寫入 `audit_log`，`target_type = EVENT`。
+
+| 動作 | `action` | 操作者 `actor_id` |
+|---|---|---|
+| 主辦核准或拒絕取消申請 | `CANCEL_REQUEST_APPROVED`、`CANCEL_REQUEST_REJECTED` | 審核的主辦 |
+| 取消申請逾時自動核准 | `CANCEL_REQUEST_AUTO_APPROVED` | 空值（系統） |
+| 系統自動發出遞補邀請 | `AUTO_OFFER` | 空值（系統） |
+| 主辦人工遞補 | `MANUAL_OFFER` | 發出邀請的主辦 |
+
+`after_state` 只記錄申請 ID、報名 ID、邀請 ID 和邀請類型，不記錄取消原因等個人內容。
+
+### 報名歷史（FR-038「取消與拒絕歷史保留」）
+
+- **原本的問題：** 私人房間或指定名單的活動，必須有「有效報名」才看得到。所以報名一取消或被拒絕，「我的報名」裡的那筆紀錄就會跟著消失。
+- **現在：** 本人仍然可以在 `/api/state` 看到這些活動和自己的紀錄，包括被拒絕的報名，以及因自己取消、取消申請核准或自動核准、放棄或過期的遞補邀請、簽到開始時關閉、活動取消而關閉的報名。
+- **只能看，不能操作：** 這只影響看得到哪些活動，`has_access` 沒有改。像是要重新報名，仍然要有目前有效的房間碼或邀請。
+- **例外：** 被主辦撤銷邀請（`INVITATION_REVOKED`）的人，仍然看不到這場活動。這是 FR-029 的規定，既有的測試也有驗證。
+
 ## 時間到了怎麼自動處理
 
 自動核准取消申請、遞補邀請過期、簽到開始時統一關閉，都由同一個函式 `settle_event` 處理，用三種方式觸發：
@@ -151,7 +174,7 @@ PRD 原本寫「代碼待定」，這裡統一使用以下代碼。
 | `code/backend/app/service.py` | 掛上 `RegistrationService`；`/api/state` 回傳前先 sweep，並新增取消申請、遞補邀請和 `offerId`；調高人數上限時觸發遞補 |
 | `code/backend/app/hosting.py` | 取消活動時關閉取消申請和遞補邀請 |
 | `code/backend/app/db.py`、`code/database/schema.sql` | 新增兩個欄位，以及只新增、不修改的 migration |
-| `code/backend/tests/test_registrations.py`（新增） | 22 個後端測試 |
+| `code/backend/tests/test_registrations.py`（新增） | 24 個後端測試 |
 | `code/frontend/src/domain.js` | `cancelMode`、`eventDayStart`、`openOffer`、`manualOfferWindow`、`freeSeats` |
 | `code/frontend/src/repository.js` | 新 API 的呼叫函式 |
 | `code/frontend/src/pages/Explore.jsx` | 活動詳情頁、通知中心、我的報名 |
@@ -160,7 +183,7 @@ PRD 原本寫「代碼待定」，這裡統一使用以下代碼。
 
 ## 測試
 
-- **後端 186 個測試全部通過**，其中新增 22 個。測試會固定時間，模擬各個時間點：
+- **後端 188 個測試全部通過**，其中新增 24 個。測試會固定時間，模擬各個時間點：
   - **取消報名：**
     - 48 小時前一秒可以直接取消，剛好 48 小時就要申請。
     - 活動當天 00:00 起、簽到開始後都不能取消。
@@ -184,6 +207,8 @@ PRD 原本寫「代碼待定」，這裡統一使用以下代碼。
     - 可以邀請一般會員：查詢時會檢查資格，接受後才建立報名。
     - 期限不會超過簽到開始；沒有空位時會被拒絕；會寫入稽核紀錄。
   - **簽到開始時統一關閉：** 待審核、候補中的報名和遞補邀請都會關閉，之後也不能再核准；重複執行不會再改變任何資料。
+  - **稽核紀錄：** 核准、拒絕和自動核准取消申請，以及自動遞補，都會留下紀錄，系統動作的操作者是空值。
+  - **報名歷史：** 私人房間活動換了房間碼、自己又取消報名後，仍看得到活動和自己的紀錄，但不能重新報名。
 - **前端 29 個測試全部通過**（新增 3 個），建置成功。
 - **瀏覽器手動測試**（本機，用新建的【測試】活動）：
   - 自動遞補：索隆取消 → 娜美在通知中心收到遞補邀請 → 按「接受遞補」→ 報名已核准。
