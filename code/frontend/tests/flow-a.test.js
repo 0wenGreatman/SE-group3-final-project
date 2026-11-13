@@ -9,7 +9,9 @@ import {
   cancelMode,
   canCheckIn,
   canCloseEarly,
+  freeSeats,
   hostTab,
+  manualOfferWindow,
   openOffer,
   invitationStatus,
   validateShare,
@@ -538,4 +540,27 @@ test("遞補邀請只在本人、有效期限內且尚未回覆時可以回覆",
   assert.equal(openOffer(state, "e1", "zoro", 999), undefined);
   assert.equal(openOffer(state, "e2", "nami", 999), undefined);
   assert.equal(openOffer({}, "e1", "nami", 999), undefined);
+});
+
+test("人工遞補只在開始前 24 小時到簽到前，空位扣掉已核准與保留中的名額", () => {
+  const startAt = Date.UTC(2026, 11, 5, 2);
+  const event = { id: "e1", publishedAt: 1, status: "SCHEDULED", capacity: 3, startAt, approvedCount: 1 };
+  const hour = 60 * MINUTE;
+  assert.equal(manualOfferWindow(event, startAt - 24 * hour - 1), false);
+  assert.equal(manualOfferWindow(event, startAt - 24 * hour), true);
+  assert.equal(manualOfferWindow(event, startAt - 30 * MINUTE - 1), true);
+  assert.equal(manualOfferWindow(event, startAt - 30 * MINUTE), false);
+  assert.equal(manualOfferWindow({ ...event, capacity: null }, startAt - hour), false);
+  assert.equal(manualOfferWindow({ ...event, status: "CANCELLED" }, startAt - hour), false);
+  const state = {
+    events: [event],
+    registrations: [],
+    offers: [
+      { eventId: "e1", status: "OFFERED", expiresAt: startAt },
+      { eventId: "e1", status: "OFFERED", expiresAt: startAt - 2 * hour },
+      { eventId: "e1", status: "DECLINED", expiresAt: startAt },
+    ],
+  };
+  assert.equal(freeSeats(state, event, startAt - 3 * hour), 0);
+  assert.equal(freeSeats(state, event, startAt - hour), 1);
 });

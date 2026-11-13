@@ -18,7 +18,7 @@ from .service import Service
 from .domain import ProfileInput, NameInput, EmailChangeInput
 from .polls import register_poll_routes
 from .hosting import CancelEventInput, ConfirmInput
-from .registrations import CancelRegistrationInput, CancelDecisionInput
+from .registrations import CancelRegistrationInput, CancelDecisionInput, ManualOfferInput, MemberLookupInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
@@ -250,6 +250,15 @@ def create_app(settings=None):
     @app.post("/api/cancellation-requests/{request_id}/review")
     def review_cancel_request(request_id: str, values: CancelDecisionInput, request: Request):
         return {"status": service.resolve_cancel_request(token(request), request_id, values)}
+
+    @app.post("/api/events/{event_id}/offers/preview")
+    def preview_offer_member(event_id: str, values: MemberLookupInput, request: Request):
+        throttle(request, "invite", 60)
+        return service.preview_offer_member(token(request), event_id, values.reference)
+
+    @app.post("/api/events/{event_id}/offers", status_code=201)
+    def create_manual_offer(event_id: str, values: ManualOfferInput, request: Request):
+        return service.create_manual_offer(token(request), event_id, values)
 
     @app.post("/api/offers/{offer_id}/accept")
     def accept_offer(offer_id: str, request: Request):

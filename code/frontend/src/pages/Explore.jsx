@@ -875,17 +875,19 @@ export function EventDetail({ id }) {
                 {missedCheckIn && <Status value="MISSED">未簽到</Status>}
               </div>
               <p>
-                {row.status === "WAITLISTED" && offer
-                  ? "名額保留中，接受後才算正式加入。"
-                  : row.status === "WAITLISTED"
-                    ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
-                    : row.status === "PENDING"
-                      ? "申請已送出，請等候主辦審核。"
-                      : row.checkedInAt
-                        ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
-                        : missedCheckIn
-                          ? "活動已結束，你沒有完成簽到，所以無法發表評價。"
-                          : "你已正式加入這場活動。"}
+                {row.closedResult === "CHECKIN_CLOSED"
+                  ? "簽到已開始，這筆報名已關閉，不能再加入活動。"
+                  : row.status === "WAITLISTED" && offer
+                    ? "名額保留中，接受後才算正式加入。"
+                    : row.status === "WAITLISTED"
+                      ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
+                      : row.status === "PENDING"
+                        ? "申請已送出，請等候主辦審核。"
+                        : row.checkedInAt
+                          ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
+                          : missedCheckIn
+                            ? "活動已結束，你沒有完成簽到，所以無法發表評價。"
+                            : "你已正式加入這場活動。"}
               </p>
             </Notice>
           )}

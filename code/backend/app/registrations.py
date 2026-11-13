@@ -1,4 +1,5 @@
-"""Participant cancellation (FR-039, FR-070) and waitlist promotion (FR-035～037, FR-040, FR-071).
+"""Participant cancellation (FR-039, FR-070), waitlist promotion (FR-035～037, FR-040, FR-071, FR-072)
+and closing unfinished items when check-in opens (FR-076).
 
 Time rules (BR-016～018), all in Asia/Taipei:
 - PENDING / WAITLISTED: may be withdrawn any time before check-in opens.
@@ -12,10 +13,13 @@ Waitlist (BR-020～024, BR-027):
   as an offer that reserves the seat, until 24 hours before the start.
 - An automatic offer expires at min(issue + 12h, event day 00:00); only the invitee's acceptance approves.
 - Declining or expiry ends that waitlist registration (it loses its place) and offers the seat to the next one.
+- From 24 hours before the start until check-in, hosts may offer a free seat to any waitlisted registration
+  (not necessarily in order) or to an eligible member; it expires at min(issue + 12h, check-in).
+- When check-in opens, unfinished PENDING / WAITLISTED registrations and open offers close, once.
 """
 from datetime import timedelta
 import uuid
-from sqlalchemy import select
+from sqlalchemy import select, and_
 from .domain import ACTIVE, Input, Problem, StrictBool, StrictStr, require, now, clean, text_error
 
 REQUEST_OPEN = "PENDING"
@@ -30,6 +34,15 @@ class CancelRegistrationInput(Input):
 class CancelDecisionInput(Input):
     decision: StrictStr
     note: StrictStr = ""
+
+
+class ManualOfferInput(Input):
+    registrationId: StrictStr | None = None
+    userId: StrictStr | None = None
+
+
+class MemberLookupInput(Input):
+    reference: StrictStr
 
 
 def event_day(event):
@@ -191,6 +204,58 @@ class RegistrationService:
                     f"{event['title']}：有名額為你保留，請在 {expires:%m/%d %H:%M} 前接受，逾期視同放棄。", f"offer:{offer_id}")
         return offer_id
 
+    def manual_offer_event(self, conn, user, event_id):
+        event = self.event_locked(conn, event_id)
+        require(user["user_id"] in self.host_ids(conn, event), "找不到活動", 404)
+        self.settle_event(conn, event)
+        require(event["capacity"] is not None, "指定名單活動沒有名額與候補")
+        require(event["published_at"] and event["status"] not in ("CANCELLED", "TAKEN_DOWN"), "活動目前無法邀請加入")
+        at = now()
+        require(at >= auto_offer_cutoff(event), "活動開始前 24 小時起才能人工遞補，在這之前由系統自動遞補")
+        require(at < check_in_opens(event), "簽到開始後不能再邀請加入")
+        return event
+
+    def eligible_member(self, conn, user, event, reference, by_id=False):
+        member = self.find_invitee(conn, user, event, reference, by_id=by_id)
+        regs, offers = self.t("registration"), self.t("waitlist_offer")
+        require(self.has_access(conn, member, event), "找不到可邀請的會員", 404)
+        require(not conn.scalar(select(regs.c.registration_id).where(regs.c.event_id == event["event_id"], regs.c.user_id == member["user_id"],
+                regs.c.status.in_(ACTIVE), regs.c.closed_result.is_(None)).limit(1)), "這位會員已有有效報名，請從報名名單邀請遞補", 409)
+        require(not conn.scalar(select(offers.c.offer_id).where(offers.c.event_id == event["event_id"], offers.c.invitee_id == member["user_id"],
+                offers.c.status == OFFER_OPEN).limit(1)), "這位會員已有尚未回覆的邀請", 409)
+        return member
+
+    def preview_offer_member(self, token, event_id, reference):
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.manual_offer_event(conn, user, event_id)
+            member = self.eligible_member(conn, user, event, reference)
+            return dict(id=member["user_id"], nickname=member["display_name"])
+
+    def create_manual_offer(self, token, event_id, values):
+        require(bool(values.registrationId) != bool(values.userId), "請選擇一位候補或會員", 422)
+        self.sweep()
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            event = self.manual_offer_event(conn, user, event_id)
+            require(self.approved_count(conn, event_id) + self.reserved_count(conn, event_id) < event["capacity"], "目前沒有空出的名額", 409)
+            regs, offers = self.t("registration"), self.t("waitlist_offer")
+            if values.registrationId:
+                row = conn.execute(select(regs).where(regs.c.registration_id == values.registrationId, regs.c.event_id == event_id)
+                                   .with_for_update()).mappings().first()
+                require(row and row["status"] == "WAITLISTED" and not row["closed_result"], "只能邀請候補中的報名", 409)
+                require(not conn.scalar(select(offers.c.offer_id).where(offers.c.registration_id == row["registration_id"],
+                        offers.c.resolved_at.is_(None)).limit(1)), "這位候補已有尚未回覆的邀請", 409)
+                target, registration_id, kind = row["user_id"], row["registration_id"], "WAITLIST"
+            else:
+                member = self.eligible_member(conn, user, event, values.userId, by_id=True)
+                target, registration_id, kind = member["user_id"], None, "MANUAL_JOIN"
+            at = now()
+            offer_id = self.issue_offer(conn, event, target, registration_id, user["user_id"], kind,
+                                        min(at + timedelta(hours=12), check_in_opens(event)))
+            self.audit(conn, user, event_id, "MANUAL_OFFER", {"offerId": offer_id, "type": kind})
+            return dict(id=offer_id)
+
     def respond_offer(self, token, offer_id, accept):
         # Commit passed deadlines first: a refused request below must not roll them back.
         self.sweep()
@@ -261,12 +326,38 @@ class RegistrationService:
                     self.close_registration_row(conn, event, row, "OFFER_EXPIRED", offer["expires_at"])
             self.seat_released(conn, event)
 
+        if at >= check_in_opens(event) and event["published_at"] and event["status"] not in ("CANCELLED", "TAKEN_DOWN"):
+            self.close_at_check_in(conn, event)
+
+    def close_at_check_in(self, conn, event):
+        """FR-076: nothing unfinished can be approved or accepted once check-in opens; history stays."""
+        regs, offers = self.t("registration"), self.t("waitlist_offer")
+        closing = check_in_opens(event)
+        conn.execute(offers.update().where(offers.c.event_id == event["event_id"], offers.c.status == OFFER_OPEN)
+                     .values(status="CLOSED", resolved_at=closing))
+        rows = conn.execute(select(regs).where(regs.c.event_id == event["event_id"], regs.c.status.in_(("PENDING", "WAITLISTED")),
+                            regs.c.closed_result.is_(None)).with_for_update()).mappings().all()
+        for row in rows:
+            conn.execute(regs.update().where(regs.c.registration_id == row["registration_id"])
+                         .values(closed_at=closing, closed_result="CHECKIN_CLOSED"))
+            if now() >= event["end_at"]:
+                continue  # Rows from events that ended before this rule existed close quietly.
+            self.notify(conn, row["user_id"], event["event_id"], "報名已關閉",
+                        f"{event['title']}：簽到已開始，{'待審核' if row['status'] == 'PENDING' else '候補'}的報名不能再加入活動。",
+                        f"checkin-closed:{row['registration_id']}")
+
     def due_event_ids(self, conn):
-        requests, regs, offers = self.t("cancellation_request"), self.t("registration"), self.t("waitlist_offer")
+        requests, regs, offers, events = (self.t(t) for t in ("cancellation_request", "registration", "waitlist_offer", "event"))
         at = now()
         due = set(conn.scalars(select(regs.c.event_id).join(requests, regs.c.registration_id == requests.c.registration_id)
                                .where(requests.c.status == REQUEST_OPEN, requests.c.deadline_at <= at)).all())
         due.update(conn.scalars(select(offers.c.event_id).where(offers.c.status == OFFER_OPEN, offers.c.expires_at <= at)).all())
+        checking_in = and_(events.c.published_at.is_not(None), events.c.status.not_in(("CANCELLED", "TAKEN_DOWN")),
+                           events.c.start_at <= at + timedelta(minutes=30))
+        due.update(conn.scalars(select(regs.c.event_id).join(events, events.c.event_id == regs.c.event_id).where(
+            checking_in, regs.c.status.in_(("PENDING", "WAITLISTED")), regs.c.closed_result.is_(None))).all())
+        due.update(conn.scalars(select(offers.c.event_id).join(events, events.c.event_id == offers.c.event_id).where(
+            checking_in, offers.c.status == OFFER_OPEN)).all())
         return due
 
     def sweep(self):

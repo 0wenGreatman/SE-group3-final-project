@@ -32,10 +32,12 @@ import {
   canReview,
   eventStatus,
   formatTime,
+  freeSeats,
   hostTab,
   isFull,
   isRoomCode,
   length,
+  manualOfferWindow,
   taipeiInput,
   validateEvent,
   waitlistRank,
@@ -340,6 +342,137 @@ function RoomCodePanel({ event }) {
     </div>
   );
 }
+function ManualOfferPanel({ event }) {
+  const { state, now, api, refresh, toast } = useApp();
+  const [reference, setReference] = useState("");
+  const [member, setMember] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const seats = freeSeats(state, event, now);
+  const joins = (state.offers || []).filter(
+    (o) => o.eventId === event.id && o.type === "MANUAL_JOIN",
+  );
+  const attempt = async (action) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (failure) {
+      setMember(null);
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="invitation-panel">
+      <h2>人工遞補</h2>
+      <p className="muted">
+        活動開始前 24
+        小時起不再自動遞補。簽到開始前，你可以從下方候補名單挑人（不必照順序），或邀請一位會員加入；對方要在
+        12 小時內（最晚簽到開始前）接受才會核准。
+      </p>
+      <p>
+        目前空出 <strong>{Math.max(seats, 0)}</strong> 個名額。
+      </p>
+      {seats > 0 && (
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            attempt(async () =>
+              setMember(
+                await api.previewOfferMember(event.id, reference.trim()),
+              ),
+            );
+          }}
+        >
+          <Field
+            label="邀請會員加入：Email 或會員 ID"
+            name="offerMember"
+            type="text"
+            disabled={busy}
+            autoComplete="off"
+            value={reference}
+            errors={{ offerMember: error }}
+            onChange={(e) => {
+              setReference(e.target.value);
+              setMember(null);
+              setError("");
+            }}
+            hint="對象須為目前沒有有效報名、可以看到這場活動的會員。"
+          />
+          {member ? (
+            <div className="actions">
+              <span>
+                要邀請 <strong>{member.nickname}</strong>（{member.id}）加入嗎？
+              </span>
+              <Button
+                type="button"
+                className="compact"
+                disabled={busy}
+                onClick={() =>
+                  attempt(async () => {
+                    await api.manualOffer(event.id, { userId: member.id });
+                    await refresh();
+                    toast(`已邀請 ${member.nickname}，等待對方接受`);
+                    setReference("");
+                    setMember(null);
+                  })
+                }
+              >
+                <UserPlus size={15} />
+                確認邀請
+              </Button>
+            </div>
+          ) : (
+            <Button
+              secondary
+              type="submit"
+              className="compact"
+              disabled={busy || !reference.trim()}
+            >
+              查詢會員
+            </Button>
+          )}
+        </form>
+      )}
+      {joins.length > 0 && (
+        <ul>
+          {joins.map((o) => (
+            <li key={o.id}>
+              <span className="person-cell">
+                <Avatar
+                  user={state.users.find((u) => u.id === o.inviteeId)}
+                  small
+                />
+                {state.users.find((u) => u.id === o.inviteeId)?.nickname ||
+                  "受邀會員"}
+              </span>
+              <span className="actions">
+                {o.status === "OFFERED" && now < o.expiresAt ? (
+                  <small className="muted">
+                    {formatTime(o.expiresAt)} 前回覆
+                  </small>
+                ) : (
+                  <Status
+                    value={o.status === "ACCEPTED" ? "ACCEPTED" : "EXPIRED"}
+                  >
+                    {{
+                      ACCEPTED: "已接受",
+                      DECLINED: "已放棄",
+                      CLOSED: "已關閉",
+                    }[o.status] || "已過期"}
+                  </Status>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 function InvitationPanel({ event }) {
   const { state, now, api, refresh, toast, run } = useApp();
   const [email, setEmail] = useState("");
@@ -497,6 +630,7 @@ export function ManageEvent({ id }) {
   const [cancelError, setCancelError] = useState("");
   const [closeStep, setCloseStep] = useState(0);
   const [cancelReview, setCancelReview] = useState(null);
+  const [offering, setOffering] = useState(null);
   const [reviewNote, setReviewNote] = useState("");
   const [noteError, setNoteError] = useState("");
   const [reason, setReason] = useState("");
@@ -674,6 +808,7 @@ export function ManageEvent({ id }) {
       {event.visibility === "INVITATION_ONLY" && (
         <InvitationPanel event={event} />
       )}
+      {manualOfferWindow(event, now) && <ManualOfferPanel event={event} />}
       {openRequests > 0 && (
         <Notice>
           有 {openRequests}{" "}
@@ -809,6 +944,17 @@ export function ManageEvent({ id }) {
                             </Button>
                           </div>
                         </div>
+                      ) : row.status === "WAITLISTED" &&
+                        !row.closedResult &&
+                        !heldOffer(row) &&
+                        manualOfferWindow(event, now) &&
+                        freeSeats(state, event, now) > 0 ? (
+                        <Button
+                          className="compact"
+                          onClick={() => setOffering({ row, user })}
+                        >
+                          邀請遞補
+                        </Button>
                       ) : row.status === "PENDING" && canReview(event, now) ? (
                         <div className="actions">
                           <Button
@@ -1036,6 +1182,32 @@ export function ManageEvent({ id }) {
               }}
             >
               確認簽到
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {offering && (
+        <Dialog title="邀請遞補" onClose={() => setOffering(null)}>
+          <p className="dialog-event">{offering.user?.nickname}</p>
+          <p>
+            會為這位候補保留一個名額，對方要在 12
+            小時內（最晚簽到開始前）接受才會核准；放棄或逾期就退出候補。人工遞補可以不照候補順序。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setOffering(null)}>
+              返回
+            </Button>
+            <Button
+              onClick={async () => {
+                const done = await run(
+                  () =>
+                    api.manualOffer(id, { registrationId: offering.row.id }),
+                  `已邀請 ${offering.user?.nickname} 遞補`,
+                );
+                if (done !== false) setOffering(null);
+              }}
+            >
+              確認邀請
             </Button>
           </div>
         </Dialog>

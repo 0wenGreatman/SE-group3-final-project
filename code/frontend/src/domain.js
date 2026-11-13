@@ -145,6 +145,23 @@ export const openOffer = (state, eventId, userId, now = Date.now()) =>
       o.status === "OFFERED" &&
       now < o.expiresAt,
   );
+// FR-072: from the automatic cutoff (start − 24h) until check-in, hosts pick who gets a free seat.
+export const manualOfferWindow = (event, now = Date.now()) =>
+  event.capacity != null &&
+  Boolean(event.publishedAt) &&
+  !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
+  now >= event.startAt - 24 * 60 * MINUTE &&
+  now < event.startAt - 30 * MINUTE;
+// Seats neither approved nor held by an open offer (BR-027).
+export const freeSeats = (state, event, now = Date.now()) =>
+  event.capacity == null
+    ? 0
+    : event.capacity -
+      approvedCount(state, event.id) -
+      (state.offers || []).filter(
+        (o) =>
+          o.eventId === event.id && o.status === "OFFERED" && now < o.expiresAt,
+      ).length;
 export const canEdit = (event, now = Date.now()) =>
   !event.publishedAt || canReview(event, now);
 export const approvedCount = (state, eventId) =>

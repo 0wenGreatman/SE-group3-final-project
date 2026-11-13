@@ -158,10 +158,10 @@ def test_no_new_cancellation_on_event_day_or_after_check_in(app, client, clock):
     login(client, "zoro")
     cancel(client, approved, REASON, expected=400)
     # PENDING and WAITLISTED do not hold a seat and may withdraw until check-in.
-    travel(client, clock, start - timedelta(minutes=30), "nami")
-    cancel(client, pending, expected=400)
     travel(client, clock, start - timedelta(minutes=31), "nami")
     assert cancel(client, pending)["result"] == "CANCELLED"
+    travel(client, clock, start - timedelta(minutes=30))
+    cancel(client, approved, REASON, expected=400)
 
 
 def test_waitlisted_registration_withdraws_freely_within_48_hours(app, client, clock):
@@ -375,3 +375,90 @@ def test_concurrent_accept_and_decline_resolve_once(app, client, clock):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(act, ["accept", "decline"])) == [200, 409]
     assert scalar(app, "SELECT COUNT(*) FROM waitlist_offer WHERE offer_id=:id AND resolved_at IS NOT NULL", id=offer_id) == 1
+
+
+# ---------- Manual offers (FR-072) and closing at check-in (FR-076) ----------
+
+def test_manual_offer_window_and_order_is_the_hosts_choice(app, client, clock):
+    event_id, seat, nami, sanji = full_event(client)
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(hours=25))
+    cancel(client, seat, REASON)
+    request_id = request_of(client, seat)["id"]
+    # Before the automatic cutoff the system promotes; hosts cannot pick.
+    travel(client, clock, start - timedelta(hours=24, seconds=1), "luffy")
+    post(client, f"/events/{event_id}/offers", {"registrationId": sanji}, 400)
+    travel(client, clock, start - timedelta(hours=20), "luffy")
+    post(client, f"/cancellation-requests/{request_id}/review", {"decision": "APPROVED"})
+    assert scalar(app, "SELECT COUNT(*) FROM waitlist_offer WHERE event_id=:id", id=event_id) == 0
+    post(client, f"/events/{event_id}/offers", {}, 422)
+    post(client, f"/events/{event_id}/offers", {"registrationId": sanji, "userId": "nami"}, 422)
+    # Not FIFO: sanji is picked ahead of nami.
+    offer_id = post(client, f"/events/{event_id}/offers", {"registrationId": sanji}, 201)["id"]
+    post(client, f"/events/{event_id}/offers", {"registrationId": nami}, 409)
+    login(client, "sanji")
+    offer = next(o for o in state(client)["offers"] if o["id"] == offer_id)
+    assert offer["manual"] and offer["expiresAt"] - offer["issuedAt"] == 12 * 3600 * 1000
+    post(client, f"/offers/{offer_id}/accept")
+    assert tuple(registration_row(app, sanji)) == ("APPROVED", None)
+    assert tuple(registration_row(app, nami)) == ("WAITLISTED", None)
+    assert scalar(app, "SELECT action FROM audit_log WHERE target_id=:id AND action='MANUAL_OFFER'", id=event_id) == "MANUAL_OFFER"
+
+
+def test_manual_join_offer_to_a_member_and_expiry_capped_at_check_in(app, client, clock):
+    event_id = create_event(client, capacity=2)
+    add_cohost(app, event_id, "sanji")
+    registered(client, event_id)
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(hours=6), "sanji")
+    assert post(client, f"/events/{event_id}/offers/preview", {"reference": "nami@example.com"}) == {"id": "nami", "nickname": "娜美"}
+    post(client, f"/events/{event_id}/offers/preview", {"reference": "zoro"}, 409)
+    post(client, f"/events/{event_id}/offers/preview", {"reference": "luffy"}, 404)
+    offer_id = post(client, f"/events/{event_id}/offers", {"userId": "nami"}, 201)["id"]
+    post(client, f"/events/{event_id}/offers", {"userId": "nami"}, 409)
+    login(client, "nami")
+    offer = next(o for o in state(client)["offers"] if o["id"] == offer_id)
+    assert offer["type"] == "MANUAL_JOIN" and offer["registrationId"] is None
+    assert offer["expiresAt"] - offer["issuedAt"] == (5 * 60 + 30) * 60 * 1000
+    post(client, f"/offers/{offer_id}/accept")
+    mine = [r for r in state(client)["registrations"] if r["eventId"] == event_id and r["userId"] == "nami"]
+    assert [r["status"] for r in mine] == ["APPROVED"]
+    # Both seats are taken now.
+    login(client, "sanji")
+    post(client, f"/events/{event_id}/offers/preview", {"reference": "luffy@example.com"}, 404)
+
+
+def test_manual_offer_needs_a_free_seat(app, client, clock):
+    event_id, _, nami, _ = full_event(client)
+    travel(client, clock, start_of(app, event_id) - timedelta(hours=6), "luffy")
+    post(client, f"/events/{event_id}/offers", {"registrationId": nami}, 409)
+
+
+def test_check_in_closes_unfinished_registrations_and_offers(app, client, clock):
+    event_id = create_event(client, "MANUAL", capacity=1)
+    seat = registered(client, event_id)
+    pending = registered(client, event_id, "nami")
+    waiting = registered(client, event_id, "sanji")
+    login(client)
+    post(client, f"/registrations/{seat}/review", {"decision": "APPROVED"})
+    post(client, f"/registrations/{waiting}/review", {"decision": "APPROVED"})
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(hours=40))
+    cancel(client, seat, REASON)
+    # The request auto-approved at its deadline (after the automatic cutoff, so nobody was promoted).
+    travel(client, clock, start - timedelta(hours=6), "luffy")
+    assert request_of(client, seat)["status"] == "AUTO_APPROVED"
+    offer_id = post(client, f"/events/{event_id}/offers", {"registrationId": waiting}, 201)["id"]
+    travel(client, clock, start - timedelta(minutes=30), "sanji")
+    post(client, f"/offers/{offer_id}/accept", expected=409)
+    # A manual offer runs out exactly when check-in opens; unfinished applications close.
+    assert scalar(app, "SELECT status FROM waitlist_offer WHERE offer_id=:id", id=offer_id) == "EXPIRED"
+    assert tuple(registration_row(app, waiting)) == ("CANCELLED", "OFFER_EXPIRED")
+    assert tuple(registration_row(app, pending)) == ("PENDING", "CHECKIN_CLOSED")
+    login(client, "nami")
+    assert any(n["title"] == "報名已關閉" for n in state(client)["notifications"])
+    login(client)
+    post(client, f"/registrations/{pending}/review", {"decision": "APPROVED"}, 400)
+    # Applied once: another pass changes nothing.
+    assert app.state.service.sweep() == 0
+

@@ -127,6 +127,12 @@ export function createRepository() {
         decision,
         note,
       }),
+    previewOfferMember: (id, reference) =>
+      request(`/events/${encodeURIComponent(id)}/offers/preview`, {
+        reference,
+      }),
+    manualOffer: (id, target) =>
+      request(`/events/${encodeURIComponent(id)}/offers`, target),
     respondOffer: (id, action) =>
       request(`/offers/${encodeURIComponent(id)}/${action}`, {}),
     repeatEvent: async (id) =>
