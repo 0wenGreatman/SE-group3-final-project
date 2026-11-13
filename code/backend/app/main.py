@@ -19,7 +19,8 @@ from .domain import ProfileInput, NameInput, EmailChangeInput
 from .polls import register_poll_routes
 from .hosting import CancelEventInput, ConfirmInput
 from .registrations import CancelRegistrationInput, CancelDecisionInput, ManualOfferInput, MemberLookupInput
-from .governance import GovernanceInput
+from .governance import GovernanceInput, SuccessionInput
+from .moderation import ReportInput, ReportDecision, OptionInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
@@ -104,6 +105,41 @@ def create_app(settings=None):
         response.set_cookie(COOKIE, value, max_age=7 * 86400, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/api")
 
     register_poll_routes(app, service, token, throttle)
+
+    @app.get("/api/options")
+    def options():
+        return service.options()
+
+    @app.post("/api/admin/events/{event_id}/reopen")
+    def reopen_event(event_id: str, values: SuccessionInput, request: Request):
+        return service.reopen_event(token(request), event_id, values)
+
+    @app.post("/api/reports", status_code=201)
+    def submit_report(values: ReportInput, request: Request):
+        throttle(request, "report")
+        return service.submit_report(token(request), values)
+
+    @app.get("/api/admin/reports")
+    def reports(request: Request):
+        return service.reports(token(request))
+
+    @app.patch("/api/admin/reports/{report_id}")
+    def handle_report(report_id: str, values: ReportDecision, request: Request):
+        service.handle_report(token(request), report_id, values)
+        return {"ok": True}
+
+    @app.post("/api/admin/reviews/{review_id}/remove")
+    def remove_review(review_id: str, values: GovernanceInput, request: Request):
+        service.remove_review(token(request), review_id, values)
+        return {"ok": True}
+
+    @app.post("/api/admin/options/{kind}", status_code=201)
+    def create_option(kind: str, values: OptionInput, request: Request):
+        return service.save_option(token(request), kind, values)
+
+    @app.patch("/api/admin/options/{kind}/{option_id}")
+    def edit_option(kind: str, option_id: str, values: OptionInput, request: Request):
+        return service.save_option(token(request), kind, values, option_id)
 
     @app.get("/api/health")
     def health():

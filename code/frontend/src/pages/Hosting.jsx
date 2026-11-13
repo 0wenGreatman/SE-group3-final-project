@@ -1315,6 +1315,8 @@ export function ManageEvent({ id }) {
 export function EventEditor({ id }) {
   const { state, now, api, refresh, toast } = useApp();
   const original = state.events.find((e) => e.id === id);
+  const categoryOptions = state.options?.categories ?? CATEGORIES;
+  const selectableCategories = categoryOptions.filter(c => c.active !== false || (original?.publishedAt && original.categories.includes(c.id)));
   const [values, setValues] = useState(() =>
     original
       ? {
@@ -1408,7 +1410,7 @@ export function EventEditor({ id }) {
   });
   if (reviewing) return <><Back href="#/hosting">返回主辦工作台</Back><div className="page-title"><h1 ref={previewHeading} tabIndex={-1}>確認活動資訊</h1><p>請確認以下資訊，正式發布後時間、存取模式與審核方式將鎖定。</p></div>
     <section className="form-section"><h2>{values.title}</h2><p className="preserve-lines">{values.description}</p>
-      <dl><dt>活動地點</dt><dd>{values.region} · {values.location}</dd><dt>活動類型與分類</dt><dd>{values.type === "SOCIAL" ? "社交揪團" : "正式活動"} · {values.categories.map(id => CATEGORIES.find(c => c.id === id)?.name).join("、")}</dd>
+      <dl><dt>活動地點</dt><dd>{values.region} · {values.location}</dd><dt>活動類型與分類</dt><dd>{values.type === "SOCIAL" ? "社交揪團" : "正式活動"} · {values.categories.map(id => categoryOptions.find(c => c.id === id)?.name).join("、")}</dd>
       <dt>活動時間（台灣時間）</dt><dd>{values.startAt.replace("T", " ")} ～ {values.endAt.replace("T", " ")}</dd><dt>報名期間</dt><dd>{values.regStartAt.replace("T", " ")} ～ {values.regEndAt.replace("T", " ")}</dd>
       <dt>存取模式</dt><dd>{{ PUBLIC: "公開", PRIVATE_ROOM: "私人房間", INVITATION_ONLY: "指定名單" }[values.visibility]}{values.visibility === "PRIVATE_ROOM" && ` · 房間碼 ${values.roomCode}`}</dd><dt>審核方式與人數</dt><dd>{values.approvalMode === "AUTO" ? "自動核准" : "人工審核"} · {values.visibility === "INVITATION_ONLY" ? "指定名單，不設容量" : `${values.capacity} 人`}</dd></dl>
       {values.visibility === "INVITATION_ONLY" && <p>邀請名單：{state.invitations.filter(i => i.eventId === id && i.status !== "REVOKED").map(i => state.users.find(u => u.id === i.inviteeId)?.nickname).join("、") || "尚未加入邀請"}</p>}
@@ -1441,7 +1443,7 @@ export function EventEditor({ id }) {
             e.preventDefault();
             if (locked) save(true);
             else {
-              const found = validateEvent(values, true);
+              const found = validateEvent(values, true, selectableCategories);
               setErrors(found);
               if (Object.keys(found).length) setError("請先完成必填欄位，再確認發布資訊。");
               else { setError(""); setReviewing(true); }
@@ -1538,7 +1540,7 @@ export function EventEditor({ id }) {
                 hint="選擇 1～3 個；分類不影響審核規則。"
               >
                 <div className="category-checkboxes" id="categories">
-                  {CATEGORIES.map((c) => (
+                  {categoryOptions.filter(c => selectableCategories.includes(c) || values.categories.includes(c.id)).map((c) => (
                     <label
                       key={c.id}
                       className={
@@ -1557,7 +1559,7 @@ export function EventEditor({ id }) {
                           )
                         }
                       />
-                      {c.name}
+                      {c.name}{c.active === false ? "（已停用）" : ""}
                     </label>
                   ))}
                 </div>
@@ -1625,11 +1627,11 @@ export function EventEditor({ id }) {
                   disabled={
                     locked &&
                     (eventStatus(original, now) !== "OPEN" ||
-                      original.ownerId !== state.user.id)
+                      original.ownerId !== state.user.id || original.createdBy !== state.user.id)
                   }
                   hint={
                     locked
-                      ? "報名中僅能由主辦延後截止"
+                      ? "報名中僅能由原始主辦且仍為 Owner 者延後截止"
                       : "最晚為活動開始前 90 分鐘"
                   }
                 />
@@ -1702,7 +1704,7 @@ export function EventEditor({ id }) {
             </p>
             <div className="tags">
               {values.categories.map((c) => (
-                <span key={c}>{CATEGORIES.find((x) => x.id === c)?.name}</span>
+                <span key={c}>{categoryOptions.find((x) => x.id === c)?.name}</span>
               ))}
             </div>
             <div className="owner">

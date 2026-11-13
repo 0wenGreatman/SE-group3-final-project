@@ -8,6 +8,7 @@ from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .account import AccountService
 from .governance import GovernanceService, retry_deadlock
+from .moderation import ModerationService
 from .gaps import GapService, exact_email
 from .polls import PollService
 from .hosting import HostingService, EVENT_CANCELLED
@@ -46,7 +47,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service(GovernanceService, AccountService, PollService, GapService, HostingService, RegistrationService):
+class Service(ModerationService, GovernanceService, AccountService, PollService, GapService, HostingService, RegistrationService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
@@ -573,7 +574,7 @@ class Service(GovernanceService, AccountService, PollService, GapService, Hostin
             user = self.current(conn, token, verified=True)
             existing = self.event_locked(conn, event_id) if event_id else None
             cats, links = self.t("category"), self.t("event_category")
-            allowed = conn.scalars(select(cats.c.category_id).where(cats.c.is_active.is_(True))).all()
+            allowed = conn.scalars(select(cats.c.category_id).where(cats.c.is_active.is_(True)).with_for_update()).all()
             if existing:
                 require(self.has_access(conn, user, existing), "找不到活動", 404)
                 require(user["user_id"] in self.host_ids(conn, existing), "你沒有此活動的管理權限", 403)
@@ -588,7 +589,7 @@ class Service(GovernanceService, AccountService, PollService, GapService, Hostin
                 for key in ("start_at", "end_at", "registration_start_at", "approval_mode", "visibility"):
                     require(data[key] == existing[key], "發布後不得變更活動時間、報名開始、存取模式與審核方式")
                 if data["registration_end_at"] != existing["registration_end_at"]:
-                    require(user["user_id"] == existing["owner_id"] and event_status(existing) == "OPEN"
+                    require(user["user_id"] == existing["owner_id"] == existing["created_by"] and event_status(existing) == "OPEN"
                             and data["registration_end_at"] > existing["registration_end_at"], "僅主辦可在報名中延後截止，不得縮短")
                 require(data["capacity"] is None or data["capacity"] >= self.approved_count(conn, event_id) + self.reserved_count(conn, event_id), "人數上限不可低於已核准與保留名額")
                 if any(data[k] != existing[k] for k in ("location", "region")):
@@ -751,6 +752,7 @@ class Service(GovernanceService, AccountService, PollService, GapService, Hostin
             waitlist_offers.c.invitee_id == user_id, waitlist_offers.c.event_id.in_(managed)))).mappings().all() if user else []
         notifications = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings().all() if user else []
         return dict(
+            options=self.option_rows(conn),
             source="api", serverTime=millis(now()), user=self.public_user(user, self_view=True) if user else None,
             users=[self.public_user(u, private=u["user_id"] in private_ids) for u in user_rows],
             events=[dict(id=e["event_id"], ownerId=e["owner_id"], title=e["title"], description=e["description"] or "",

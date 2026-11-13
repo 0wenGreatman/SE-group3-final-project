@@ -62,6 +62,7 @@ import {
   images,
   useApp,
 } from "../ui.jsx";
+import { ReportButton } from "./Moderation.jsx";
 const categoryIcons = [
   Wrench,
   Mic2,
@@ -128,7 +129,7 @@ function EventCard({ event }) {
         </p>
         <div className="tags">
           {event.categories.map((c) => (
-            <span key={c}>{CATEGORIES.find((v) => v.id === c)?.name}</span>
+            <span key={c}>{((state.options?.categories ?? CATEGORIES).find((v) => v.id === c)?.name || c) + ((state.options?.categories ?? CATEGORIES).find((v) => v.id === c)?.active === false ? "（已停用）" : "")}</span>
           ))}
         </div>
         <div className="card-bottom">
@@ -244,8 +245,8 @@ export function Explore() {
           <Compass size={22} />
           <span>全部活動</span>
         </button>
-        {CATEGORIES.map((c, i) => {
-          const Icon = categoryIcons[i];
+        {(state.options?.categories ?? CATEGORIES).filter(c => c.active !== false).map((c) => {
+          const Icon = categoryIcons[CATEGORIES.findIndex(seed => seed.id === c.id)] || Ellipsis;
           return (
             <button
               key={c.id}
@@ -754,9 +755,10 @@ export function EventDetail({ id }) {
             </span>
           </div>
           <h1 className="detail-title">{event.title}</h1>
+          {event.publishedAt && eventStatus(event, now) !== "TAKEN_DOWN" && <ReportButton eventId={event.id} title={event.title} />}
           <div className="tags">
             {event.categories.map((c) => (
-              <span key={c}>{CATEGORIES.find((v) => v.id === c)?.name}</span>
+              <span key={c}>{((state.options?.categories ?? CATEGORIES).find((v) => v.id === c)?.name || c) + ((state.options?.categories ?? CATEGORIES).find((v) => v.id === c)?.active === false ? "（已停用）" : "")}</span>
             ))}
           </div>
           <div className="facts">

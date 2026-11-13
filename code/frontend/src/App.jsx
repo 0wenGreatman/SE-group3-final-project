@@ -42,6 +42,7 @@ import { Hosting, ManageEvent, EventEditor } from "./pages/Hosting.jsx";
 import { AuthPage, DemoTools } from "./pages/Account.jsx";
 import { SharingBoard } from "./pages/Board.jsx";
 import { createReadTracker } from "./notification-state.js";
+import { AdminReports, AdminOptions } from "./pages/Moderation.jsx";
 import { AdminMembers } from "./pages/AdminMembers.jsx";
 import { Profile, PublicProfile } from "./pages/Profile.jsx";
 import { Polls, CreatePoll, PollDetail } from "./pages/Polls.jsx";
@@ -288,7 +289,7 @@ export default function App() {
       hosting: "主辦工作台",
       registrations: "我的報名",
       notifications: "通知中心",
-      admin: "會員資料更正",
+      admin: route.startsWith("/admin/reports") ? "檢舉案件" : route.startsWith("/admin/options") ? "分類與檢舉原因" : "會員資料更正",
       create: "發起活動",
       edit: "編輯活動",
       login: "登入",
@@ -388,6 +389,8 @@ export default function App() {
         <EventEditor id={path.split("/")[2]} />
       </RequireMember>
     );
+  else if (path === "/admin/reports") page = <RequireMember><AdminReports /></RequireMember>;
+  else if (path === "/admin/options") page = <RequireMember><AdminOptions /></RequireMember>;
   else if (path === "/admin/members") page = <RequireMember><AdminMembers /></RequireMember>;
   else if (path === "/board") page = <SharingBoard />;
   else if (path === "/profile") page = <RequireMember><Profile /></RequireMember>;

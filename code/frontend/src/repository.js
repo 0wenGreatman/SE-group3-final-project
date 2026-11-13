@@ -36,6 +36,13 @@ export function createRepository() {
   }
   return {
     snapshot: () => request("/state"),
+    options: () => request("/options"),
+    submitReport: (values) => request("/reports", values),
+    reports: () => request("/admin/reports"),
+    handleReport: (id, values) => request(`/admin/reports/${encodeURIComponent(id)}`, values, "PATCH"),
+    removeReview: (id, values) => request(`/admin/reviews/${encodeURIComponent(id)}/remove`, values),
+    saveOption: (kind, id, values) => request(`/admin/options/${kind}${id ? `/${encodeURIComponent(id)}` : ""}`, values, id ? "PATCH" : "POST"),
+    reopenEvent: (id, values) => request(`/admin/events/${encodeURIComponent(id)}/reopen`, values),
     register: (values) => request("/auth/register", values),
     login: (email, password) => request("/auth/login", { email, password }),
     logout: () => request("/auth/logout", {}),

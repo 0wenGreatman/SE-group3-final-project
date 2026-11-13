@@ -91,6 +91,8 @@ class Database:
                 for column in ("request_reason", "review_note"):
                     if column not in request_columns:
                         conn.exec_driver_sql(f"ALTER TABLE cancellation_request ADD COLUMN {column} VARCHAR(500) NULL")
+                if "handling_note" not in {c["name"] for c in inspector.get_columns("report")}:
+                    conn.exec_driver_sql("ALTER TABLE report ADD COLUMN handling_note VARCHAR(1000) NULL")
                 conn.execute(text("INSERT IGNORE INTO api_schema_migration VALUES ('001_week_one_api', NOW())"))
                 conn.commit()
             finally:

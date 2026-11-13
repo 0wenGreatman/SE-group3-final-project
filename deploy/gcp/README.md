@@ -240,3 +240,8 @@ Platform references: [Cloud Run YAML](https://docs.cloud.google.com/run/docs/ref
 不要執行 `schema.sql` 的 DROP/重建前導段，也不要用 demo seed 覆蓋正式資料。
 先對備份/隔離副本驗證遷移，再以相同套件啟動服務；治理原因完整記於 audit_log JSON，
 既有 500 字 summary 只存摘要，event.takedown_reason 存受控原因碼。
+
+本次檢舉處理另逐欄新增 `report.handling_note VARCHAR(1000) NULL`，保留舊案件且可重跑；
+同樣由上述啟動遷移完成，不能先讓新版 API 接收流量再補欄位。分類與檢舉原因沿用穩定 ID，
+改名／停用後不重新灌入舊名稱。回退程式時保留新增 nullable 欄位，不做反向 DROP。
+此版本目前僅在隔離 MySQL 驗證；正式發布仍須依本文件備份與發布流程另行執行。

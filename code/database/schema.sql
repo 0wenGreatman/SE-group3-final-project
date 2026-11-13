@@ -530,6 +530,7 @@ CREATE TABLE report (
   result           VARCHAR(20) NULL,                      -- 資料字典補充；F24：結案時必填
   created_at       DATETIME    NOT NULL,                  -- 實體表補充；提出時間
   handled_at       DATETIME    NULL,                      -- 實體表補充；最近處理時間
+  handling_note    VARCHAR(1000) NULL,
   PRIMARY KEY (report_id),
   KEY idx_report_reporter (reporter_id),
   KEY idx_report_reason (reason_id),
