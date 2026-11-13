@@ -104,6 +104,19 @@ export const canReview = (event, now = Date.now()) =>
   Boolean(event.publishedAt) &&
   !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
   now < event.startAt - 30 * MINUTE;
+// FR-018: the Owner may cancel a published event until check-in opens.
+export const canCancelEvent = (event, now = Date.now()) =>
+  ["SCHEDULED", "OPEN", "CLOSED"].includes(eventStatus(event, now));
+// FR-069: only while registration is open; it can never be reopened.
+export const canCloseEarly = (event, now = Date.now()) =>
+  eventStatus(event, now) === "OPEN";
+// Manager list tabs: cancelled events get their own tab, apart from published ones.
+export const hostTab = (event) =>
+  !event.publishedAt
+    ? "DRAFT"
+    : event.status === "CANCELLED"
+      ? "CANCELLED"
+      : "PUBLISHED";
 export const canEdit = (event, now = Date.now()) =>
   !event.publishedAt || canReview(event, now);
 export const approvedCount = (state, eventId) =>
@@ -171,11 +184,14 @@ export function validateShare(values, needsEvent = true) {
   return errors;
 }
 // Matches the server: an invitation can be answered until registration closes.
+// A cancelled event closes every unanswered invitation with it (FR-018).
 export const invitationStatus = (invitation, event, now = Date.now()) =>
   invitation.status === "ISSUED" &&
   event &&
   !["SCHEDULED", "OPEN"].includes(eventStatus(event, now))
-    ? "EXPIRED"
+    ? eventStatus(event, now) === "CANCELLED"
+      ? "CANCELLED"
+      : "EXPIRED"
     : invitation.status;
 export const canCheckIn = (event, now = Date.now()) =>
   ["CHECKIN_OPEN", "ONGOING"].includes(eventStatus(event, now));

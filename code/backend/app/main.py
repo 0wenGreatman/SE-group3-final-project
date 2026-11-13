@@ -17,6 +17,7 @@ from .mail import deliver_pending
 from .service import Service
 from .domain import ProfileInput, NameInput, EmailChangeInput
 from .polls import register_poll_routes
+from .hosting import CancelEventInput, ConfirmInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
@@ -180,6 +181,21 @@ def create_app(settings=None):
     @app.put("/api/events/{event_id}")
     def edit_event(event_id: str, values: EventWrite, request: Request):
         return {"id": service.save_event(token(request), values.values, values.publish, event_id)}
+
+    @app.post("/api/events/{event_id}/delete-draft")
+    def delete_draft(event_id: str, values: ConfirmInput, request: Request):
+        service.delete_draft(token(request), event_id, values.confirmed)
+        return {"ok": True}
+
+    @app.post("/api/events/{event_id}/cancel")
+    def cancel_event(event_id: str, values: CancelEventInput, request: Request):
+        service.cancel_event(token(request), event_id, values)
+        return {"ok": True}
+
+    @app.post("/api/events/{event_id}/close-registration")
+    def close_registration(event_id: str, values: ConfirmInput, request: Request):
+        service.close_registration(token(request), event_id, values.confirmed)
+        return {"ok": True}
 
     @app.post("/api/events/{event_id}/room-code")
     def change_room_code(event_id: str, values: RoomInput, request: Request):

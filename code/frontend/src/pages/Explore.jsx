@@ -613,6 +613,13 @@ export function EventDetail({ id }) {
     row?.status === "APPROVED" &&
     !row.checkedInAt &&
     eventStatus(event, now) === "ENDED";
+  const cancelled = eventStatus(event, now) === "CANCELLED";
+  const cancelledRow = state.registrations.find(
+    (r) =>
+      r.eventId === id &&
+      r.userId === state.user?.id &&
+      r.closedResult === "EVENT_CANCELLED",
+  );
   const managing = [event.ownerId, ...event.cohostIds].includes(state.user?.id);
   const open = eventStatus(event, now) === "OPEN";
   const inviteOnly = event.visibility === "INVITATION_ONLY";
@@ -622,26 +629,30 @@ export function EventDetail({ id }) {
   const issued = invitations.find((i) => i.status === "ISSUED");
   const expiredInvitation =
     issued && invitationStatus(issued, event, now) === "EXPIRED";
-  const pendingInvitation = expiredInvitation ? null : issued;
+  const pendingInvitation =
+    issued && invitationStatus(issued, event, now) === "ISSUED" ? issued : null;
   const needsInvitation =
     inviteOnly && !managing && !row && !invitations.some((i) => i.usable);
-  const actionLabel = !state.user
-    ? "登入後報名"
-    : !state.user.verified
-      ? "驗證 Email 後報名"
-      : managing
-        ? "前往管理活動"
-        : row
-          ? "查看我的報名"
-          : needsInvitation
-            ? "需要有效的邀請"
-            : !open
-              ? STATUS[eventStatus(event, now)]
-              : event.approvalMode === "MANUAL"
-                ? "申請報名"
-                : full
-                  ? "加入候補"
-                  : "我要參加";
+  const actionLabel =
+    cancelled && !managing
+      ? "已取消"
+      : !state.user
+        ? "登入後報名"
+        : !state.user.verified
+          ? "驗證 Email 後報名"
+          : managing
+            ? "前往管理活動"
+            : row
+              ? "查看我的報名"
+              : needsInvitation
+                ? "需要有效的邀請"
+                : !open
+                  ? STATUS[eventStatus(event, now)]
+                  : event.approvalMode === "MANUAL"
+                    ? "申請報名"
+                    : full
+                      ? "加入候補"
+                      : "我要參加";
   const apply = async () => {
     const result = await run(() => api.apply(id), "報名結果已更新");
     if (result) setConfirm(false);
@@ -753,6 +764,24 @@ export function EventDetail({ id }) {
             <span>報名截止</span>
             <strong>{formatTime(event.regEndAt)}</strong>
           </div>
+          {cancelled && (
+            <Notice error>
+              這場活動已於{" "}
+              {formatTime(event.cancelledAt, { year: "numeric" })} 取消。
+              {event.cancelReason && (
+                <>
+                  <br />
+                  取消原因：{event.cancelReason}
+                </>
+              )}
+              {cancelledRow && (
+                <>
+                  <br />
+                  你的報名已一併取消。
+                </>
+              )}
+            </Notice>
+          )}
           {row && (
             <Notice>
               <div className="registration-tags">
@@ -790,6 +819,7 @@ export function EventDetail({ id }) {
               className="wide"
               disabled={
                 (!open && !row && !managing && !!state.user?.verified) ||
+                (cancelled && !managing) ||
                 needsInvitation
               }
               onClick={() =>
@@ -878,6 +908,7 @@ export function Registrations() {
           ["PENDING", "待審核"],
           ["WAITLISTED", "候補中"],
           ["REJECTED", "未通過"],
+          ["CANCELLED", "已取消"],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -905,6 +936,13 @@ export function Registrations() {
               row.status === "APPROVED" &&
               !row.checkedInAt &&
               eventStatus(event, now) === "ENDED";
+            const eventCancelled = row.closedResult === "EVENT_CANCELLED";
+            const closedNote = eventCancelled
+              ? `活動已於 ${formatTime(event.cancelledAt)} 取消` +
+                (event.cancelReason ? `・原因：${event.cancelReason}` : "")
+              : row.closedResult === "INVITATION_REVOKED"
+                ? `主辦已撤銷邀請，報名已於 ${formatTime(row.closedAt)} 取消`
+                : "";
             return (
               <article key={row.id} className="registration-row">
                 <img src={images[event.art] || images.custom} alt="" />
@@ -914,6 +952,9 @@ export function Registrations() {
                       {closed ? `${STATUS[row.status]}・已關閉` : null}
                     </Status>
                     {missed && <Status value="MISSED">未簽到</Status>}
+                    {eventCancelled && (
+                      <Status value="CANCELLED">活動已取消</Status>
+                    )}
                   </div>
                   <h2>
                     <a href={`#/events/${event.id}`}>{event.title}</a>
@@ -922,7 +963,8 @@ export function Registrations() {
                     {formatTime(event.startAt)} · {event.region}
                   </p>
                   <small>
-                    {row.reason
+                    {closedNote ||
+                      (row.reason
                       ? `主辦說明：${row.reason}`
                       : row.status === "WAITLISTED" && !closed
                         ? `候補順位 ${waitlistRank(state, row)} · 尚未取得正式名額`
@@ -934,7 +976,7 @@ export function Registrations() {
                               ? "活動已結束，沒有完成簽到，所以無法發表評價。"
                               : row.checkedInAt
                                 ? `已簽到：${formatTime(row.checkedInAt)}`
-                                : `報名時間：${formatTime(row.appliedAt)}`}
+                                : `報名時間：${formatTime(row.appliedAt)}`)}
                   </small>
                 </div>
                 <a

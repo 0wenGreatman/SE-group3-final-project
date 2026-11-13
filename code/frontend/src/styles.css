@@ -2681,3 +2681,22 @@
   padding-left: 1.25em;
   line-height: 1.8;
 }
+.host-event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.dialog-list {
+  margin: 0 0 14px;
+  padding-left: 1.25em;
+  line-height: 1.8;
+}
+/* Disabled actions must look unavailable, not like a primary call to action. */
+.button:disabled,
+.button:disabled:hover {
+  cursor: not-allowed;
+  color: #657068;
+  background: #e9ede7;
+  border-color: #d7ddd4;
+}

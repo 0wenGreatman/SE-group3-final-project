@@ -9,6 +9,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .account import AccountService
 from .gaps import GapService, exact_email
 from .polls import PollService
+from .hosting import HostingService, EVENT_CANCELLED
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
                      registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open, share_values)
 
@@ -43,7 +44,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service(AccountService, PollService, GapService):
+class Service(AccountService, PollService, GapService, HostingService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
@@ -210,8 +211,9 @@ class Service(AccountService, PollService, GapService):
         if not event["published_at"]:
             return False
         regs, codes, access, invitations = self.t("registration"), self.t("room_code"), self.t("room_access"), self.t("invitation")
+        # Registrants of a cancelled event can still open it to see what happened.
         if conn.scalar(select(regs.c.registration_id).where(regs.c.event_id == event["event_id"], regs.c.user_id == user["user_id"],
-                       regs.c.status.in_(ACTIVE)).limit(1)):
+                       or_(regs.c.status.in_(ACTIVE), regs.c.closed_result == EVENT_CANCELLED)).limit(1)):
             return True
         if event["visibility"] == "INVITATION_ONLY":
             # Bound to the logged-in account, so a forwarded link grants nothing.
@@ -686,7 +688,8 @@ class Service(AccountService, PollService, GapService):
         managed = set(conn.scalars(select(events.c.event_id).where(events.c.owner_id == user_id)).all())
         managed.update(conn.scalars(select(orgs.c.event_id).where(orgs.c.user_id == user_id, orgs.c.removed_at.is_(None))).all())
         codes, access = self.t("room_code"), self.t("room_access")
-        rooms = set(conn.scalars(select(regs.c.event_id).where(regs.c.user_id == user_id, regs.c.status.in_(ACTIVE))).all())
+        rooms = set(conn.scalars(select(regs.c.event_id).where(regs.c.user_id == user_id, or_(
+            regs.c.status.in_(ACTIVE), regs.c.closed_result == EVENT_CANCELLED))).all())
         rooms.update(conn.scalars(select(codes.c.event_id).join(access, access.c.code == codes.c.code).where(
             access.c.user_id == user_id, codes.c.retired_at.is_(None), codes.c.event_id.is_not(None))).all())
         invitations = self.t("invitation")
@@ -726,13 +729,14 @@ class Service(AccountService, PollService, GapService):
                          approvalMode=e["approval_mode"] or "", visibility=e["visibility"], capacity=e["capacity"],
                          publishedAt=millis(e["published_at"]), startAt=millis(e["start_at"]), endAt=millis(e["end_at"]),
                          regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
-                         registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e), approvedCount=counts.get(e["event_id"], 0),
+                         registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e),
+                         cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "", approvedCount=counts.get(e["event_id"], 0),
                          roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in managed else None,
                          sourcePollId=e["source_poll_id"] if e["event_id"] in managed else None,
                          categories=[c["category_id"] for c in links if c["event_id"] == e["event_id"]],
                          cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
                          art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],
-            registrations=[dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"],
+            registrations=[dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"], closedAt=millis(r["closed_at"]), closedResult=r["closed_result"],
                                 appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"]),
                                 checkedInAt=millis(checked[r["registration_id"]]["checked_at"]) if r["registration_id"] in checked else None,
                                 checkInMethod=checked[r["registration_id"]]["method"] if r["registration_id"] in checked else None) for r in own_rows],

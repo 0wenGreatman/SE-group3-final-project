@@ -5,7 +5,10 @@ import {
   DEMO_PASSWORD,
   MINUTE,
   approvedCount,
+  canCancelEvent,
   canCheckIn,
+  canCloseEarly,
+  hostTab,
   invitationStatus,
   validateShare,
   canReview,
@@ -461,4 +464,42 @@ test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種�
   );
   assert.equal(exploreStatus(events[2], 2, now), "FULL");
   assert.equal(exploreStatus({ ...events[2], capacity: null }, 2, now), "OPEN");
+});
+
+test("主辦可在簽到前取消活動、報名中提前截止，已取消活動有自己的分頁", () => {
+  const startAt = Date.UTC(2026, 11, 1, 10);
+  const event = {
+    publishedAt: 1,
+    status: "SCHEDULED",
+    startAt,
+    endAt: startAt + 120 * MINUTE,
+    regStartAt: startAt - 2 * 24 * 60 * MINUTE,
+    regEndAt: startAt - 120 * MINUTE,
+  };
+  const before = event.regStartAt - 1;
+  const open = event.regStartAt;
+  const closed = event.regEndAt;
+  const checkIn = startAt - 30 * MINUTE;
+  assert.deepEqual(
+    [before, open, closed, checkIn, event.endAt].map((t) => canCancelEvent(event, t)),
+    [true, true, true, false, false],
+  );
+  assert.deepEqual(
+    [before, open, closed].map((t) => canCloseEarly(event, t)),
+    [false, true, false],
+  );
+  const early = { ...event, registrationClosedEarlyAt: open + 1 };
+  assert.equal(canCloseEarly(early, open + 2), false);
+  assert.equal(canCancelEvent(early, open + 2), true);
+  const cancelled = { ...event, status: "CANCELLED" };
+  assert.equal(canCancelEvent(cancelled, open), false);
+  assert.equal(canCloseEarly(cancelled, open), false);
+  assert.equal(canCancelEvent({ ...event, publishedAt: null }, open), false);
+  assert.deepEqual(
+    [{ ...event, publishedAt: null }, event, cancelled].map(hostTab),
+    ["DRAFT", "PUBLISHED", "CANCELLED"],
+  );
+  // Unanswered invitations close with the cancelled event.
+  assert.equal(invitationStatus({ status: "ISSUED" }, cancelled, open), "CANCELLED");
+  assert.equal(invitationStatus({ status: "DECLINED" }, cancelled, open), "DECLINED");
 });
