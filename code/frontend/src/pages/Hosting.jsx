@@ -3,15 +3,18 @@ import QRCode from "qrcode";
 import {
   ArrowRight,
   ArrowUpRight,
+  Ban,
   CopyPlus,
   Download,
   Eye,
   KeyRound,
   LoaderCircle,
+  Lock,
   Pencil,
   Plus,
   Search,
   ShieldCheck,
+  Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -21,12 +24,15 @@ import {
   REGIONS,
   ROOM_CODE_ERROR,
   approvedCount,
+  canCancelEvent,
   canCheckIn,
+  canCloseEarly,
   canEdit,
   canManageInvitations,
   canReview,
   eventStatus,
   formatTime,
+  hostTab,
   isFull,
   isRoomCode,
   length,
@@ -50,15 +56,13 @@ import {
 } from "../ui.jsx";
 
 export function Hosting() {
-  const { state, now } = useApp();
+  const { state, now, api, run } = useApp();
   const [filter, setFilter] = useState("ALL");
+  const [deleting, setDeleting] = useState(null);
   const mine = state.events.filter(
     (e) => e.ownerId === state.user?.id || e.cohostIds.includes(state.user?.id),
   );
-  const rows = mine.filter(
-    (e) =>
-      filter === "ALL" || (filter === "DRAFT" ? !e.publishedAt : e.publishedAt),
-  );
+  const rows = mine.filter((e) => filter === "ALL" || hostTab(e) === filter);
   const pending = state.registrations.filter(
     (r) =>
       r.status === "PENDING" &&
@@ -105,6 +109,7 @@ export function Hosting() {
           ["ALL", "全部活動"],
           ["PUBLISHED", "已發布"],
           ["DRAFT", "草稿"],
+          ["CANCELLED", "已取消"],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -146,17 +151,33 @@ export function Hosting() {
                   <strong>{approvedCount(state, e.id)}</strong>
                   <span> / {e.capacity || "—"} 人</span>
                 </div>
-                <a
-                  className="button secondary compact"
-                  href={e.publishedAt ? `#/hosting/${e.id}` : `#/edit/${e.id}`}
-                >
-                  {e.publishedAt ? "管理" : "繼續編輯"}
-                  <ArrowRight size={15} />
-                </a>
+                <div className="host-event-actions">
+                  {!e.publishedAt && e.createdBy === state.user?.id && (
+                    <Button
+                      ghost
+                      className="compact"
+                      onClick={() => setDeleting(e)}
+                    >
+                      <Trash2 size={15} />
+                      刪除草稿
+                    </Button>
+                  )}
+                  <a
+                    className="button secondary compact"
+                    href={e.publishedAt ? `#/hosting/${e.id}` : `#/edit/${e.id}`}
+                  >
+                    {e.publishedAt ? "管理" : "繼續編輯"}
+                    <ArrowRight size={15} />
+                  </a>
+                </div>
               </article>
             );
           })}
         </div>
+      ) : mine.length ? (
+        <Empty title="這個分類目前沒有活動">
+          切換到「全部活動」查看你主辦的其他活動。
+        </Empty>
       ) : (
         <Empty
           icon={Plus}
@@ -169,6 +190,32 @@ export function Hosting() {
         >
           先存成草稿也沒關係，準備好了再發布。
         </Empty>
+      )}
+      {deleting && (
+        <Dialog title="刪除草稿" onClose={() => setDeleting(null)}>
+          <p className="dialog-event">{deleting.title}</p>
+          <p>
+            刪除後，這份草稿會從主辦工作台移除，無法復原。草稿使用過的房間碼也不會再開放給其他活動使用。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setDeleting(null)}>
+              保留草稿
+            </Button>
+            <Button
+              danger
+              onClick={async () => {
+                const done = await run(
+                  () => api.deleteDraft(deleting.id),
+                  "草稿已刪除",
+                );
+                if (done !== false) setDeleting(null);
+              }}
+            >
+              <Trash2 size={16} />
+              確定刪除
+            </Button>
+          </div>
+        </Dialog>
       )}
     </>
   );
@@ -445,6 +492,10 @@ export function ManageEvent({ id }) {
   const [review, setReview] = useState(null);
   const [checking, setChecking] = useState(null);
   const [repeating, setRepeating] = useState(false);
+  const [cancelStep, setCancelStep] = useState(0);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
+  const [closeStep, setCloseStep] = useState(0);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const event = state.events.find((e) => e.id === id);
@@ -486,10 +537,12 @@ export function ManageEvent({ id }) {
               <Eye size={15} />
               活動頁
             </a>
-            <a className="button secondary compact" href={`#/edit/${id}`}>
-              <Pencil size={15} />
-              編輯活動
-            </a>
+            {canEdit(event, now) && (
+              <a className="button secondary compact" href={`#/edit/${id}`}>
+                <Pencil size={15} />
+                編輯活動
+              </a>
+            )}
             {event.ownerId === state.user.id && event.publishedAt && (
               <Button
                 secondary
@@ -498,6 +551,32 @@ export function ManageEvent({ id }) {
               >
                 <CopyPlus size={15} />
                 再辦一次
+              </Button>
+            )}
+            {event.ownerId === state.user.id &&
+              event.createdBy === state.user.id &&
+              canCloseEarly(event, now) && (
+                <Button
+                  secondary
+                  className="compact"
+                  onClick={() => setCloseStep(1)}
+                >
+                  <Lock size={15} />
+                  提前截止報名
+                </Button>
+              )}
+            {event.ownerId === state.user.id && canCancelEvent(event, now) && (
+              <Button
+                danger
+                className="compact"
+                onClick={() => {
+                  setCancelReason("");
+                  setCancelError("");
+                  setCancelStep(1);
+                }}
+              >
+                <Ban size={15} />
+                取消活動
               </Button>
             )}
           </div>
@@ -535,12 +614,29 @@ export function ManageEvent({ id }) {
           </strong>
         </div>
       </div>
-      {event.publishedAt && <CheckInQrPanel event={event} />}
+      {event.status === "CANCELLED" && (
+        <Notice error>
+          這場活動已於 {formatTime(event.cancelledAt, { year: "numeric" })}{" "}
+          取消。原因：{event.cancelReason}
+          <br />
+          報名紀錄會保留，但不能再編輯、審核、簽到或發送邀請；需要改期時可以用「再辦一次」建立新活動。
+        </Notice>
+      )}
+      {event.registrationClosedEarlyAt && event.status !== "CANCELLED" && (
+        <Notice>
+          報名已於{" "}
+          {formatTime(event.registrationClosedEarlyAt, { year: "numeric" })}{" "}
+          提前截止（原訂截止：{formatTime(event.regEndAt)}），不會再開放報名。
+        </Notice>
+      )}
+      {event.publishedAt && event.status !== "CANCELLED" && (
+        <CheckInQrPanel event={event} />
+      )}
       {event.visibility === "PRIVATE_ROOM" && <RoomCodePanel event={event} />}
       {event.visibility === "INVITATION_ONLY" && (
         <InvitationPanel event={event} />
       )}
-      {!canReview(event, now) && (
+      {!canReview(event, now) && event.status !== "CANCELLED" && (
         <Notice>
           目前不能審核報名。簽到開啟後，待審與候補紀錄會保留，但不能再核准。
         </Notice>
@@ -564,6 +660,7 @@ export function ManageEvent({ id }) {
           ["APPROVED", "已核准"],
           ["WAITLISTED", "候補中"],
           ["REJECTED", "未通過"],
+          ["CANCELLED", "已取消"],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -688,6 +785,118 @@ export function ManageEvent({ id }) {
         <ShieldCheck size={15} />
         報名資料僅供本場活動管理；不提供參與者生日。
       </p>
+      {cancelStep === 1 && (
+        <Dialog title="取消活動" onClose={() => setCancelStep(0)}>
+          <p className="dialog-event">{event.title}</p>
+          <p>取消後會：</p>
+          <ul className="dialog-list">
+            <li>停止報名，待審核、候補中與已核准的報名都會改為「已取消」</li>
+            <li>還沒回覆的邀請一併失效</li>
+            <li>通知報名者、受邀者與共同主辦，並附上取消原因</li>
+            <li>保留報名紀錄；活動不能再編輯、審核或簽到</li>
+          </ul>
+          <Field
+            label="取消原因"
+            name="cancel-reason"
+            errors={{ "cancel-reason": cancelError }}
+            hint="必填，1～500 字，會顯示給報名者"
+          >
+            <textarea
+              id="cancel-reason"
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => {
+                setCancelReason(e.target.value);
+                setCancelError("");
+              }}
+            />
+          </Field>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelStep(0)}>
+              先不要
+            </Button>
+            <Button
+              danger
+              onClick={() => {
+                const text = cancelReason.trim();
+                if (!text || length(text) > 500) {
+                  setCancelError("請填寫 1～500 字的取消原因");
+                  return;
+                }
+                setCancelStep(2);
+              }}
+            >
+              下一步
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {cancelStep === 2 && (
+        <Dialog title="確定要取消這場活動？" onClose={() => setCancelStep(0)}>
+          <p className="dialog-event">{event.title}</p>
+          <Notice error>取消後無法復原，也不能重新開放報名。</Notice>
+          <p className="muted preserve-lines">取消原因：{cancelReason.trim()}</p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelStep(1)}>
+              返回修改
+            </Button>
+            <Button
+              danger
+              onClick={async () => {
+                const done = await run(
+                  () => api.cancelEvent(id, cancelReason),
+                  "活動已取消，已通知相關會員",
+                );
+                if (done !== false) setCancelStep(0);
+              }}
+            >
+              <Ban size={16} />
+              確定取消活動
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {closeStep === 1 && (
+        <Dialog title="提前截止報名" onClose={() => setCloseStep(0)}>
+          <p className="dialog-event">{event.title}</p>
+          <p>
+            原訂報名截止：{formatTime(event.regEndAt)}。提前截止後會立即停止接受新的報名。
+          </p>
+          <ul className="dialog-list">
+            <li>已核准、待審核與候補中的報名不受影響，仍可照常審核</li>
+            <li>截止後不能重新開放，也不能再延後截止時間</li>
+          </ul>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCloseStep(0)}>
+              先不要
+            </Button>
+            <Button onClick={() => setCloseStep(2)}>下一步</Button>
+          </div>
+        </Dialog>
+      )}
+      {closeStep === 2 && (
+        <Dialog title="確定要提前截止報名？" onClose={() => setCloseStep(0)}>
+          <p className="dialog-event">{event.title}</p>
+          <Notice error>截止後無法重新開放報名。</Notice>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCloseStep(1)}>
+              返回
+            </Button>
+            <Button
+              onClick={async () => {
+                const done = await run(
+                  () => api.closeRegistration(id),
+                  "已提前截止報名",
+                );
+                if (done !== false) setCloseStep(0);
+              }}
+            >
+              <Lock size={16} />
+              確定截止
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {repeating && (
         <Dialog title="再辦一次" onClose={() => setRepeating(false)}>
           <p>

@@ -111,6 +111,12 @@ export function createRepository() {
       request(`/reviews/${encodeURIComponent(id)}`, values, "PUT"),
     deleteShare: (id) =>
       request(`/reviews/${encodeURIComponent(id)}/delete`, {}),
+    deleteDraft: (id) =>
+      request(`/events/${encodeURIComponent(id)}/delete-draft`, { confirmed: true }),
+    cancelEvent: (id, reason) =>
+      request(`/events/${encodeURIComponent(id)}/cancel`, { reason, confirmed: true }),
+    closeRegistration: (id) =>
+      request(`/events/${encodeURIComponent(id)}/close-registration`, { confirmed: true }),
     repeatEvent: async (id) =>
       (await request(`/events/${encodeURIComponent(id)}/repeat`, {})).id,
     apply: (id) =>
