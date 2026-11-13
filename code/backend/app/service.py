@@ -522,14 +522,20 @@ class Service(AccountService, PollService, GapService, HostingService, Registrat
                                   .where(links.c.event_id == event_id, cats.c.is_active.is_(True))).all()
             if active:
                 conn.execute(links.insert(), [dict(event_id=new_id, category_id=c) for c in active])
-            cohosts = [c for c in conn.scalars(select(orgs.c.user_id).where(orgs.c.event_id == event_id, orgs.c.removed_at.is_(None))).all()
-                       if c != user["user_id"]]
+            users = self.t("user")
+            team = conn.scalars(select(orgs.c.user_id).where(orgs.c.event_id == event_id, orgs.c.removed_at.is_(None))).all()
+            listed = conn.scalars(select(invitations.c.invitee_id).where(invitations.c.event_id == event_id, invitations.c.status != "REVOKED")).all()
+            # Only accounts that could be appointed or invited today are copied (active and verified).
+            usable = set(conn.scalars(select(users.c.user_id).where(users.c.user_id.in_({*team, *listed}),
+                         users.c.account_status == "ACTIVE", users.c.email_verified_at.is_not(None))).all())
+            # The rerunning Owner leads the new team, so it stays one Owner plus at most four co-hosts (FR-020).
+            cohosts = [c for c in team if c != user["user_id"] and c in usable]
             for cohost in cohosts:
                 conn.execute(orgs.insert().values(organizer_id=uid(), event_id=new_id, user_id=cohost, assigned_by=user["user_id"], assigned_at=now()))
             if event["visibility"] == "INVITATION_ONLY":
                 hosts = {user["user_id"], *cohosts}
-                invitees = {i for i in conn.scalars(select(invitations.c.invitee_id).where(invitations.c.event_id == event_id,
-                            invitations.c.status != "REVOKED")).all() if i not in hosts}
+                # FR-025: everyone still on the list, including those who declined, gets a fresh invitation to answer.
+                invitees = {i for i in listed if i not in hosts and i in usable}
                 for invitee in sorted(invitees):
                     conn.execute(invitations.insert().values(invitation_id=uid(), event_id=new_id, invitee_id=invitee, issued_by=user["user_id"],
                                  token_hash=digest(secrets.token_urlsafe(32)), status="ISSUED", issued_at=now()))
