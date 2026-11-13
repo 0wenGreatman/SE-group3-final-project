@@ -227,3 +227,86 @@ def test_close_early_needs_open_registration_and_original_owner(app, client):
         conn.execute(text("UPDATE event SET owner_id='nami' WHERE event_id=:id"), {"id": successor})
     login(client, "nami")
     post(client, f"/events/{successor}/close-registration", {"confirmed": True}, 403)
+
+
+# ---------- FR-024 / FR-025 re-run ----------
+
+def test_rerun_of_a_cancelled_invitation_event_invites_everyone_again(app, client):
+    event_id = create_invite_event(client)
+    invite_and_accept(client, event_id, "zoro")
+    login(client)
+    declined = post(client, f"/events/{event_id}/invitations", {"userId": "nami"}, 201)["id"]
+    login(client, "nami")
+    post(client, f"/invitations/{declined}/decline")
+    login(client)
+    cancel(client, event_id)
+    new_id = post(client, f"/events/{event_id}/repeat", expected=201)["id"]
+    with app.state.db.engine.connect() as conn:
+        rows = conn.execute(text("SELECT invitee_id, status FROM invitation WHERE event_id=:id ORDER BY invitee_id"), {"id": new_id}).all()
+        assert [tuple(r) for r in rows] == [("nami", "ISSUED"), ("zoro", "ISSUED")]
+        assert conn.scalar(text("SELECT source_event_id FROM event WHERE event_id=:id"), {"id": new_id}) == event_id
+    # Invitees hear about the new event only once it is published, and must answer again.
+    response = client.put(f"/api/events/{new_id}", json={"values": {**form(), "visibility": "INVITATION_ONLY", "capacity": ""}, "publish": True})
+    assert response.status_code == 200, response.text
+    for who in ("zoro", "nami"):
+        login(client, who)
+        assert any(n["title"] == "活動邀請" for n in state(client)["notifications"] if n["eventId"] == new_id)
+        invitation = next(i for i in state(client)["invitations"] if i["eventId"] == new_id)
+        assert invitation["status"] == "ISSUED" and not invitation["usable"]
+        post(client, f"/events/{new_id}/registrations", expected=403)
+        post(client, f"/invitations/{invitation['id']}/accept")
+        post(client, f"/events/{new_id}/registrations", expected=201)
+
+
+def test_rerun_works_for_ended_events_and_successor_owner_leads_the_team(app, client):
+    event_id = create_event(client)
+    add_cohost(app, event_id, "zoro")
+    add_cohost(app, event_id, "nami")
+    demo_time(app.state.db, app.state.settings, event_id, "ended")
+    # nami takes over as Owner; the former Owner is not copied into the new team.
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET owner_id='nami' WHERE event_id=:id"), {"id": event_id})
+        conn.execute(text("UPDATE event_organizer SET removed_at=NOW() WHERE event_id=:id AND user_id='nami'"), {"id": event_id})
+    login(client, "zoro")
+    post(client, f"/events/{event_id}/repeat", expected=403)
+    login(client, "nami")
+    new_id = post(client, f"/events/{event_id}/repeat", expected=201)["id"]
+    with app.state.db.engine.connect() as conn:
+        assert conn.scalar(text("SELECT owner_id FROM event WHERE event_id=:id"), {"id": new_id}) == "nami"
+        team = conn.scalars(text("SELECT user_id FROM event_organizer WHERE event_id=:id"), {"id": new_id}).all()
+    assert team == ["zoro"]
+
+
+def test_rerun_skips_suspended_or_unverified_accounts(app, client):
+    event_id = create_invite_event(client)
+    add_cohost(app, event_id, "sanji")
+    for who in ("zoro", "nami"):
+        login(client)
+        post(client, f"/events/{event_id}/invitations", {"userId": who}, 201)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE user SET account_status='SUSPENDED' WHERE user_id='zoro'"))
+        conn.execute(text("UPDATE user SET email_verified_at=NULL WHERE user_id='sanji'"))
+    try:
+        login(client)
+        new_id = post(client, f"/events/{event_id}/repeat", expected=201)["id"]
+    finally:
+        with app.state.db.engine.begin() as conn:
+            conn.execute(text("UPDATE user SET account_status='ACTIVE', email_verified_at=NOW() WHERE user_id IN ('zoro','sanji')"))
+    with app.state.db.engine.connect() as conn:
+        assert conn.scalars(text("SELECT invitee_id FROM invitation WHERE event_id=:id"), {"id": new_id}).all() == ["nami"]
+        assert conn.scalars(text("SELECT user_id FROM event_organizer WHERE event_id=:id"), {"id": new_id}).all() == []
+
+
+def test_rerun_private_event_needs_a_new_code_and_old_code_keeps_the_original(app, client):
+    from test_api import private_form, ROOM_CODES
+    event_id, old = create_private_event(client)
+    new_id = post(client, f"/events/{event_id}/repeat", expected=201)["id"]
+    values = private_form("", title="再辦一次的私人活動")
+    assert client.put(f"/api/events/{new_id}", json={"values": values, "publish": True}).status_code == 422
+    assert client.put(f"/api/events/{new_id}", json={"values": {**values, "roomCode": old}, "publish": True}).status_code == 409
+    new_code = next(ROOM_CODES)
+    response = client.put(f"/api/events/{new_id}", json={"values": {**values, "roomCode": new_code}, "publish": True})
+    assert response.status_code == 200, response.text
+    login(client, "zoro")
+    assert post(client, "/rooms/verify", {"code": old}) == {"eventId": event_id}
+    assert post(client, "/rooms/verify", {"code": new_code}) == {"eventId": new_id}

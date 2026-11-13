@@ -10,6 +10,7 @@ from .account import AccountService
 from .gaps import GapService, exact_email
 from .polls import PollService
 from .hosting import HostingService, EVENT_CANCELLED
+from .registrations import RegistrationService, HISTORY_RESULTS
 from .domain import (ACTIVE, Problem, require, now, millis, email, clean, password_error,
                      registration_values, event_values, event_status, can_review, text_error, room_code_error, invitation_window_open, share_values)
 
@@ -44,7 +45,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service(AccountService, PollService, GapService, HostingService):
+class Service(AccountService, PollService, GapService, HostingService, RegistrationService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
@@ -521,14 +522,20 @@ class Service(AccountService, PollService, GapService, HostingService):
                                   .where(links.c.event_id == event_id, cats.c.is_active.is_(True))).all()
             if active:
                 conn.execute(links.insert(), [dict(event_id=new_id, category_id=c) for c in active])
-            cohosts = [c for c in conn.scalars(select(orgs.c.user_id).where(orgs.c.event_id == event_id, orgs.c.removed_at.is_(None))).all()
-                       if c != user["user_id"]]
+            users = self.t("user")
+            team = conn.scalars(select(orgs.c.user_id).where(orgs.c.event_id == event_id, orgs.c.removed_at.is_(None))).all()
+            listed = conn.scalars(select(invitations.c.invitee_id).where(invitations.c.event_id == event_id, invitations.c.status != "REVOKED")).all()
+            # Only accounts that could be appointed or invited today are copied (active and verified).
+            usable = set(conn.scalars(select(users.c.user_id).where(users.c.user_id.in_({*team, *listed}),
+                         users.c.account_status == "ACTIVE", users.c.email_verified_at.is_not(None))).all())
+            # The rerunning Owner leads the new team, so it stays one Owner plus at most four co-hosts (FR-020).
+            cohosts = [c for c in team if c != user["user_id"] and c in usable]
             for cohost in cohosts:
                 conn.execute(orgs.insert().values(organizer_id=uid(), event_id=new_id, user_id=cohost, assigned_by=user["user_id"], assigned_at=now()))
             if event["visibility"] == "INVITATION_ONLY":
                 hosts = {user["user_id"], *cohosts}
-                invitees = {i for i in conn.scalars(select(invitations.c.invitee_id).where(invitations.c.event_id == event_id,
-                            invitations.c.status != "REVOKED")).all() if i not in hosts}
+                # FR-025: everyone still on the list, including those who declined, gets a fresh invitation to answer.
+                invitees = {i for i in listed if i not in hosts and i in usable}
                 for invitee in sorted(invitees):
                     conn.execute(invitations.insert().values(invitation_id=uid(), event_id=new_id, invitee_id=invitee, issued_by=user["user_id"],
                                  token_hash=digest(secrets.token_urlsafe(32)), status="ISSUED", issued_at=now()))
@@ -591,6 +598,9 @@ class Service(AccountService, PollService, GapService, HostingService):
                 conn.execute(table.insert().values(**data, event_id=event_id, owner_id=user["user_id"], created_by=user["user_id"]))
             if categories:
                 conn.execute(links.insert(), [dict(event_id=event_id, category_id=c) for c in categories])
+            if existing and existing["published_at"] and data["capacity"] != existing["capacity"]:
+                # A raised capacity frees seats for the waitlist (FR-037).
+                self.promote(conn, conn.execute(select(table).where(table.c.event_id == event_id)).mappings().one())
             self.sync_room_code(conn, user, event_id, existing, data["visibility"], values.roomCode.strip())
             if publish and data["visibility"] == "INVITATION_ONLY" and not (existing and existing["published_at"]):
                 # Invitees added to the draft only hear about it now.
@@ -665,6 +675,7 @@ class Service(AccountService, PollService, GapService, HostingService):
         rows = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings()
         return [dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
                      invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
+                     offerId=n["source_event_key"].removeprefix("offer:") if n["source_event_key"].startswith("offer:") else None,
                      createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in rows]
 
     def public_user(self, user, private=False, self_view=False):
@@ -676,6 +687,8 @@ class Service(AccountService, PollService, GapService, HostingService):
         return result
 
     def snapshot(self, token):
+        # Passed deadlines are applied first, so nobody sees an expired request or offer as still open.
+        self.sweep()
         # Consistent snapshot prevents mismatched counts/rows if a review commits mid-read.
         with self.db.engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
             with conn.begin():
@@ -688,8 +701,9 @@ class Service(AccountService, PollService, GapService, HostingService):
         managed = set(conn.scalars(select(events.c.event_id).where(events.c.owner_id == user_id)).all())
         managed.update(conn.scalars(select(orgs.c.event_id).where(orgs.c.user_id == user_id, orgs.c.removed_at.is_(None))).all())
         codes, access = self.t("room_code"), self.t("room_access")
+        # Read-only history: registrations that closed or were rejected stay listed (FR-038).
         rooms = set(conn.scalars(select(regs.c.event_id).where(regs.c.user_id == user_id, or_(
-            regs.c.status.in_(ACTIVE), regs.c.closed_result == EVENT_CANCELLED))).all())
+            regs.c.status.in_(ACTIVE), regs.c.status == "REJECTED", regs.c.closed_result.in_(HISTORY_RESULTS)))).all())
         rooms.update(conn.scalars(select(codes.c.event_id).join(access, access.c.code == codes.c.code).where(
             access.c.user_id == user_id, codes.c.retired_at.is_(None), codes.c.event_id.is_not(None))).all())
         invitations = self.t("invitation")
@@ -720,6 +734,12 @@ class Service(AccountService, PollService, GapService, HostingService):
         used = set(conn.scalars(select(regs.c.invitation_id).where(regs.c.invitation_id.in_([i["invitation_id"] for i in invitation_rows]))).all())
         needed = {e["owner_id"] for e in visible} | {r["user_id"] for r in own_rows} | {user_id} | {i["invitee_id"] for i in invitation_rows}
         user_rows = conn.execute(select(users).where(users.c.user_id.in_(needed))).mappings().all()
+        cancel_requests = self.t("cancellation_request")
+        request_rows = conn.execute(select(cancel_requests).where(cancel_requests.c.registration_id.in_(
+            [r["registration_id"] for r in own_rows]))).mappings().all()
+        waitlist_offers = self.t("waitlist_offer")
+        offer_rows = conn.execute(select(waitlist_offers).where(waitlist_offers.c.event_id.in_(event_ids), or_(
+            waitlist_offers.c.invitee_id == user_id, waitlist_offers.c.event_id.in_(managed)))).mappings().all() if user else []
         notifications = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings().all() if user else []
         return dict(
             source="api", serverTime=millis(now()), user=self.public_user(user, self_view=True) if user else None,
@@ -740,10 +760,17 @@ class Service(AccountService, PollService, GapService, HostingService):
                                 appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"]),
                                 checkedInAt=millis(checked[r["registration_id"]]["checked_at"]) if r["registration_id"] in checked else None,
                                 checkInMethod=checked[r["registration_id"]]["method"] if r["registration_id"] in checked else None) for r in own_rows],
+            cancellationRequests=[dict(id=q["request_id"], registrationId=q["registration_id"], status=q["status"], reason=q["request_reason"] or "",
+                                       note=q["review_note"] or "", requestedAt=millis(q["requested_at"]), deadlineAt=millis(q["deadline_at"]),
+                                       resolvedAt=millis(q["resolved_at"])) for q in request_rows],
+            offers=[dict(id=o["offer_id"], eventId=o["event_id"], inviteeId=o["invitee_id"], registrationId=o["registration_id"],
+                         type=o["offer_type"], manual=o["issued_by"] is not None, status=o["status"], issuedAt=millis(o["issued_at"]),
+                         expiresAt=millis(o["expires_at"]), resolvedAt=millis(o["resolved_at"])) for o in offer_rows],
             invitations=[dict(id=i["invitation_id"], eventId=i["event_id"], inviteeId=i["invitee_id"], status=i["status"], issuedAt=millis(i["issued_at"]),
                               usable=i["status"] == "ACCEPTED" and i["invitation_id"] not in used) for i in invitation_rows],
             notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
                                 invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
+                                offerId=n["source_event_key"].removeprefix("offer:") if n["source_event_key"].startswith("offer:") else None,
                                 createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in notifications],
             devTools=self.settings.dev_tools, demoAccounts=DEMO_ACCOUNTS if self.settings.dev_tools else [],
             mailpitUrl=self.settings.mailpit_url if self.settings.dev_tools else None,

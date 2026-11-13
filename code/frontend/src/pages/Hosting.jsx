@@ -32,10 +32,12 @@ import {
   canReview,
   eventStatus,
   formatTime,
+  freeSeats,
   hostTab,
   isFull,
   isRoomCode,
   length,
+  manualOfferWindow,
   taipeiInput,
   validateEvent,
   waitlistRank,
@@ -340,6 +342,137 @@ function RoomCodePanel({ event }) {
     </div>
   );
 }
+function ManualOfferPanel({ event }) {
+  const { state, now, api, refresh, toast } = useApp();
+  const [reference, setReference] = useState("");
+  const [member, setMember] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const seats = freeSeats(state, event, now);
+  const joins = (state.offers || []).filter(
+    (o) => o.eventId === event.id && o.type === "MANUAL_JOIN",
+  );
+  const attempt = async (action) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (failure) {
+      setMember(null);
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="invitation-panel">
+      <h2>人工遞補</h2>
+      <p className="muted">
+        活動開始前 24
+        小時起不再自動遞補。簽到開始前，你可以從下方候補名單挑人（不必照順序），或邀請一位會員加入；對方要在
+        12 小時內（最晚簽到開始前）接受才會核准。
+      </p>
+      <p>
+        目前空出 <strong>{Math.max(seats, 0)}</strong> 個名額。
+      </p>
+      {seats > 0 && (
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            attempt(async () =>
+              setMember(
+                await api.previewOfferMember(event.id, reference.trim()),
+              ),
+            );
+          }}
+        >
+          <Field
+            label="邀請會員加入：Email 或會員 ID"
+            name="offerMember"
+            type="text"
+            disabled={busy}
+            autoComplete="off"
+            value={reference}
+            errors={{ offerMember: error }}
+            onChange={(e) => {
+              setReference(e.target.value);
+              setMember(null);
+              setError("");
+            }}
+            hint="對象須為目前沒有有效報名、可以看到這場活動的會員。"
+          />
+          {member ? (
+            <div className="actions">
+              <span>
+                要邀請 <strong>{member.nickname}</strong>（{member.id}）加入嗎？
+              </span>
+              <Button
+                type="button"
+                className="compact"
+                disabled={busy}
+                onClick={() =>
+                  attempt(async () => {
+                    await api.manualOffer(event.id, { userId: member.id });
+                    await refresh();
+                    toast(`已邀請 ${member.nickname}，等待對方接受`);
+                    setReference("");
+                    setMember(null);
+                  })
+                }
+              >
+                <UserPlus size={15} />
+                確認邀請
+              </Button>
+            </div>
+          ) : (
+            <Button
+              secondary
+              type="submit"
+              className="compact"
+              disabled={busy || !reference.trim()}
+            >
+              查詢會員
+            </Button>
+          )}
+        </form>
+      )}
+      {joins.length > 0 && (
+        <ul>
+          {joins.map((o) => (
+            <li key={o.id}>
+              <span className="person-cell">
+                <Avatar
+                  user={state.users.find((u) => u.id === o.inviteeId)}
+                  small
+                />
+                {state.users.find((u) => u.id === o.inviteeId)?.nickname ||
+                  "受邀會員"}
+              </span>
+              <span className="actions">
+                {o.status === "OFFERED" && now < o.expiresAt ? (
+                  <small className="muted">
+                    {formatTime(o.expiresAt)} 前回覆
+                  </small>
+                ) : (
+                  <Status
+                    value={o.status === "ACCEPTED" ? "ACCEPTED" : "EXPIRED"}
+                  >
+                    {{
+                      ACCEPTED: "已接受",
+                      DECLINED: "已放棄",
+                      CLOSED: "已關閉",
+                    }[o.status] || "已過期"}
+                  </Status>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 function InvitationPanel({ event }) {
   const { state, now, api, refresh, toast, run } = useApp();
   const [email, setEmail] = useState("");
@@ -496,6 +629,10 @@ export function ManageEvent({ id }) {
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [closeStep, setCloseStep] = useState(0);
+  const [cancelReview, setCancelReview] = useState(null);
+  const [offering, setOffering] = useState(null);
+  const [reviewNote, setReviewNote] = useState("");
+  const [noteError, setNoteError] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const event = state.events.find((e) => e.id === id);
@@ -506,6 +643,41 @@ export function ManageEvent({ id }) {
       </Empty>
     );
   const all = state.registrations.filter((r) => r.eventId === id);
+  const requestOf = (row) =>
+    (state.cancellationRequests || []).find(
+      (q) => q.registrationId === row.id && q.status === "PENDING",
+    );
+  const openRequests = all.filter(requestOf).length;
+  const heldOffer = (row) =>
+    (state.offers || []).find(
+      (o) =>
+        o.registrationId === row.id &&
+        o.status === "OFFERED" &&
+        now < o.expiresAt,
+    );
+  const submitCancelReview = async () => {
+    const note = reviewNote.trim();
+    if ((cancelReview.decision === "REJECTED" && !note) || length(note) > 500) {
+      setNoteError(
+        cancelReview.decision === "REJECTED"
+          ? "請填寫 1～500 字的拒絕說明"
+          : "說明最多 500 字",
+      );
+      return;
+    }
+    const result = await run(
+      () =>
+        api.reviewCancelRequest(
+          cancelReview.request.id,
+          cancelReview.decision,
+          reviewNote,
+        ),
+      cancelReview.decision === "APPROVED"
+        ? "已核准取消，名額已釋出"
+        : "已拒絕取消申請，報名維持有效",
+    );
+    if (result) setCancelReview(null);
+  };
   const rows = all.filter(
     (r) =>
       (filter === "ALL" || r.status === filter) &&
@@ -636,6 +808,13 @@ export function ManageEvent({ id }) {
       {event.visibility === "INVITATION_ONLY" && (
         <InvitationPanel event={event} />
       )}
+      {manualOfferWindow(event, now) && <ManualOfferPanel event={event} />}
+      {openRequests > 0 && (
+        <Notice>
+          有 {openRequests}{" "}
+          筆取消申請等待回覆。未在期限前回覆的申請，會自動核准並釋出名額。
+        </Notice>
+      )}
       {!canReview(event, now) && event.status !== "CANCELLED" && (
         <Notice>
           目前不能審核報名。簽到開啟後，待審與候補紀錄會保留，但不能再核准。
@@ -710,14 +889,73 @@ export function ManageEvent({ id }) {
                     <td className="tabular">{formatTime(row.appliedAt)}</td>
                     <td>
                       <Status value={row.status} />
-                      {row.status === "WAITLISTED" && (
-                        <small className="block muted">
-                          順位 {waitlistRank(state, row)}
-                        </small>
-                      )}
+                      {row.status === "WAITLISTED" &&
+                        (heldOffer(row) ? (
+                          <small className="block muted">
+                            名額保留中・{formatTime(heldOffer(row).expiresAt)}{" "}
+                            前回覆
+                          </small>
+                        ) : (
+                          <small className="block muted">
+                            順位 {waitlistRank(state, row)}
+                          </small>
+                        ))}
                     </td>
                     <td>
-                      {row.status === "PENDING" && canReview(event, now) ? (
+                      {requestOf(row) ? (
+                        <div>
+                          <Status value="PENDING">申請取消</Status>
+                          <small className="block muted preserve-lines">
+                            {requestOf(row).reason}
+                          </small>
+                          <small className="block muted">
+                            {formatTime(requestOf(row).deadlineAt)}{" "}
+                            前未回覆將自動核准
+                          </small>
+                          <div className="actions">
+                            <Button
+                              secondary
+                              className="compact"
+                              onClick={() => {
+                                setCancelReview({
+                                  row,
+                                  request: requestOf(row),
+                                  decision: "REJECTED",
+                                });
+                                setReviewNote("");
+                                setNoteError("");
+                              }}
+                            >
+                              拒絕取消
+                            </Button>
+                            <Button
+                              className="compact"
+                              onClick={() => {
+                                setCancelReview({
+                                  row,
+                                  request: requestOf(row),
+                                  decision: "APPROVED",
+                                });
+                                setReviewNote("");
+                                setNoteError("");
+                              }}
+                            >
+                              同意取消
+                            </Button>
+                          </div>
+                        </div>
+                      ) : row.status === "WAITLISTED" &&
+                        !row.closedResult &&
+                        !heldOffer(row) &&
+                        manualOfferWindow(event, now) &&
+                        freeSeats(state, event, now) > 0 ? (
+                        <Button
+                          className="compact"
+                          onClick={() => setOffering({ row, user })}
+                        >
+                          邀請遞補
+                        </Button>
+                      ) : row.status === "PENDING" && canReview(event, now) ? (
                         <div className="actions">
                           <Button
                             secondary
@@ -944,6 +1182,90 @@ export function ManageEvent({ id }) {
               }}
             >
               確認簽到
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {offering && (
+        <Dialog title="邀請遞補" onClose={() => setOffering(null)}>
+          <p className="dialog-event">{offering.user?.nickname}</p>
+          <p>
+            會為這位候補保留一個名額，對方要在 12
+            小時內（最晚簽到開始前）接受才會核准；放棄或逾期就退出候補。人工遞補可以不照候補順序。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setOffering(null)}>
+              返回
+            </Button>
+            <Button
+              onClick={async () => {
+                const done = await run(
+                  () =>
+                    api.manualOffer(id, { registrationId: offering.row.id }),
+                  `已邀請 ${offering.user?.nickname} 遞補`,
+                );
+                if (done !== false) setOffering(null);
+              }}
+            >
+              確認邀請
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {cancelReview && (
+        <Dialog
+          title={
+            cancelReview.decision === "APPROVED"
+              ? "同意取消報名"
+              : "拒絕取消申請"
+          }
+          onClose={() => setCancelReview(null)}
+        >
+          <p className="dialog-event">
+            {
+              state.users.find((u) => u.id === cancelReview.row.userId)
+                ?.nickname
+            }
+            ：{cancelReview.request.reason}
+          </p>
+          <p>
+            {cancelReview.decision === "APPROVED"
+              ? "同意後，這筆報名會取消並釋出名額。"
+              : "拒絕後報名維持有效，這筆報名不能再次申請取消。請說明原因，報名者會收到這段內容。"}
+          </p>
+          <Field
+            label={
+              cancelReview.decision === "APPROVED" ? "說明（選填）" : "拒絕說明"
+            }
+            name="cancel-note"
+            errors={{ "cancel-note": noteError }}
+            hint={
+              cancelReview.decision === "APPROVED"
+                ? "最多 500 字"
+                : "必填，1～500 字"
+            }
+          >
+            <textarea
+              id="cancel-note"
+              rows={3}
+              value={reviewNote}
+              onChange={(e) => {
+                setReviewNote(e.target.value);
+                setNoteError("");
+              }}
+            />
+          </Field>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelReview(null)}>
+              返回
+            </Button>
+            <Button
+              danger={cancelReview.decision === "APPROVED"}
+              onClick={submitCancelReview}
+            >
+              {cancelReview.decision === "APPROVED"
+                ? "確認同意取消"
+                : "確認拒絕"}
             </Button>
           </div>
         </Dialog>

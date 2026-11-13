@@ -36,12 +36,15 @@ import {
   STATUS,
   approvedCount,
   canReview,
+  cancelMode,
   eventStatus,
   filterEvents,
   formatTime,
   invitationStatus,
   isFull,
   isRoomCode,
+  length,
+  openOffer,
   waitlistRank,
 } from "../domain.js";
 import {
@@ -506,6 +509,52 @@ function InvitationButtons({ invitation }) {
     </div>
   );
 }
+function OfferButtons({ offer }) {
+  const { api, run } = useApp();
+  const [declining, setDeclining] = useState(false);
+  return (
+    <div className="actions invitation-actions">
+      <Button secondary className="compact" onClick={() => setDeclining(true)}>
+        放棄
+      </Button>
+      <Button
+        className="compact"
+        onClick={() =>
+          run(
+            () => api.respondOffer(offer.id, "accept"),
+            "已接受遞補，你已正式加入活動",
+          )
+        }
+      >
+        接受遞補
+      </Button>
+      {declining && (
+        <Dialog title="放棄這個名額？" onClose={() => setDeclining(false)}>
+          <p>
+            放棄後會退出候補並失去原本的順位，名額會讓給下一位。如果之後還想參加，要在報名期間重新報名、重新排隊。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setDeclining(false)}>
+              返回
+            </Button>
+            <Button
+              danger
+              onClick={async () => {
+                const done = await run(
+                  () => api.respondOffer(offer.id, "decline"),
+                  "已放棄遞補名額",
+                );
+                if (done !== false) setDeclining(false);
+              }}
+            >
+              確認放棄
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
 export function InvitationLink({ id }) {
   const { state } = useApp();
   if (!state.user)
@@ -582,6 +631,9 @@ export function EnterRoom() {
 export function EventDetail({ id }) {
   const { state, now, run, api } = useApp();
   const [confirm, setConfirm] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
   const event = state.events.find((e) => e.id === id);
   const owner = state.users.find((u) => u.id === event?.ownerId);
   if (
@@ -614,6 +666,31 @@ export function EventDetail({ id }) {
     !row.checkedInAt &&
     eventStatus(event, now) === "ENDED";
   const cancelled = eventStatus(event, now) === "CANCELLED";
+  const offer = openOffer(state, id, state.user?.id, now);
+  const cancelRequest = row
+    ? (state.cancellationRequests || []).find(
+        (q) => q.registrationId === row.id,
+      )
+    : null;
+  const withdraw = row ? cancelMode(event, row, cancelRequest, now) : null;
+  const submitCancel = async () => {
+    if (withdraw === "REQUEST") {
+      const text = cancelReason.trim();
+      if (!text || length(text) > 500) {
+        setCancelError("請填寫 1～500 字的取消申請原因");
+        return;
+      }
+    }
+    const result = await run(
+      () =>
+        api.cancelRegistration(
+          row.id,
+          withdraw === "REQUEST" ? cancelReason : "",
+        ),
+      withdraw === "REQUEST" ? "已送出取消申請，請等候主辦回覆" : "已取消報名",
+    );
+    if (result) setCancelling(false);
+  };
   const cancelledRow = state.registrations.find(
     (r) =>
       r.eventId === id &&
@@ -782,6 +859,15 @@ export function EventDetail({ id }) {
               )}
             </Notice>
           )}
+          {offer && (
+            <Notice>
+              <strong>有名額為你保留！</strong>
+              <br />
+              請在 {formatTime(offer.expiresAt)}{" "}
+              前接受，逾期視同放棄並退出候補。
+              <OfferButtons offer={offer} />
+            </Notice>
+          )}
           {row && (
             <Notice>
               <div className="registration-tags">
@@ -789,17 +875,53 @@ export function EventDetail({ id }) {
                 {missedCheckIn && <Status value="MISSED">未簽到</Status>}
               </div>
               <p>
-                {row.status === "WAITLISTED"
-                  ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
-                  : row.status === "PENDING"
-                    ? "申請已送出，請等候主辦審核。"
-                    : row.checkedInAt
-                      ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
-                      : missedCheckIn
-                        ? "活動已結束，你沒有完成簽到，所以無法發表評價。"
-                        : "你已正式加入這場活動。"}
+                {row.closedResult === "CHECKIN_CLOSED"
+                  ? "簽到已開始，這筆報名已關閉，不能再加入活動。"
+                  : row.status === "WAITLISTED" && offer
+                    ? "名額保留中，接受後才算正式加入。"
+                    : row.status === "WAITLISTED"
+                      ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
+                      : row.status === "PENDING"
+                        ? "申請已送出，請等候主辦審核。"
+                        : row.checkedInAt
+                          ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
+                          : missedCheckIn
+                            ? "活動已結束，你沒有完成簽到，所以無法發表評價。"
+                            : "你已正式加入這場活動。"}
               </p>
             </Notice>
+          )}
+          {withdraw === "REQUESTED" && (
+            <Notice>
+              已送出取消申請，主辦回覆前報名仍然有效。若主辦在{" "}
+              {formatTime(cancelRequest.deadlineAt)}{" "}
+              前沒有回覆，會自動核准取消。
+            </Notice>
+          )}
+          {withdraw === "REJECTED" && (
+            <Notice>
+              取消申請未通過：{cancelRequest.note}
+              <br />
+              報名維持有效，這筆報名不能再次申請取消。
+            </Notice>
+          )}
+          {withdraw === "DAY" && (
+            <small className="muted registration-note">
+              活動當天不能取消報名。
+            </small>
+          )}
+          {(withdraw === "FREE" || withdraw === "REQUEST") && (
+            <Button
+              secondary
+              className="wide"
+              onClick={() => {
+                setCancelReason("");
+                setCancelError("");
+                setCancelling(true);
+              }}
+            >
+              {withdraw === "REQUEST" ? "申請取消報名" : "取消報名"}
+            </Button>
           )}
           {row?.checkedInAt && eventStatus(event, now) === "ENDED" && (
             <a className="button secondary wide" href={`#/board?event=${id}`}>
@@ -847,6 +969,57 @@ export function EventDetail({ id }) {
           </small>
         </aside>
       </div>
+      {cancelling && withdraw === "FREE" && (
+        <Dialog title="確認取消報名" onClose={() => setCancelling(false)}>
+          <p className="dialog-event">{event.title}</p>
+          <p>
+            {row.status === "APPROVED"
+              ? "取消後會釋出你的名額。如果之後還想參加，要在報名期間重新報名，並重新排隊。"
+              : "取消後會撤回這筆報名。如果之後還想參加，要在報名期間重新報名，並重新排隊。"}
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelling(false)}>
+              先不要
+            </Button>
+            <Button danger onClick={submitCancel}>
+              確認取消報名
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {cancelling && withdraw === "REQUEST" && (
+        <Dialog title="申請取消報名" onClose={() => setCancelling(false)}>
+          <p className="dialog-event">{event.title}</p>
+          <p>
+            距離活動開始不到 48
+            小時，需要由主辦審核。送出後到主辦回覆前，你的報名仍然有效；主辦未在期限內回覆會自動核准。被拒絕後，這筆報名不能再次申請。
+          </p>
+          <Field
+            label="取消原因"
+            name="withdraw-reason"
+            errors={{ "withdraw-reason": cancelError }}
+            hint="必填，1～500 字，主辦會看到"
+          >
+            <textarea
+              id="withdraw-reason"
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => {
+                setCancelReason(e.target.value);
+                setCancelError("");
+              }}
+            />
+          </Field>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelling(false)}>
+              先不要
+            </Button>
+            <Button danger onClick={submitCancel}>
+              送出取消申請
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {confirm && (
         <Dialog
           title={
@@ -937,12 +1110,28 @@ export function Registrations() {
               !row.checkedInAt &&
               eventStatus(event, now) === "ENDED";
             const eventCancelled = row.closedResult === "EVENT_CANCELLED";
-            const closedNote = eventCancelled
-              ? `活動已於 ${formatTime(event.cancelledAt)} 取消` +
-                (event.cancelReason ? `・原因：${event.cancelReason}` : "")
-              : row.closedResult === "INVITATION_REVOKED"
-                ? `主辦已撤銷邀請，報名已於 ${formatTime(row.closedAt)} 取消`
-                : "";
+            const request = (state.cancellationRequests || []).find(
+              (q) => q.registrationId === row.id,
+            );
+            const offer = openOffer(state, row.eventId, row.userId, now);
+            const closedNote = offer
+              ? `有名額為你保留，請在 ${formatTime(offer.expiresAt)} 前到活動頁接受`
+              : eventCancelled
+                ? `活動已於 ${formatTime(event.cancelledAt)} 取消` +
+                  (event.cancelReason ? `・原因：${event.cancelReason}` : "")
+                : {
+                    INVITATION_REVOKED: `主辦已撤銷邀請，報名已於 ${formatTime(row.closedAt)} 取消`,
+                    SELF_CANCELLED: `你已於 ${formatTime(row.closedAt)} 取消報名`,
+                    CANCEL_APPROVED: `主辦已核准取消申請（${formatTime(row.closedAt)}）`,
+                    CANCEL_AUTO_APPROVED: `取消申請已於 ${formatTime(row.closedAt)} 自動核准`,
+                    OFFER_DECLINED: `你已於 ${formatTime(row.closedAt)} 放棄遞補，已退出候補`,
+                    OFFER_EXPIRED: `遞補邀請已於 ${formatTime(row.closedAt)} 過期，已退出候補`,
+                  }[row.closedResult] ||
+                  (request?.status === "PENDING"
+                    ? `已申請取消，主辦回覆期限 ${formatTime(request.deadlineAt)}（逾期自動核准）`
+                    : request?.status === "REJECTED"
+                      ? `取消申請未通過：${request.note}`
+                      : "");
             return (
               <article key={row.id} className="registration-row">
                 <img src={images[event.art] || images.custom} alt="" />
@@ -954,6 +1143,10 @@ export function Registrations() {
                     {missed && <Status value="MISSED">未簽到</Status>}
                     {eventCancelled && (
                       <Status value="CANCELLED">活動已取消</Status>
+                    )}
+                    {offer && <Status value="OFFERED" />}
+                    {request?.status === "PENDING" && !row.closedResult && (
+                      <Status value="PENDING">申請取消中</Status>
                     )}
                   </div>
                   <h2>
@@ -1015,6 +1208,8 @@ export function Notifications() {
   const [onlyUnread, setOnlyUnread] = useState(false);
   const mine = state.notifications.filter((n) => n.userId === state.user?.id);
   const rows = mine.filter((n) => !onlyUnread || !n.readAt);
+  const offerFor = (n) =>
+    n.offerId && (state.offers || []).find((o) => o.id === n.offerId);
   // Update the screen first, then confirm with the server (undo on failure).
   const markRead = async (id, success) => {
     const settle = markReadLocally(id);
@@ -1077,6 +1272,29 @@ export function Notifications() {
                     {!n.readAt && <span className="unread-dot" />}
                   </h2>
                   <p>{n.body}</p>
+                  {offerFor(n) && (
+                    <div className="notification-invitation">
+                      <a href={`#/events/${offerFor(n).eventId}`}>查看活動</a>
+                      {offerFor(n).status === "OFFERED" &&
+                      now < offerFor(n).expiresAt ? (
+                        <OfferButtons offer={offerFor(n)} />
+                      ) : (
+                        <Status
+                          value={
+                            offerFor(n).status === "ACCEPTED"
+                              ? "ACCEPTED"
+                              : "EXPIRED"
+                          }
+                        >
+                          {{
+                            ACCEPTED: "已接受",
+                            DECLINED: "已放棄",
+                            CLOSED: "已關閉",
+                          }[offerFor(n).status] || "已過期"}
+                        </Status>
+                      )}
+                    </div>
+                  )}
                   {invitation && (
                     <div className="notification-invitation">
                       <a href={`#/invitations/${invitation.id}`}>邀請連結</a>
