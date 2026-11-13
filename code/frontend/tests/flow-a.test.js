@@ -395,7 +395,7 @@ test("邀請在報名截止後顯示為已過期，已回應的維持原狀態",
   assert.equal(invitationStatus(issued, undefined, event.endAt), "ISSUED");
 });
 
-test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種排序", () => {
+test("探索頁預設隱藏已結束活動、永遠隱藏已取消活動，可依狀態篩選並切換四種排序", () => {
   const now = Date.parse("2026-12-01T10:00:00+08:00");
   const hour = 60 * MINUTE;
   const make = (id, startAt, publishedAt, extra = {}) => ({
@@ -425,31 +425,17 @@ test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種�
     make("cancelled", now + 30 * hour, 5, { status: "CANCELLED" }),
   ];
   const ids = (filters) => filterEvents(events, filters, now).map((e) => e.id);
-  assert.deepEqual(ids({}), ["full", "cancelled", "open", "soon"]);
+  // Cancelled events are never listed on Explore, with any filter.
+  assert.deepEqual(ids({}), ["full", "open", "soon"]);
   assert.deepEqual(ids({ status: "ENDED" }), ["ended"]);
   assert.deepEqual(ids({ status: "OPEN" }), ["open"]);
   assert.deepEqual(ids({ status: "FULL" }), ["full"]);
   assert.deepEqual(ids({ status: "SCHEDULED" }), ["soon"]);
-  assert.deepEqual(ids({ status: "CANCELLED" }), ["cancelled"]);
-  assert.equal(ids({ status: "ALL" }).length, 5);
-  assert.deepEqual(ids({ sort: "dateDesc" }), [
-    "soon",
-    "open",
-    "cancelled",
-    "full",
-  ]);
-  assert.deepEqual(ids({ sort: "newest" }), [
-    "cancelled",
-    "soon",
-    "open",
-    "full",
-  ]);
-  assert.deepEqual(ids({ sort: "oldest" }), [
-    "full",
-    "open",
-    "soon",
-    "cancelled",
-  ]);
+  assert.deepEqual(ids({ status: "CANCELLED" }), []);
+  assert.deepEqual(ids({ status: "ALL" }), ["ended", "full", "open", "soon"]);
+  assert.deepEqual(ids({ sort: "dateDesc" }), ["soon", "open", "full"]);
+  assert.deepEqual(ids({ sort: "newest" }), ["soon", "open", "full"]);
+  assert.deepEqual(ids({ sort: "oldest" }), ["full", "open", "soon"]);
   // Times relative to now for the remaining FR-023 statuses.
   const more = [
     make("closed", now + 1 * hour, 6),
@@ -464,7 +450,7 @@ test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種�
   assert.deepEqual(pick("ONGOING"), ["ongoing"]);
   assert.deepEqual(
     filterEvents(all, {}, now).map((e) => e.id).sort(),
-    ["cancelled", "checkin", "closed", "full", "ongoing", "open", "soon"],
+    ["checkin", "closed", "full", "ongoing", "open", "soon"],
   );
   assert.equal(exploreStatus(events[2], 2, now), "FULL");
   assert.equal(exploreStatus({ ...events[2], capacity: null }, 2, now), "OPEN");

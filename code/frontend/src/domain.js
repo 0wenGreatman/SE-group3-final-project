@@ -314,7 +314,6 @@ export const EXPLORE_STATUSES = [
   ["CHECKIN_OPEN", "開放簽到"],
   ["ONGOING", "進行中"],
   ["ENDED", "已結束"],
-  ["CANCELLED", "已取消"],
   ["ALL", "全部（含已結束）"],
 ];
 export function exploreStatus(event, count, now = Date.now()) {
@@ -338,7 +337,8 @@ export function filterEvents(
       (e) =>
         e.publishedAt &&
         e.visibility === "PUBLIC" &&
-        eventStatus(e, now) !== "TAKEN_DOWN",
+        // Cancelled events never appear on Explore; registrants still reach them from My Registrations.
+        !["TAKEN_DOWN", "CANCELLED"].includes(eventStatus(e, now)),
     )
     .filter((e) => {
       // Ended events stay off Explore unless the status filter asks for them.
