@@ -164,7 +164,8 @@ def test_poll_private_room_shared_namespace_and_account_bound_invites(app, clien
     invited = create_poll(client, accessMode="INVITATION_ONLY", invitees=["zoro", preview["id"]])
     post(client, "/polls", poll_form(accessMode="PRIVATE_ROOM", roomCode=code), 409)
     values = form(); values.update(visibility="PRIVATE_ROOM", roomCode=code)
-    post(client, "/events", dict(values=values, publish=False), 409)
+    post(client, "/events", dict(values=values, publish=True), 409)
+    assert post(client, "/events", dict(values=values, publish=False), 201)["roomCodeTaken"] is True
     post(client, "/polls", poll_form(accessMode="PRIVATE_ROOM", roomCode="024680"), 409)
     with TestClient(app, headers=HEADERS) as outsider:
         login(outsider, "sanji")

@@ -15,7 +15,7 @@ from .db import Database
 from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput, ShareInput
 from .mail import deliver_pending
 from .service import Service
-from .domain import ProfileInput, NameInput, EmailChangeInput
+from .domain import ProfileInput, NameInput, EmailChangeInput, RoomCheckInput
 from .polls import register_poll_routes
 from .hosting import CancelEventInput, ConfirmInput
 from .registrations import CancelRegistrationInput, CancelDecisionInput, ManualOfferInput, MemberLookupInput
@@ -216,11 +216,11 @@ def create_app(settings=None):
 
     @app.post("/api/events", status_code=201)
     def create_event(values: EventWrite, request: Request):
-        return {"id": service.save_event(token(request), values.values, values.publish)}
+        return service.save_event(token(request), values.values, values.publish)
 
     @app.put("/api/events/{event_id}")
     def edit_event(event_id: str, values: EventWrite, request: Request):
-        return {"id": service.save_event(token(request), values.values, values.publish, event_id)}
+        return service.save_event(token(request), values.values, values.publish, event_id)
 
     @app.post("/api/events/{event_id}/delete-draft")
     def delete_draft(event_id: str, values: ConfirmInput, request: Request):
@@ -236,6 +236,11 @@ def create_app(settings=None):
     def close_registration(event_id: str, values: ConfirmInput, request: Request):
         service.close_registration(token(request), event_id, values.confirmed)
         return {"ok": True}
+
+    @app.post("/api/room-codes/check")
+    def check_room_code(values: RoomCheckInput, request: Request):
+        throttle(request, "room", 60)
+        return service.check_room_code(token(request), values.code, values.eventId)
 
     @app.post("/api/events/{event_id}/room-code")
     def change_room_code(event_id: str, values: RoomInput, request: Request):

@@ -230,27 +230,53 @@ class Service(ModerationService, GovernanceService, AccountService, PollService,
         return bool(conn.scalar(select(access.c.access_id).join(codes, access.c.code == codes.c.code).where(
             access.c.user_id == user["user_id"], codes.c.event_id == event["event_id"], codes.c.retired_at.is_(None)).limit(1)))
 
-    def claim_room_code(self, conn, user, event_id, code):
+    def claim_room_code(self, conn, user, event_id, code, strict=True):
+        """Reserves the code for this event. A taken code raises 409, or returns False when not strict."""
+        # Every lookup shares one per-account limit, so availability cannot be probed freely.
         require(self.rate(f"room-set:{user['user_id']}", 20, 300), "操作太頻繁，請稍後再試", 429)
         codes = self.t("room_code")
         # Codes stay taken forever, including retired ones and those on unpublished drafts.
         if conn.scalar(select(codes.c.code).where(codes.c.code == code)):
-            raise Problem(ROOM_TAKEN, 409, {"roomCode": ROOM_TAKEN})
+            if strict:
+                raise Problem(ROOM_TAKEN, 409, {"roomCode": ROOM_TAKEN})
+            return False
         conn.execute(codes.update().where(codes.c.event_id == event_id, codes.c.retired_at.is_(None)).values(retired_at=now()))
         conn.execute(codes.insert().values(code=code, event_id=event_id, assigned_at=now()))
+        return True
 
-    def sync_room_code(self, conn, user, event_id, existing, visibility, code):
+    def sync_room_code(self, conn, user, event_id, existing, visibility, code, publish=True):
+        """Returns True when a draft kept saving although its room code was taken (not reserved)."""
         codes = self.t("room_code")
         current = conn.scalar(select(codes.c.code).where(codes.c.event_id == event_id, codes.c.retired_at.is_(None))) or ""
         target = code if visibility == "PRIVATE_ROOM" else ""
         if target == current:
-            return
+            return False
         require(not (existing and existing["published_at"]), "活動發布後請使用換碼功能")
         require(not existing or user["user_id"] == existing["created_by"], "只有活動建立者可以設定房間碼", 403)
         if target:
-            self.claim_room_code(conn, user, event_id, target)
-        else:
-            conn.execute(codes.update().where(codes.c.event_id == event_id, codes.c.retired_at.is_(None)).values(retired_at=now()))
+            # A draft saves without the taken code; publishing still refuses it.
+            return not self.claim_room_code(conn, user, event_id, target, strict=publish)
+        conn.execute(codes.update().where(codes.c.event_id == event_id, codes.c.retired_at.is_(None)).values(retired_at=now()))
+        return False
+
+    def check_room_code(self, token, code, event_id=None):
+        """Availability check before the publish confirmation page; reserves nothing."""
+        code = code.strip()
+        if message := room_code_error(code):
+            raise Problem(message, 422, {"roomCode": message})
+        with self.db.engine.begin() as conn:
+            user = self.current(conn, token, verified=True)
+            require(self.rate(f"room-set:{user['user_id']}", 20, 300), "操作太頻繁，請稍後再試", 429)
+            codes = self.t("room_code")
+            row = conn.execute(select(codes).where(codes.c.code == code)).mappings().first()
+            if row is None:
+                return dict(available=True)
+            if event_id and row["event_id"] == event_id and row["retired_at"] is None:
+                # The draft's own reserved code stays usable for that draft.
+                event = self.event_locked(conn, event_id)
+                if user["user_id"] in self.host_ids(conn, event):
+                    return dict(available=True)
+            raise Problem(ROOM_TAKEN, 409, {"roomCode": ROOM_TAKEN})
 
     def verify_room(self, token, code):
         code = code.strip() if isinstance(code, str) else ""
@@ -611,13 +637,13 @@ class Service(ModerationService, GovernanceService, AccountService, PollService,
             if existing and existing["published_at"] and data["capacity"] != existing["capacity"]:
                 # A raised capacity frees seats for the waitlist (FR-037).
                 self.promote(conn, conn.execute(select(table).where(table.c.event_id == event_id)).mappings().one())
-            self.sync_room_code(conn, user, event_id, existing, data["visibility"], values.roomCode.strip())
+            code_taken = self.sync_room_code(conn, user, event_id, existing, data["visibility"], values.roomCode.strip(), publish)
             if publish and data["visibility"] == "INVITATION_ONLY" and not (existing and existing["published_at"]):
                 # Invitees added to the draft only hear about it now.
                 invitations = self.t("invitation")
                 for row in conn.execute(select(invitations).where(invitations.c.event_id == event_id, invitations.c.status == "ISSUED")).mappings().all():
                     self.notify_invited(conn, row["invitation_id"], row["invitee_id"], dict(event_id=event_id, title=data["title"]))
-            return event_id
+            return dict(id=event_id, roomCodeTaken=code_taken)
 
     def apply(self, token, event_id):
         with self.db.engine.begin() as conn:
