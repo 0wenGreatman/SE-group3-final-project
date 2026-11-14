@@ -373,9 +373,12 @@ def test_draft_can_replace_code_but_old_code_is_never_reused(client):
     first, second = next(ROOM_CODES), next(ROOM_CODES)
     event_id = post(client, "/events", {"values": private_form(first), "publish": False}, 201)["id"]
     assert client.put(f"/api/events/{event_id}", json={"values": private_form(second), "publish": False}).status_code == 200
-    post(client, "/events", {"values": private_form(first), "publish": False}, 409)
+    # A taken code no longer blocks a draft: it saves without reserving the code, and publishing refuses it.
+    assert post(client, "/events", {"values": private_form(first), "publish": False}, 201)["roomCodeTaken"] is True
+    post(client, "/events", {"values": private_form(first), "publish": True}, 409)
     assert client.put(f"/api/events/{event_id}", json={"values": form(), "publish": False}).status_code == 200
-    post(client, "/events", {"values": private_form(second), "publish": False}, 409)
+    assert post(client, "/events", {"values": private_form(second), "publish": False}, 201)["roomCodeTaken"] is True
+    post(client, "/events", {"values": private_form(second), "publish": True}, 409)
 
 
 def test_change_room_code_keeps_active_registrants_only(app, client):
@@ -899,7 +902,7 @@ def test_repeat_private_event_needs_a_new_code_and_successor_can_repeat(app, cli
     new_id = post(client, f"/events/{event_id}/repeat", expected=201)["id"]
     draft = next(e for e in client.get("/api/state").json()["events"] if e["id"] == new_id)
     assert draft["roomCode"] == "" and draft["visibility"] == "PRIVATE_ROOM" and draft["startAt"] is None
-    post(client, "/events", {"values": private_form(code), "publish": False}, 409)
+    post(client, "/events", {"values": private_form(code), "publish": True}, 409)
     with app.state.db.engine.begin() as conn:
         conn.execute(text("UPDATE event SET owner_id = 'nami' WHERE event_id = :id"), {"id": event_id})
     login(client, "nami")
@@ -911,3 +914,40 @@ def test_repeat_private_event_needs_a_new_code_and_successor_can_repeat(app, cli
     login(client, "nami")
     assert next(e for e in client.get("/api/state").json()["events"] if e["id"] == successor_copy)["createdBy"] == "nami"
 
+
+
+def test_taken_room_code_lets_a_draft_save_and_is_checked_before_publishing(app, client):
+    """Issue: saving a draft must not fail on a taken code; the check happens at 確認發布資訊 and at publish."""
+    _, taken = create_private_event(client)
+    saved = post(client, "/events", {"values": private_form(taken, title="草稿"), "publish": False}, 201)
+    assert saved["roomCodeTaken"] is True
+    draft = next(e for e in client.get("/api/state").json()["events"] if e["id"] == saved["id"])
+    assert draft["roomCode"] == "" and draft["publishedAt"] is None
+    # The confirm step asks the server; nothing is reserved by checking.
+    post(client, "/room-codes/check", {"code": taken, "eventId": saved["id"]}, 409)
+    post(client, "/room-codes/check", {"code": "12345"}, 422)
+    free = next(ROOM_CODES)
+    assert post(client, "/room-codes/check", {"code": free, "eventId": saved["id"]}) == {"available": True}
+    assert client.put(f"/api/events/{saved['id']}", json={"values": private_form(taken), "publish": True}).status_code == 409
+    # A draft keeps its own reserved code: re-checking it is fine and an unchanged save does not report it as taken.
+    response = client.put(f"/api/events/{saved['id']}", json={"values": private_form(free), "publish": False})
+    assert response.json() == {"id": saved["id"], "roomCodeTaken": False}
+    assert post(client, "/room-codes/check", {"code": free, "eventId": saved["id"]}) == {"available": True}
+    # Another draft trying a reserved code keeps its previous code instead of losing it.
+    replaced = client.put(f"/api/events/{saved['id']}", json={"values": private_form(taken), "publish": False}).json()
+    assert replaced["roomCodeTaken"] is True
+    assert next(e for e in client.get("/api/state").json()["events"] if e["id"] == saved["id"])["roomCode"] == free
+    # Other accounts cannot use the check to confirm someone else's draft code is theirs.
+    login(client, "zoro")
+    post(client, "/room-codes/check", {"code": free, "eventId": saved["id"]}, 409)
+    # With a free code the draft publishes normally.
+    login(client)
+    response = client.put(f"/api/events/{saved['id']}", json={"values": private_form(free), "publish": True})
+    assert response.status_code == 200, response.text
+
+
+def test_room_code_checks_share_the_reservation_rate_limit(client):
+    login(client)
+    for _ in range(20):
+        post(client, "/room-codes/check", {"code": next(ROOM_CODES)})
+    post(client, "/room-codes/check", {"code": next(ROOM_CODES)}, 429)

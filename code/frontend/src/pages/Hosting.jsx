@@ -1369,14 +1369,17 @@ export function EventEditor({ id }) {
     setBusy(true);
     setError("");
     try {
-      const eventId = await api.saveEvent(values, id, publish);
+      const saved = await api.saveEvent(values, id, publish);
+      const eventId = saved.id;
       await refresh();
       toast(
         original?.publishedAt
           ? "活動已更新"
           : publish
             ? "活動已發布，邀請大家一起參加吧"
-            : "草稿已儲存",
+            : saved.roomCodeTaken
+              ? `草稿已儲存，但房間碼 ${values.roomCode.trim()} 已被使用，沒有保留；發布前請換一組。`
+              : "草稿已儲存",
       );
       go(publish || original?.publishedAt ? `/events/${eventId}` : "/hosting");
     } catch (e) {
@@ -1439,14 +1442,34 @@ export function EventEditor({ id }) {
       <div className="editor-layout">
         <form
           className="editor-form"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (locked) save(true);
             else {
               const found = validateEvent(values, true, selectableCategories);
               setErrors(found);
-              if (Object.keys(found).length) setError("請先完成必填欄位，再確認發布資訊。");
-              else { setError(""); setReviewing(true); }
+              if (Object.keys(found).length) {
+                setError("請先完成必填欄位，再確認發布資訊。");
+                return;
+              }
+              setError("");
+              // A taken room code is caught here, not only on the final publish click.
+              if (values.visibility === "PRIVATE_ROOM") {
+                setBusy(true);
+                try {
+                  await api.checkRoomCode(values.roomCode, id);
+                } catch (failure) {
+                  setErrors(failure.fields || {});
+                  setError(failure.message);
+                  requestAnimationFrame(() =>
+                    document.getElementById("roomCode")?.focus(),
+                  );
+                  return;
+                } finally {
+                  setBusy(false);
+                }
+              }
+              setReviewing(true);
             }
           }}
           noValidate

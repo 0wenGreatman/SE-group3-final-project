@@ -129,6 +129,11 @@ class RoomInput(Input):
     code: StrictStr
 
 
+class RoomCheckInput(Input):
+    code: StrictStr
+    eventId: StrictStr | None = None
+
+
 class EventWrite(Input):
     values: EventInput
     publish: StrictBool = False

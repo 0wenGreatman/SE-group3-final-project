@@ -81,13 +81,15 @@ export function createRepository() {
       payload.roomCode =
         values.visibility === "PRIVATE_ROOM" ? values.roomCode : "";
       if (values.visibility === "INVITATION_ONLY") payload.capacity = "";
-      const result = await request(
+      // { id, roomCodeTaken }: a draft still saves when its room code is taken.
+      return request(
         id ? `/events/${encodeURIComponent(id)}` : "/events",
         { values: payload, publish },
         id ? "PUT" : "POST",
       );
-      return result.id;
     },
+    checkRoomCode: (code, eventId) =>
+      request("/room-codes/check", { code: code.trim(), eventId: eventId || null }),
     verifyRoom: (code) => request("/rooms/verify", { code }),
     polls: () => request("/polls"),
     poll: (id) => request(`/polls/${encodeURIComponent(id)}`),
