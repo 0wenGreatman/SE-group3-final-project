@@ -736,6 +736,10 @@ class Service(ModerationService, GovernanceService, AccountService, PollService,
         events, orgs, cats, regs, users, notes = [self.t(t) for t in ("event", "event_organizer", "event_category", "registration", "user", "notification")]
         managed = set(conn.scalars(select(events.c.event_id).where(events.c.owner_id == user_id)).all())
         managed.update(conn.scalars(select(orgs.c.event_id).where(orgs.c.user_id == user_id, orgs.c.removed_at.is_(None))).all())
+        # Drafts handed to a successor stay listed for their creator, who may only delete them (FR-019).
+        handed_over = set(conn.scalars(select(events.c.event_id).where(events.c.created_by == user_id, events.c.published_at.is_(None),
+                                                                        events.c.deleted_at.is_(None))).all()) - managed
+        listed = managed | handed_over
         codes, access = self.t("room_code"), self.t("room_access")
         # Read-only history: registrations that closed or were rejected stay listed (FR-038).
         rooms = set(conn.scalars(select(regs.c.event_id).where(regs.c.user_id == user_id, or_(
@@ -747,7 +751,7 @@ class Service(ModerationService, GovernanceService, AccountService, PollService,
         visible = conn.execute(select(events).where(events.c.deleted_at.is_(None), or_(
             and_(events.c.visibility == "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"),
             and_(events.c.visibility != "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN", events.c.event_id.in_(rooms)),
-            events.c.event_id.in_(managed)))).mappings().all()
+            events.c.event_id.in_(listed)))).mappings().all()
         room_codes = dict(conn.execute(select(codes.c.event_id, codes.c.code).where(codes.c.event_id.in_(managed), codes.c.retired_at.is_(None))).all())
         event_ids = [e["event_id"] for e in visible]
         links = conn.execute(select(cats).where(cats.c.event_id.in_(event_ids))).mappings().all()
@@ -788,7 +792,7 @@ class Service(ModerationService, GovernanceService, AccountService, PollService,
                          regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
                          registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e),
                          cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "", approvedCount=counts.get(e["event_id"], 0),
-                         roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in managed else None,
+                         roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in listed else None,
                          sourcePollId=e["source_poll_id"] if e["event_id"] in managed else None,
                          categories=[c["category_id"] for c in links if c["event_id"] == e["event_id"]],
                          cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
