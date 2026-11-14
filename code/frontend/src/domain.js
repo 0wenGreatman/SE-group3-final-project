@@ -112,6 +112,13 @@ export const canCancelEvent = (event, now = Date.now()) =>
 export const canCloseEarly = (event, now = Date.now()) =>
   eventStatus(event, now) === "OPEN";
 // Manager list tabs: cancelled events get their own tab, apart from published ones.
+// A draft an admin handed to a successor: its creator, no longer on the team, may only delete it (FR-019).
+export const handedOverDraft = (event, userId) =>
+  Boolean(userId) &&
+  !event.publishedAt &&
+  event.createdBy === userId &&
+  event.ownerId !== userId &&
+  !event.cohostIds.includes(userId);
 export const hostTab = (event) =>
   !event.publishedAt
     ? "DRAFT"

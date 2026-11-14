@@ -34,6 +34,7 @@ import {
   formatTime,
   freeSeats,
   hostTab,
+  handedOverDraft,
   isFull,
   isRoomCode,
   length,
@@ -62,7 +63,10 @@ export function Hosting() {
   const [filter, setFilter] = useState("ALL");
   const [deleting, setDeleting] = useState(null);
   const mine = state.events.filter(
-    (e) => e.ownerId === state.user?.id || e.cohostIds.includes(state.user?.id),
+    (e) =>
+      e.ownerId === state.user?.id ||
+      e.cohostIds.includes(state.user?.id) ||
+      handedOverDraft(e, state.user?.id),
   );
   const rows = mine.filter((e) => filter === "ALL" || hostTab(e) === filter);
   const pending = state.registrations.filter(
@@ -128,6 +132,7 @@ export function Hosting() {
             const queue = state.registrations.filter(
               (r) => r.eventId === e.id && r.status === "PENDING",
             ).length;
+            const handedOver = handedOverDraft(e, state.user?.id);
             return (
               <article className="host-event" key={e.id}>
                 <img src={images[e.art] || images.custom} alt="" />
@@ -148,6 +153,14 @@ export function Hosting() {
                       <span className="queue-label">{queue} 筆待審核</span>
                     )}
                   </small>
+                  {handedOver && (
+                    <p className="host-event-note">
+                      這份草稿已由{" "}
+                      {state.users.find((u) => u.id === e.ownerId)?.nickname ||
+                        "其他主辦"}{" "}
+                      接任，你只能刪除，不能再編輯。
+                    </p>
+                  )}
                 </div>
                 <div className="host-event-count">
                   <strong>{approvedCount(state, e.id)}</strong>
@@ -164,13 +177,17 @@ export function Hosting() {
                       刪除草稿
                     </Button>
                   )}
-                  <a
-                    className="button secondary compact"
-                    href={e.publishedAt ? `#/hosting/${e.id}` : `#/edit/${e.id}`}
-                  >
-                    {e.publishedAt ? "管理" : "繼續編輯"}
-                    <ArrowRight size={15} />
-                  </a>
+                  {!handedOver && (
+                    <a
+                      className="button secondary compact"
+                      href={
+                        e.publishedAt ? `#/hosting/${e.id}` : `#/edit/${e.id}`
+                      }
+                    >
+                      {e.publishedAt ? "管理" : "繼續編輯"}
+                      <ArrowRight size={15} />
+                    </a>
+                  )}
                 </div>
               </article>
             );

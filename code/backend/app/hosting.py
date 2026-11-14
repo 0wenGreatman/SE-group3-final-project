@@ -34,9 +34,12 @@ class HostingService:
         require(confirmed, "請確認要刪除這份草稿", 422)
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
-            event = self.hosted_event(conn, user, event_id)
-            # Only the original creator; co-hosts and successor Owners never gain this right (FR-019).
-            require(user["user_id"] == event["created_by"], "只有建立草稿的主辦人可以刪除草稿", 403)
+            event = self.event_locked(conn, event_id)
+            # The creator keeps this right even after an admin hands the draft to a successor and the
+            # creator leaves the team (FR-019). Outsiders learn nothing; the team is told it is not theirs.
+            creator = user["user_id"] == event["created_by"]
+            require(creator or user["user_id"] in self.host_ids(conn, event), "找不到活動", 404)
+            require(creator, "只有建立草稿的主辦人可以刪除草稿", 403)
             require(not event["published_at"], "已發布的活動不能刪除，請改用取消活動")
             table = self.t("event")
             conn.execute(table.update().where(table.c.event_id == event_id).values(deleted_at=now()))

@@ -7,6 +7,7 @@ from app.cli import demo_time
 from app.domain import now
 from test_api import (app, client, fresh_rate_limits, post, login, form, create_event, create_private_event,
                       create_invite_event, invite_and_accept, HEADERS)
+from test_governance import admin, VALUES as GOVERNANCE
 
 REASON = "場地臨時無法使用，很抱歉"
 
@@ -72,6 +73,36 @@ def test_published_event_and_successor_cannot_delete_draft(app, client):
         conn.execute(text("UPDATE event SET owner_id='nami' WHERE event_id=:id"), {"id": draft})
     login(client, "nami")
     post(client, f"/events/{draft}/delete-draft", {"confirmed": True}, 403)
+
+
+def test_restored_creator_deletes_draft_handed_to_successor(app, client):
+    # Admin suspends the creator, hands the draft to co-host zoro, then restores the creator.
+    login(client)
+    draft = post(client, "/events", {"values": form(), "publish": False}, 201)["id"]
+    add_cohost(app, draft, "zoro")
+    add_cohost(app, draft, "sanji")
+    admin(app, client)
+    post(client, "/admin/members/luffy/prepare-suspension", GOVERNANCE)
+    post(client, "/admin/members/luffy/suspend", GOVERNANCE)
+    post(client, f"/admin/events/{draft}/reopen", {**GOVERNANCE, "successorId": "zoro"})
+    post(client, "/admin/members/luffy/restore", GOVERNANCE)
+    assert scalar(app, "SELECT owner_id FROM event WHERE event_id=:id", id=draft) == "zoro"
+    # The creator still sees the draft, but gets none of the team's data such as the room code.
+    login(client)
+    listed = event_of(client, draft)
+    assert listed["createdBy"] == "luffy" and listed["ownerId"] == "zoro" and listed["roomCode"] == ""
+    assert client.put(f"/api/events/{draft}", json={"values": form(), "publish": False}).status_code == 403
+    for who, expected in (("zoro", 403), ("sanji", 403), ("nami", 404)):
+        login(client, who)
+        post(client, f"/events/{draft}/delete-draft", {"confirmed": True}, expected)
+    login(client, "nami")
+    assert event_of(client, draft) is None
+    login(client)
+    post(client, f"/events/{draft}/delete-draft", {"confirmed": True})
+    assert event_of(client, draft) is None
+    assert scalar(app, "SELECT actor_id FROM audit_log WHERE target_id=:id AND action='DELETE_DRAFT'", id=draft) == "luffy"
+    login(client, "zoro")
+    assert event_of(client, draft) is None
 
 
 # ---------- FR-018 cancel event ----------

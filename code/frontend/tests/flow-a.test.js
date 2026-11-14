@@ -11,6 +11,7 @@ import {
   canCloseEarly,
   freeSeats,
   hostTab,
+  handedOverDraft,
   manualOfferWindow,
   openOffer,
   invitationStatus,
@@ -492,6 +493,16 @@ test("主辦可在簽到前取消活動、報名中提前截止，已取消活�
   // Unanswered invitations close with the cancelled event.
   assert.equal(invitationStatus({ status: "ISSUED" }, cancelled, open), "CANCELLED");
   assert.equal(invitationStatus({ status: "DECLINED" }, cancelled, open), "DECLINED");
+});
+
+test("接任後的草稿：原建立者只能刪除，接任者與共辦照常管理", () => {
+  const draft = { publishedAt: null, createdBy: "luffy", ownerId: "zoro", cohostIds: ["nami"] };
+  assert.equal(handedOverDraft(draft, "luffy"), true);
+  assert.equal(handedOverDraft(draft, "zoro"), false);
+  assert.equal(handedOverDraft(draft, "nami"), false);
+  assert.equal(handedOverDraft(draft, undefined), false);
+  assert.equal(handedOverDraft({ ...draft, ownerId: "luffy" }, "luffy"), false);
+  assert.equal(handedOverDraft({ ...draft, publishedAt: 1 }, "luffy"), false);
 });
 
 test("取消報名：48 小時前自由取消、48 小時內申請、當天與簽到後不能取消", () => {
