@@ -21,6 +21,8 @@ from .hosting import CancelEventInput, ConfirmInput
 from .registrations import CancelRegistrationInput, CancelDecisionInput, ManualOfferInput, MemberLookupInput
 from .governance import GovernanceInput, SuccessionInput
 from .moderation import ReportInput, ReportDecision, OptionInput
+from .engagement import AnnouncementInput, AnnouncementSend
+from .domain import Input
 from .cohosts import CohostInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
@@ -106,6 +108,24 @@ def create_app(settings=None):
         response.set_cookie(COOKIE, value, max_age=7 * 86400, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/api")
 
     register_poll_routes(app, service, token, throttle)
+
+    @app.put("/api/events/{event_id}/favorite")
+    @app.delete("/api/events/{event_id}/favorite")
+    def set_favorite(event_id: str, request: Request, values: Input | None = None):
+        return service.set_favorite(token(request), event_id, request.method == "PUT")
+
+    @app.get("/api/events/{event_id}/announcements")
+    def announcements(event_id: str, request: Request):
+        return service.announcements(token(request), event_id)
+
+    @app.post("/api/events/{event_id}/announcements/preview")
+    def preview_announcement(event_id: str, values: AnnouncementInput, request: Request):
+        return service.announce(token(request), event_id, values, send=False)
+
+    @app.post("/api/events/{event_id}/announcements", status_code=201)
+    def send_announcement(event_id: str, values: AnnouncementSend, request: Request):
+        require(values.confirmed, "請先確認公告內容")
+        return service.announce(token(request), event_id, values, send=True)
 
     @app.get("/api/events/{event_id}/cohosts")
     def cohosts(event_id: str, request: Request):

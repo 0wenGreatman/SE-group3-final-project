@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Bell,
   BookOpen,
+  Bookmark,
   CalendarDays,
   Check,
   CheckCheck,
@@ -75,6 +76,37 @@ const categoryIcons = [
   Ellipsis,
 ];
 
+function FavoriteButton({ event, compact = false }) {
+  const { api, run } = useApp();
+  const [busy, setBusy] = useState(false);
+  if (!event.canFavorite) return null;
+  const label = event.isFavorite ? "取消收藏" : "收藏活動";
+  return <button type="button" className={compact ? "icon-button" : "button secondary compact"}
+    aria-label={compact ? `${label}「${event.title}」` : label} title={label}
+    aria-pressed={event.isFavorite} disabled={busy} onClick={async () => {
+      setBusy(true);
+      try { await run(() => api.setFavorite(event.id, !event.isFavorite), event.isFavorite ? "已取消收藏" : "已加入收藏"); }
+      finally { setBusy(false); }
+    }}>
+    <Bookmark size={17} fill={event.isFavorite ? "currentColor" : "none"} />
+    {!compact && label}
+  </button>;
+}
+
+export function Favorites() {
+  const { state } = useApp();
+  const events = state.events.filter(event => event.isFavorite && event.canFavorite);
+  return <>
+    <PageTitle title="我的收藏" />
+    {events.length ? <div className="events-grid">
+      {events.map(event => <EventCard key={event.id} event={event} />)}
+    </div> : <Empty icon={Bookmark} title="目前沒有收藏的活動"
+      action={<a className="button secondary" href="#/">探索活動</a>}>
+      在活動卡片或詳情頁點選收藏，就能在這裡找到。
+    </Empty>}
+  </>;
+}
+
 function EventCard({ event }) {
   const { state, now } = useApp();
   const owner = state.users.find((u) => u.id === event.ownerId);
@@ -118,6 +150,7 @@ function EventCard({ event }) {
             <MapPin size={13} />
             {event.region}
           </span>
+          <FavoriteButton event={event} compact />
           <span>{event.approvalMode === "AUTO" ? "自動核准" : "主辦審核"}</span>
         </div>
         <h2>
@@ -755,6 +788,7 @@ export function EventDetail({ id }) {
             </span>
           </div>
           <h1 className="detail-title">{event.title}</h1>
+          <FavoriteButton event={event} />
           {event.publishedAt && eventStatus(event, now) !== "TAKEN_DOWN" && <ReportButton eventId={event.id} title={event.title} />}
           <div className="tags">
             {event.categories.map((c) => (
@@ -1269,12 +1303,12 @@ export function Notifications() {
                 <span className="notification-symbol">
                   <Bell size={20} />
                 </span>
-                <div>
+                <div className={n.announcementId ? "announcement-notification" : undefined}>
                   <h2>
                     {n.title}
                     {!n.readAt && <span className="unread-dot" />}
                   </h2>
-                  <p>{n.body}</p>
+                  <p className={n.announcementId ? "announcement-text" : undefined}>{n.body}</p>
                   {offerFor(n) && (
                     <div className="notification-invitation">
                       <a href={`#/events/${offerFor(n).eventId}`}>查看活動</a>
@@ -1308,7 +1342,7 @@ export function Notifications() {
                       )}
                     </div>
                   )}
-                  <small>{formatTime(n.createdAt, { year: "numeric" })}</small>
+                  <small>{n.announcementId && "活動公告 · "}{formatTime(n.createdAt, { year: "numeric" })}</small>
                 </div>
                 <div className="notification-actions">
                   {!n.readAt && (
