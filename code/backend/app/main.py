@@ -21,6 +21,7 @@ from .hosting import CancelEventInput, ConfirmInput
 from .registrations import CancelRegistrationInput, CancelDecisionInput, ManualOfferInput, MemberLookupInput
 from .governance import GovernanceInput, SuccessionInput
 from .moderation import ReportInput, ReportDecision, OptionInput
+from .cohosts import CohostInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
@@ -105,6 +106,23 @@ def create_app(settings=None):
         response.set_cookie(COOKIE, value, max_age=7 * 86400, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/api")
 
     register_poll_routes(app, service, token, throttle)
+
+    @app.get("/api/events/{event_id}/cohosts")
+    def cohosts(event_id: str, request: Request):
+        return service.cohosts(token(request), event_id)
+
+    @app.post("/api/events/{event_id}/cohosts/preview")
+    def preview_cohost(event_id: str, values: MemberReference, request: Request):
+        return service.preview_cohost(token(request), event_id, values.reference)
+
+    @app.post("/api/events/{event_id}/cohosts", status_code=201)
+    def appoint_cohost(event_id: str, values: CohostInput, request: Request):
+        return service.appoint_cohost(token(request), event_id, values)
+
+    @app.post("/api/events/{event_id}/cohosts/{member_id}/remove")
+    def remove_cohost(event_id: str, member_id: str, values: ConfirmInput, request: Request):
+        service.remove_cohost(token(request), event_id, member_id, values.confirmed)
+        return {"ok": True}
 
     @app.get("/api/options")
     def options():

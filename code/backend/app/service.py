@@ -9,6 +9,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from .account import AccountService
 from .governance import GovernanceService, retry_deadlock
 from .moderation import ModerationService
+from .cohosts import CohostService
 from .gaps import GapService, exact_email
 from .polls import PollService
 from .hosting import HostingService, EVENT_CANCELLED
@@ -47,7 +48,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service(ModerationService, GovernanceService, AccountService, PollService, GapService, HostingService, RegistrationService):
+class Service(CohostService, ModerationService, GovernanceService, AccountService, PollService, GapService, HostingService, RegistrationService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
