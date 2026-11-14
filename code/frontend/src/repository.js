@@ -36,6 +36,13 @@ export function createRepository() {
   }
   return {
     snapshot: () => request("/state"),
+    options: () => request("/options"),
+    submitReport: (values) => request("/reports", values),
+    reports: () => request("/admin/reports"),
+    handleReport: (id, values) => request(`/admin/reports/${encodeURIComponent(id)}`, values, "PATCH"),
+    removeReview: (id, values) => request(`/admin/reviews/${encodeURIComponent(id)}/remove`, values),
+    saveOption: (kind, id, values) => request(`/admin/options/${kind}${id ? `/${encodeURIComponent(id)}` : ""}`, values, id ? "PATCH" : "POST"),
+    reopenEvent: (id, values) => request(`/admin/events/${encodeURIComponent(id)}/reopen`, values),
     register: (values) => request("/auth/register", values),
     login: (email, password) => request("/auth/login", { email, password }),
     logout: () => request("/auth/logout", {}),
@@ -95,6 +102,10 @@ export function createRepository() {
     previewInvitee: (id, reference) => request(`/events/${encodeURIComponent(id)}/invitations/preview`, { reference }),
     invite: (id, userId) => request(`/events/${encodeURIComponent(id)}/invitations`, { userId }),
     notifications: () => request("/notifications"),
+    lookupGovernanceEvent: (reference) => request("/admin/events/lookup", { reference }),
+    memberGovernance: (id) => request(`/admin/members/${encodeURIComponent(id)}/governance`),
+    governMember: (id, action, values) => request(`/admin/members/${encodeURIComponent(id)}/${action}`, values),
+    takeDownEvent: (id, values) => request(`/admin/events/${encodeURIComponent(id)}/takedown`, values),
     lookupMember: (reference) => request("/admin/members/lookup", { reference }),
     correctMember: (id, values) => request(`/admin/members/${encodeURIComponent(id)}`, values, "PATCH"),
     respondInvitation: (id, action) =>

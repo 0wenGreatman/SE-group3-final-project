@@ -248,7 +248,7 @@ export const canManageInvitations = (event, now) =>
 export const ROOM_CODE_ERROR = "房間碼須為 6 位數字";
 export const isRoomCode = (value) =>
   /^[0-9]{6}$/.test(String(value ?? "").trim());
-export function validateEvent(values, publish = true) {
+export function validateEvent(values, publish = true, categoriesAllowed = CATEGORIES) {
   const errors = {};
   for (const [key, max, multiline] of [
     ["title", 100, false],
@@ -274,7 +274,7 @@ export function validateEvent(values, publish = true) {
   if (
     (publish && !categories.length) ||
     categories.length > 3 ||
-    categories.some((c) => !CATEGORIES.some((v) => v.id === c))
+    categories.some((c) => !categoriesAllowed.some((v) => v.id === c))
   )
     errors.categories = "請選擇 1～3 個不同的活動分類";
   if (

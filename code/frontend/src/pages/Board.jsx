@@ -12,6 +12,8 @@ import {
   useApp,
 } from "../ui.jsx";
 
+import { ReportButton, RemoveReview } from "./Moderation.jsx";
+
 function Stars({ value }) {
   return (
     <span className="stars" aria-label={`5 顆星中的 ${value} 顆`}>
@@ -254,6 +256,7 @@ export function SharingBoard() {
                 text={share.text}
               />
               <footer>
+                <span className="actions"><ReportButton reviewId={share.id} title={share.event.title} /><RemoveReview reviewId={share.id} title={share.event.title} onRemoved={load} /></span>
                 <small className="muted">
                   {share.authorNickname}・{formatTime(share.createdAt)}
                   {share.updatedAt && "・已編輯"}

@@ -20,6 +20,7 @@ Waitlist (BR-020～024, BR-027):
 from datetime import timedelta
 import uuid
 from sqlalchemy import select, and_
+from .governance import retry_deadlock
 from .domain import ACTIVE, Input, Problem, StrictBool, StrictStr, require, now, clean, text_error
 
 REQUEST_OPEN = "PENDING"
@@ -27,7 +28,7 @@ OFFER_OPEN = "OFFERED"
 # FR-038: the participant keeps seeing these closed registrations (read-only history).
 # INVITATION_REVOKED is excluded: revoking an invitation removes access (FR-029).
 HISTORY_RESULTS = ("SELF_CANCELLED", "CANCEL_APPROVED", "CANCEL_AUTO_APPROVED", "OFFER_DECLINED", "OFFER_EXPIRED",
-                   "CHECKIN_CLOSED", "EVENT_CANCELLED")
+                   "CHECKIN_CLOSED", "EVENT_CANCELLED", "ACCOUNT_SUSPENDED")
 
 
 class CancelRegistrationInput(Input):
@@ -160,6 +161,7 @@ class RegistrationService:
             require(registration_id, "找不到取消申請", 404)
             event, row = self.locked_registration(conn, registration_id)
             require(user["user_id"] in self.host_ids(conn, event), "找不到取消申請", 404)
+            require(event["status"] not in ("CANCELLED", "TAKEN_DOWN"), "活動已取消或下架，不能審核取消申請", 409)
             self.settle_event(conn, event)
             request = conn.execute(select(requests).where(requests.c.request_id == request_id).with_for_update()).mappings().one()
             require(request["status"] == REQUEST_OPEN, "這筆取消申請已經處理", 409)
@@ -191,10 +193,12 @@ class RegistrationService:
         if at >= auto_offer_cutoff(event):
             return
         regs, offers = self.t("registration"), self.t("waitlist_offer")
+        users = self.t("user")
+        active_member = select(users.c.user_id).where(users.c.user_id == regs.c.user_id, users.c.account_status == "ACTIVE", users.c.email_verified_at.is_not(None)).exists()
         holding = select(offers.c.offer_id).where(offers.c.registration_id == regs.c.registration_id, offers.c.resolved_at.is_(None)).exists()
         while self.approved_count(conn, event["event_id"]) + self.reserved_count(conn, event["event_id"]) < event["capacity"]:
             candidate = conn.execute(select(regs).where(regs.c.event_id == event["event_id"], regs.c.status == "WAITLISTED",
-                                     regs.c.closed_result.is_(None), ~holding)
+                                     regs.c.closed_result.is_(None), ~holding, active_member)
                                      .order_by(regs.c.registered_at, regs.c.registration_id).limit(1).with_for_update()).mappings().first()
             if not candidate:
                 return
@@ -233,6 +237,7 @@ class RegistrationService:
                 offers.c.status == OFFER_OPEN).limit(1)), "這位會員已有尚未回覆的邀請", 409)
         return member
 
+    @retry_deadlock
     def preview_offer_member(self, token, event_id, reference):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
@@ -240,6 +245,7 @@ class RegistrationService:
             member = self.eligible_member(conn, user, event, reference)
             return dict(id=member["user_id"], nickname=member["display_name"])
 
+    @retry_deadlock
     def create_manual_offer(self, token, event_id, values):
         require(bool(values.registrationId) != bool(values.userId), "請選擇一位候補或會員", 422)
         self.sweep()
@@ -272,6 +278,7 @@ class RegistrationService:
             row = conn.execute(select(offers).where(offers.c.offer_id == offer_id, offers.c.invitee_id == user["user_id"])).mappings().first()
             require(row, "找不到這份遞補邀請", 404)
             event = self.event_locked(conn, row["event_id"])
+            require(event["status"] not in ("CANCELLED", "TAKEN_DOWN"), "活動已取消或下架，不能回覆遞補邀請", 409)
             self.settle_event(conn, event)
             offer = conn.execute(select(offers).where(offers.c.offer_id == offer_id).with_for_update()).mappings().one()
             require(offer["status"] == OFFER_OPEN, "這份遞補邀請已結束，不能再回覆", 409)
@@ -335,7 +342,7 @@ class RegistrationService:
                     self.close_registration_row(conn, event, row, "OFFER_EXPIRED", offer["expires_at"])
             self.seat_released(conn, event)
 
-        if at >= check_in_opens(event) and event["published_at"] and event["status"] not in ("CANCELLED", "TAKEN_DOWN"):
+        if at >= check_in_opens(event) and event["published_at"] and event["status"] != "CANCELLED":
             self.close_at_check_in(conn, event)
 
     def close_at_check_in(self, conn, event):
@@ -361,7 +368,7 @@ class RegistrationService:
         due = set(conn.scalars(select(regs.c.event_id).join(requests, regs.c.registration_id == requests.c.registration_id)
                                .where(requests.c.status == REQUEST_OPEN, requests.c.deadline_at <= at)).all())
         due.update(conn.scalars(select(offers.c.event_id).where(offers.c.status == OFFER_OPEN, offers.c.expires_at <= at)).all())
-        checking_in = and_(events.c.published_at.is_not(None), events.c.status.not_in(("CANCELLED", "TAKEN_DOWN")),
+        checking_in = and_(events.c.published_at.is_not(None), events.c.status != "CANCELLED",
                            events.c.start_at <= at + timedelta(minutes=30))
         due.update(conn.scalars(select(regs.c.event_id).join(events, events.c.event_id == regs.c.event_id).where(
             checking_in, regs.c.status.in_(("PENDING", "WAITLISTED")), regs.c.closed_result.is_(None))).all())

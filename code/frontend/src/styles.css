@@ -51,7 +51,7 @@
   }
   button:disabled {
     cursor: not-allowed;
-    color: #657068;
+    color: #59655d;
     background: #e9ede7;
     border-color: #d7ddd4;
   }
@@ -2696,7 +2696,28 @@
 .button:disabled,
 .button:disabled:hover {
   cursor: not-allowed;
-  color: #657068;
+  color: #59655d;
   background: #e9ede7;
   border-color: #d7ddd4;
 }
+/* Admin work follows the existing JoinPal sage palette and type. One fluid column;
+   at desktop the shell + 2 gutters + canvas close the existing page grid. */
+.admin-tabs { display:flex; flex-wrap:wrap; gap:24px; border-bottom:1px solid var(--line, #e4e8e2); margin-bottom:24px; padding-bottom:12px; }
+.admin-tabs a { color:inherit; text-decoration:none; }
+.admin-page > .field { max-width:360px; }
+.admin-case, .admin-option { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:20px 0; border-bottom:1px solid #e4e8e2; }
+.admin-case h2, .admin-option h2 { font-size:18px; margin:0 0 6px; }
+.admin-case p, .admin-option p { margin:4px 0; }
+.admin-case > div, .admin-option > div { min-width:0; }
+.admin-option small, .admin-prose { overflow-wrap:anywhere; white-space:pre-wrap; }
+.admin-case > button, .admin-option > button { flex-shrink:0; }
+.admin-check { display:flex; gap:10px; margin:20px 0; }
+.admin-page fieldset label { display:inline-flex; gap:8px; margin-right:20px; }
+.share-card footer { flex-wrap:wrap; gap:12px; }
+@media(max-width:640px) { .admin-tabs { gap:16px; } .admin-case, .admin-option { align-items:flex-start; gap:12px; } .admin-option small { display:block; max-width:190px; } }
+.admin-tabs a[aria-current="page"] { border-bottom:2px solid var(--accent); margin-bottom:-13px; padding-bottom:11px; }
+.admin-option > div { display:grid; grid-template-columns:minmax(150px, 1fr) 90px minmax(200px, 1fr); align-items:center; gap:16px; flex:1; }
+.admin-option { padding:16px 0; }
+.admin-option h2, .admin-option p { margin:0; }
+section[aria-label="帳號與活動治理"] { margin-bottom:32px; }
+@media(max-width:1100px) { .admin-option > div { display:block; } .admin-option p { margin:4px 0; } }
