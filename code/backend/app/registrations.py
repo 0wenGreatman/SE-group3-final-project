@@ -129,6 +129,10 @@ class RegistrationService:
                 raise Problem("活動當天不能取消報名")
             if mode == "FREE":
                 self.close_registration_row(conn, event, row, "SELF_CANCELLED", at)
+                self.governance_audit(conn, user, "EVENT", event["event_id"], "SELF_CANCEL_REGISTRATION",
+                           {"registrationId": registration_id, "status": row["status"]},
+                           {"registrationId": registration_id, "status": "CANCELLED", "closedResult": "SELF_CANCELLED"},
+                           "參與者自行取消報名")
                 self.notify(conn, user["user_id"], event["event_id"], "已取消報名", f"{event['title']}：你已取消報名。", f"self-cancel:{registration_id}")
                 if row["status"] == "APPROVED":
                     self.notify_hosts(conn, event, "參與者已取消報名", f"{user['display_name']} 已取消「{event['title']}」的報名。", f"self-cancel:{registration_id}")
