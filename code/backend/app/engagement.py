@@ -42,6 +42,10 @@ class EngagementService:
                 conn.execute(table.delete().filter_by(**key))
             return {"isFavorite": saved}
 
+    @staticmethod
+    def announcement_open(event):
+        return bool(event["published_at"]) and event["status"] not in ("DRAFT", "CANCELLED", "TAKEN_DOWN")
+
     def announcement_host(self, conn, token, event_id):
         actor = self.current(conn, token, verified=True)
         event = self.event_locked(conn, event_id)
@@ -62,7 +66,7 @@ class EngagementService:
     def announcement_transaction(self, token, event_id, values, send):
         with self.db.engine.begin() as conn:
             actor, event = self.announcement_host(conn, token, event_id)
-            require(event["published_at"] and event["status"] != "TAKEN_DOWN", "目前活動狀態無法發送公告", 409)
+            require(self.announcement_open(event), "目前活動狀態無法發送公告", 409)
             title, body = clean(values.title), clean(values.body)
             errors = {"title": text_error(title, 1, 100), "body": text_error(body, 1, 2000, multiline=True)}
             if len(title.splitlines()) > 1:

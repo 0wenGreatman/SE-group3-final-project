@@ -2,7 +2,7 @@
 title: Complete week-three favorites and host announcements
 type: feature
 created: 2026-11-14
-status: awaiting-announcement-policy
+status: done
 route: dispatch
 baseline_commit: 3e61d3c8af4d1318c88a81c908278bbc4e25e2eb
 context:
@@ -24,7 +24,7 @@ Complete Guo Shiyan's three week-three general priorities on top of open PR 28. 
 | FR021 | host_ids and host views already allow bounded edits, application and cancellation reviews, manual joining offers, manual check-in. Original-only targeted invitations differ from manual offers. Owner-only operations and cohost removal are already enforced. | Announcement missing; verify actual UI + backend path for each existing power and correct only demonstrated gap | Add announcement to authorized owner/cohost host page. Verify removed cohost denial. Never change FR019 draft deletion, visibility, permissions or hosting.py. Do not add any other Owner rights. |
 | FR074/F22/BR035 | announcement/notification tables, source key uniqueness and own notification read/list exist | No send/preview and source/time/delivery/read records for event announcement | Implement authorized owner/current cohost confirmation/preview and atomic send; use existing in-app notification/read model. Preserve source/time and authorized host announcement records (N02). |
 ## Boundaries & constraints
-F22 trimmed title 1–100 code points, single line; body 1–2000 plain text with line breaks; system supplies event/sender/time/recipient set. Reject overposted groups/manual addresses/identities. At send time include only distinct event registrants PENDING, WAITLISTED, APPROVED; exclude rejected, cancelled, invitation-only nonregistrants and other events. No email, group picker, edit/delete/schedule or extra product features. Use event lock and a single transaction for announcement+all notifications, fail atomically. Notification existence is delivery; existing read_at is read. A notification never grants event access. Check existing rule sources for sendable status; do not invent temporal restrictions; report unresolved state boundary to coordinator before deciding. Baseline production report covers old PR28 only, not new features.
+F22 trimmed title 1–100 code points, single line; body 1–2000 plain text with line breaks; system supplies event/sender/time/recipient set. Reject overposted groups/manual addresses/identities. At send time include only distinct event registrants PENDING, WAITLISTED, APPROVED; exclude rejected, cancelled, invitation-only nonregistrants and other events. No email, group picker, edit/delete/schedule or extra product features. Use event lock and a single transaction for announcement+all notifications, fail atomically. Notification existence is delivery; existing read_at is read. A notification never grants event access. Owner and current cohost may preview/send on published events including ENDED. DRAFT, CANCELLED and TAKEN_DOWN refuse both operations. Preserve existing system cancellation notices and host history reads. Baseline production report covers old PR28 only, not new features.
 ## I/O & Edge-Case Matrix
 - Given valid visible public or authorized restricted event, favorite add/remove survives reload and repeated requests; nonmember/invalid member or unauthorized event is rejected. Favorite list of another identity is never exposed on account changes or after access loss.
 - Given eligible current owner/cohost, sending an announcement after preview creates one source and one notification per qualifying user based on the commit-time audience; a recipient status change between preview and send takes effect. No partial writes on failure, no success for unauthorized, removed cohost or taken-down event.
@@ -34,7 +34,7 @@ F22 trimmed title 1–100 code points, single line; body 1–2000 plain text wit
 Trace service.py has_access/host_ids/event_locked/snapshot/notify, registrations.py decision/manual_offer and notification read API, cohosts.py, domain.event_status, existing favorite/announcement/notification schema. UI Explore.jsx event list/detail, Hosting.jsx management, CohostManagement.jsx, App.jsx nav, repository.js and notifications. EXPERIENCE.md N02 requires preview and record. Keep local page/component changes small, reuse existing styles and approved brand. Inspect actual project source and correct this map if an assumption differs.
 ## Tasks & Acceptance
 - [x] Implement and test FR010/011; refresh and role-switch privacy checks.
-- [ ] Preserve FR020 and trace FR021 permission paths; implement and test FR074 authorized announcement, fixed audience, concurrency/rollback, retained delivery/read records.
+- [x] Preserve FR020 and trace FR021 permission paths; implement and test FR074 authorized announcement, fixed audience, concurrency/rollback, retained delivery/read records.
 - [x] Apply design-taste-frontend app run, draw --keep palette,type, before/after production render and inspect at 1440/768/390, open images and document limits. No unrelated redesign.
 - [x] Focused real-MySQL and browser tests plus build; coordinator does full backend/unit/browser/build, independent review corrections, local commit only. Record per-FR evidence and explicit scope of local verification.
 ## Implementation Notes
@@ -62,4 +62,6 @@ Final whole-suite pytest in disposable UUID schemas, npm test, npm run test:brow
 | Verification 1, recipient source serialization | medium | Current delivery test queries by notification row ID only, while browser intercept returns no recipient notices. Patch assertions for both serialized APIs plus the real client rendering fixture. |
 | Verification 2, database lock proof | medium | Existing assertion only checks final number of recipients. It never demonstrates ownership of the event lock during the membership read. Same test correction as Blind 6. |
 
-The defined behavior passed review corrections and the full local suite. FR074 remains pending the three lifecycle decisions for DRAFT, CANCELLED and ENDED. Current code is a local development checkpoint, not an approved decision for those states.
+2026-11-14: The user resolved the three pending announcement lifecycle decisions. Draft and cancelled events prohibit custom announcements. Cancelled events retain system cancellation notices. Ended events allow custom announcements. Takedown remains prohibited. Apply equally to the current owner and cohosts, with no new post-event cutoff.
+
+Final policy review identified one missing assertion for retained pre-cancellation history. The real cancellation regression now confirms the first delivered announcement remains readable by both host roles, while the second preview cannot be sent and the existing cancellation notification is delivered once. Focused MySQL 18 passed and Chromium 8 passed, with a successful production build and six status comparison screenshots.

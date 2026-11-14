@@ -3,7 +3,7 @@ from threading import Event
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event as sql_event, text
+from sqlalchemy import event as sql_event, select, text
 
 from app.domain import now
 from test_api import (app, client, fresh_rate_limits, login, post, create_event, form, create_invite_event,
@@ -84,7 +84,8 @@ def test_registration_history_keeps_event_visible_without_restoring_favorite(cli
 content = {"title": " 場地提醒 ", "body": " 河岸集合。\n請帶水。 "}
 
 
-def test_announcement_audience_delivery_read_and_host_revocation(client, app):
+@pytest.mark.parametrize("ended", [False, True])
+def test_announcement_audience_delivery_read_and_host_revocation(client, app, ended):
     eid = create_invite_event(client)
     base = f"/events/{eid}/announcements"
     appoint(client, eid, "sanji")
@@ -93,7 +94,13 @@ def test_announcement_audience_delivery_read_and_host_revocation(client, app):
     with app.state.db.engine.begin() as conn:
         db = app.state.db
         users, regs = db.table("user"), db.table("registration")
+        if ended:
+            conn.execute(text("UPDATE event SET status='ENDED', registration_start_at=NOW()-INTERVAL 5 DAY,"
+                              "registration_end_at=NOW()-INTERVAL 4 DAY, start_at=NOW()-INTERVAL 3 DAY,"
+                              "end_at=NOW()-INTERVAL 2 DAY WHERE event_id=:id"), {"id": eid})
         for member in ("wait", "pending", "rejected", "cancelled", "outsider"):
+            if conn.scalar(select(users.c.user_id).where(users.c.user_id == member)):
+                continue
             conn.execute(users.insert().values(user_id=member, email=f"{member}@test.example", password_hash="unused",
                          real_name=member, display_name=member, gender="OTHER", birth_date="2000-01-01"))
         for member, status in [("zoro", "APPROVED"), ("wait", "WAITLISTED"), ("pending", "PENDING"),
@@ -135,6 +142,9 @@ def test_announcement_audience_delivery_read_and_host_revocation(client, app):
     login(client)
     record = next(r for r in client.get("/api" + base).json()["records"] if r["id"] == result["id"])
     assert record["delivered"] == 2 and record["read"] == 1 and record["body"] == content["body"].strip()
+    if ended:
+        owner_preview = post(client, base + "/preview", content)
+        assert post(client, base, {**content, "confirmationId": owner_preview["confirmationId"], "confirmed": True}, 201)["recipientCount"] == 2
     remove(client, eid, "sanji")
     login(client, "sanji")
     post(client, base, {**content, "confirmationId": str(uuid4()), "confirmed": True}, 404)
@@ -226,3 +236,49 @@ def test_invalid_member_and_taken_down_event_cannot_send(client, app):
     post(client, base + "/preview", content, 403)
     client.cookies.clear()
     post(client, base, {**content, "confirmationId": str(uuid4()), "confirmed": True}, 401)
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_draft_rejects_announcement_even_with_publication_timestamp(app, client, published):
+    eid = create_event(client)
+    appoint(client, eid, "sanji")
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET status='DRAFT', published_at=:at WHERE event_id=:id"),
+                     {"id": eid, "at": now() if published else None})
+    base = f"/events/{eid}/announcements"
+    for who in ("luffy", "sanji"):
+        login(client, who)
+        row = next(e for e in client.get("/api/state").json()["events"] if e["id"] == eid)
+        assert row["canAnnounce"] is False
+        post(client, base + "/preview", content, 409)
+        post(client, base, {**content, "confirmationId": str(uuid4()), "confirmed": True}, 409)
+        assert client.get("/api" + base).json()["records"] == []
+
+
+def test_real_cancellation_after_preview_preserves_exactly_the_system_notices(app, client):
+    eid = create_event(client)
+    appoint(client, eid, "sanji")
+    login(client, "zoro")
+    post(client, f"/events/{eid}/registrations", expected=201)
+    base = f"/events/{eid}/announcements"
+    login(client, "sanji")
+    first_content = {"title": "行前集合", "body": "上午九點集合。\n請攜帶飲水。"}
+    first_preview = post(client, base + "/preview", first_content)
+    first = post(client, base, {**first_content, "confirmationId": first_preview["confirmationId"], "confirmed": True}, 201)
+    assert first["recipientCount"] == 1
+    preview = post(client, base + "/preview", content)
+    login(client)
+    post(client, f"/events/{eid}/cancel", {"reason": "天候不佳", "confirmed": True})
+    for who in ("luffy", "sanji"):
+        login(client, who)
+        post(client, base + "/preview", content, 409)
+        post(client, base, {**content, "confirmationId": preview["confirmationId"], "confirmed": True}, 409)
+        records = client.get("/api" + base).json()["records"]
+        assert len(records) == 1
+        record = records[0]
+        assert (record["id"], record["title"], record["body"], record["delivered"]) == (
+            first["id"], first_content["title"], first_content["body"], 1)
+    notes = rows(app, "SELECT user_id,announcement_id,source_event_key FROM notification WHERE event_id=:id", id=eid)
+    assert [(n["user_id"], n["announcement_id"]) for n in notes if n["announcement_id"]] == [("zoro", first["id"])]
+    assert not rows(app, "SELECT announcement_id FROM announcement WHERE announcement_id=:id", id=preview["confirmationId"])
+    assert sorted(n["user_id"] for n in notes if n["source_event_key"] == f"event-cancelled:{eid}") == ["sanji", "zoro"]

@@ -7,7 +7,7 @@ async function fixture(page) {
     title: "週末河岸散步", region: "臺北市", location: "河濱入口", art: "sea", capacity: 8, categories: [],
     visibility: "PUBLIC", status: "OPEN", type: "SOCIAL", approvalMode: "AUTO", publishedAt: now - day,
     startAt: now + 4 * day, endAt: now + 5 * day, regStartAt: now - day, regEndAt: now + 3 * day };
-  const data = { notes: [], member: "cohost", savedBy: new Set(), sends: [], visible: true };
+  const data = { event, notes: [], member: "cohost", savedBy: new Set(), sends: [], visible: true };
   const records = [];
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
@@ -30,6 +30,7 @@ async function fixture(page) {
       if (method === "POST") {
         const body = route.request().postDataJSON();
         data.sends.push(body);
+        if (data.event.status === "CANCELLED") return route.fulfill({ status: 409, json: { message: "目前活動狀態無法發送公告" } });
         if (data.denySend) return route.fulfill({ status: 404, json: { message: "找不到活動" } });
         if (data.loseResponse) {
           data.loseResponse = false;
@@ -118,4 +119,35 @@ test("mobile announcement notification keeps source and multiline text within vi
   expect(await article.locator("p").textContent()).toBe(body);
   expect(await article.locator("p").evaluate(e => getComputedStyle(e).whiteSpace)).toBe("pre-wrap");
   expect(await article.evaluate(e => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth)).toBe(true);
+});
+
+for (const status of ["DRAFT", "CANCELLED", "TAKEN_DOWN", "ENDED"]) {
+  test(`announcement controls follow ${status} lifecycle and retain host history`, async ({ page }) => {
+    const data = await fixture(page);
+    data.event.status = status;
+    if (status === "CANCELLED") Object.assign(data.event, { cancelledAt: Date.now(), cancelReason: "天候不佳" });
+    if (status === "ENDED") {
+      data.event.startAt = Date.now() - 2 * 86400000;
+      data.event.endAt = Date.now() - 86400000;
+    }
+    await page.goto("/#/hosting/sea");
+    await expect(page.getByRole("button", { name: "查看發送紀錄" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "撰寫公告" })).toHaveCount(status === "ENDED" ? 1 : 0);
+  });
+}
+
+test("server state closes an open preview after cancellation", async ({ page }) => {
+  const data = await fixture(page);
+  await page.goto("/#/hosting/sea");
+  await page.getByRole("button", { name: "撰寫公告" }).click();
+  await page.getByLabel("公告標題").fill("出發前提醒");
+  await page.getByLabel("公告內容").fill("請準時集合");
+  await page.getByRole("button", { name: "預覽公告" }).click();
+  await expect(page.getByRole("dialog")).toContainText("目前符合資格");
+  Object.assign(data.event, { status: "CANCELLED", cancelledAt: Date.now(), cancelReason: "天候不佳" });
+  data.event.canAnnounce = false;
+  await page.getByRole("button", { name: "確認發送" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "撰寫公告" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "查看發送紀錄" })).toBeVisible();
 });

@@ -13,7 +13,11 @@ export function Announcements({ event }) {
   const [fields, setFields] = useState({});
   const pending = useRef(false);
   const scope = useRequestScope();
-  const canSend = event.status !== "TAKEN_DOWN";
+  const canSend = event.canAnnounce ?? (Boolean(event.publishedAt) && !["DRAFT", "CANCELLED", "TAKEN_DOWN"].includes(event.status));
+
+  useEffect(() => {
+    if (!canSend) { setDraft(null); setPreview(null); }
+  }, [canSend]);
 
   useEffect(() => {
     const invalid = ["title", "body"].find(name => fields[name]);
@@ -30,10 +34,13 @@ export function Announcements({ event }) {
       await action();
     } catch (failure) {
       if (scope.current.active) {
-        if ([401, 403, 404].includes(failure.status)) {
+        const denied = [401, 403, 404].includes(failure.status);
+        if (denied) {
           setDraft(null);
           setPreview(null);
           setRecords(null);
+        }
+        if (denied || failure.status === 409) {
           await refresh();
           if (!scope.current.active) return;
         }

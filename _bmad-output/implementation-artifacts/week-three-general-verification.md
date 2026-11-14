@@ -16,7 +16,7 @@
 - `npm run test:browser -- engagement.spec.js`，2 項 Chromium 流程通過。瀏覽器測試使用攔截 API，資料庫持久性由後端測試驗證。
 - `npm run build` 成功產生 production bundle。全套測試與最終授權邊界由協調者補登。
 - 原始量測與圖檔放在忽略追蹤的 `output/playwright/week-three-general/`。完整三寬截圖可於 `before-explore`、`before-hosting`、`after-explore`、`after-hosting` 和 `after-favorites` 查看。
-- 公告草稿、取消與已結束狀態的政策待產品確認。此處的通過數尚未證明這三態的最終規則。
+- 此 checkpoint 驗證時，草稿、取消與已結束活動的公告政策尚待確認。使用者於 2026-11-14 補定三態，最終驗證另列於下方。
 
 ## 介面檢視
 
@@ -48,3 +48,19 @@ Caps applied — 固定資料僅一場活動，圖檔不涵蓋大型清單。
 - 修正後定向後端共 12 項、Chromium 3 項通過。兩個通知 API 的公告來源、完整多行本文及讀取統計、權限撤銷後清除紀錄、欄位焦點及窄螢幕標題均有驗證。
 - Production 版的撰寫、預覽及收件者通知各在 1440/768/390px 目視，另有九張圖。全套前端單元 29 項、Chromium 59 項通過，production build 成功。證據分別存於 final-unit.log、final-browser.log、final-build.log。
 - 全套後端 MySQL 301 項通過，耗時 251.31 秒，僅既有 Starlette/httpx 棄用警告。另在完整套件收集後補入的 history-only 案例已單獨執行通過。原始結果在 final-backend.log。兩個隔離容器已停止，保留原有資料卷，測試用前／後版本服務已關閉。
+
+## 2026-11-14 公告狀態決議驗證
+
+使用者確認草稿、已取消、已下架活動禁止預覽及發送自訂公告。活動結束後，當前 Owner 與共同主辦仍可發送。其他已發布狀態沿用既有規則。此範圍已同步到 PRD FR-074 與 F22。
+
+| 狀態與操作 | 最終本機證據 |
+| --- | --- |
+| 草稿 | Owner、共辦直接呼叫預覽與送出均回應 409。異常帶發布時間的草稿也無撰寫資格。 |
+| 已取消 | 在開放活動發送一則公告、預覽第二則並透過既有取消流程取消活動後，兩種角色都能讀到第一則公告原有的 ID、內文與送達數；第二則不能送出。原系統取消通知每位應收者各一則。 |
+| 已結束 | Owner 與共辦均能預覽與送出。送出時依該場 PENDING、WAITLISTED、APPROVED 去重，排除已取消、已拒絕、僅受邀者及其他活動。 |
+| 已下架 | 預覽與確認送出均回應 409，既有權限保護發送紀錄。 |
+| 瀏覽器與畫面 | 八項定向 Chromium 情境通過，包括伺服器取消活動時清理舊預覽。Production build 成功，實際檢視已取消及已結束活動公告區的 1440／768／390px 共六張截圖。 |
+
+獨立複核提出一項測試缺口，已用「先送出一則再取消」驗證既有公告紀錄保留。本輪測試日誌為 policy-backend.log、policy-browser.log 及 policy-build.log，畫面為 lifecycle-CANCELLED-*.png 與 lifecycle-ENDED-*.png。前輪全套測試記錄保留於上，這次針對公告、共辦權限及既有取消流程複驗。FR-019 的 hosting.py 與 PR 28 基底相同，Hosting.jsx 相對 PR 28 僅有公告匯入及掛載兩行差異。以上驗證均在本機執行。
+
+最終隔離 MySQL 定向測試 18 項通過（24.90 秒），僅既有 Starlette/httpx 棄用警告。Chromium 8 項通過（11.3 秒）。測試後已停止 MySQL 與 Mailpit，保留既有資料卷。
