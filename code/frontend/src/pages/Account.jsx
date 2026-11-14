@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -24,6 +24,18 @@ import {
   useApp,
 } from "../ui.jsx";
 
+// Deduplicate only pending consumes. Revisiting a used link must hit the server
+// again so it signs out this browser and reports the token as already used.
+const verifications = new Map();
+function verifyOnce(api, token) {
+  if (!verifications.has(token)) {
+    const operation = api.verify(token);
+    verifications.set(token, operation);
+    operation.then(() => verifications.delete(token), () => verifications.delete(token));
+  }
+  return verifications.get(token);
+}
+
 export function AuthPage({ route }) {
   const { state, api, refresh, toast } = useApp();
   const pathname = route.split("?")[0];
@@ -46,7 +58,26 @@ export function AuthPage({ route }) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [done, setDone] = useState(false);
-  const [verification, setVerification] = useState(null);
+  const [refreshError, setRefreshError] = useState("");
+  useEffect(() => {
+    if (!verify || !token) return;
+    let active = true;
+    setBusy(true); setError(""); setDone(false); setRefreshError("");
+    const refreshSession = async () => {
+      try { await refresh({ quiet: true }); }
+      catch { if (active) setRefreshError("登入狀態暫時無法更新，請重新整理頁面後登入。"); }
+    };
+    verifyOnce(api, token).then(async () => {
+      if (active) { setDone(true); setBusy(false); }
+      await refreshSession();
+    }, async failure => {
+      if (active) { setError(failure.message); setBusy(false); }
+      await refreshSession();
+    });
+    return () => { active = false; };
+    // Session refresh must not restart token consumption or erase completion.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, verify, token]);
   const update = (k, v) => {
     setValues((s) => ({ ...s, [k]: v }));
     setErrors((s) => ({ ...s, [k]: "" }));
@@ -67,10 +98,11 @@ export function AuthPage({ route }) {
         : verify
           ? done
             ? "信箱驗證完成"
-            : "確認你的電子信箱"
+            : token ? error ? "信箱驗證未完成" : "正在驗證電子信箱" : "請查收驗證信"
           : "好久不見，一起出發。";
   const submit = async (e) => {
     e.preventDefault();
+    if (busy || (verify && token)) return;
     setBusy(true);
     setError("");
     setErrors({});
@@ -88,15 +120,9 @@ export function AuthPage({ route }) {
         await refresh();
         setDone(true);
       } else if (verify) {
-        if (token) {
-          setVerification(await api.verify(token));
-          await refresh();
-          setDone(true);
-        } else {
-          await api.requestMail(state.user?.email || values.email, "VERIFY");
-          await refresh();
-          setSent(true);
-        }
+        await api.requestMail(state.user?.email || values.email, "VERIFY");
+        await refresh();
+        setSent(true);
       } else {
         await api.login(values.email, values.password);
         await refresh();
@@ -141,11 +167,12 @@ export function AuthPage({ route }) {
                   ? "新密碼須與目前密碼不同，完成後請重新登入。"
                   : verify
                     ? done
-                      ? verification?.sessionMatch === "different" ? "已完成連結所屬帳號的驗證，目前登入的帳號保持不變。" : "連結所屬信箱已完成驗證。"
-                      : "點擊驗證信中的連結，完成最後一步。連結在 30 分鐘後到期。"
+                      ? "信箱已完成驗證，請重新登入。"
+                      : token ? error ? "驗證連結無法完成，請重新申請驗證信。" : "已開啟驗證連結，正在登出目前帳號並驗證信箱。" : "點擊驗證信中的連結，完成最後一步。連結在 30 分鐘後到期。"
                     : "登入 JoinPal，把想參加的事變成真的。"}
           </p>
           {error && <Notice error>{error}</Notice>}
+          {refreshError && <Notice>{refreshError}</Notice>}
           {registration && (
             <p className="registration-policy">
               建立帳號前，請閱讀我們的<a href="/privacy/" target="_blank" rel="noreferrer">隱私權政策</a>與<a href="/terms/" target="_blank" rel="noreferrer">服務條款</a>（另開分頁）。
@@ -164,13 +191,13 @@ export function AuthPage({ route }) {
                   ? "密碼已更新，先前的登入已失效。"
                   : "Email 已成功驗證。"}
               </p>
-              {verification?.sessionMatch === "different" && <Notice>這是另一個帳號的驗證連結。目前仍登入 {state.user?.nickname}，不會自動切換帳號。</Notice>}
-              {verification?.sessionMatch === "different" && <Button disabled={busy} onClick={async () => { setBusy(true); try { await api.logout(); await refresh(); go("/login"); } catch (e) { setError(e.message); } finally { setBusy(false); } }}>登出目前帳號，登入已驗證帳號</Button>}
-              <Button secondary={verification?.sessionMatch === "different"} onClick={() => go(reset || !state.user ? "/login" : "/")}>
-                {reset || !state.user ? "前往登入" : "開始探索"}
+              <Button onClick={() => go("/login")}>
+                前往登入
                 <ArrowRight size={16} />
               </Button>
             </div>
+          ) : verify && token ? (
+            <div aria-live="polite">{busy && <p role="status"><LoaderCircle className="spin" size={18} /> 正在驗證信箱…</p>}{!busy && error && <a className="button secondary" href="#/login">返回登入</a>}</div>
           ) : sent ? (
             <div>
               <Notice>
