@@ -53,7 +53,13 @@ export function createRepository() {
           : "/auth/password-email",
         { email },
       ),
-    verify: (token) => request("/auth/verify", { token }),
+    verify: async (token) => {
+      // Finish clearing this browser's cookie before consuming the token. The
+      // later verify response must never erase a newer login from another tab.
+      await request("/auth/logout", {});
+      try { localStorage.setItem("joinpal-auth-change", `${Date.now()}:${Math.random()}`); } catch { /* Storage may be unavailable. */ }
+      return request("/auth/verify", { token });
+    },
     profile: (id) => request(`/profiles/${encodeURIComponent(id)}`),
     updateProfile: (values) => request("/profile", values, "PATCH"),
     updateName: (name) => request("/account/name", { name }, "PATCH"),

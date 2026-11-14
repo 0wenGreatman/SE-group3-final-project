@@ -229,7 +229,7 @@ export default function App() {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setMessage(""), 4500);
   };
-  const refresh = async () => {
+  const refresh = async ({ quiet = false } = {}) => {
     const sequence = ++refreshSequence.current;
     const notificationVersion = ++notificationRequests.current;
     fullRequests.current++;
@@ -249,6 +249,7 @@ export default function App() {
       setFatal("");
     } catch (e) {
       if (sequence !== refreshSequence.current) return;
+      if (quiet) throw e;
       setFatal(e.message);
     } finally { fullRequests.current--; }
   };
