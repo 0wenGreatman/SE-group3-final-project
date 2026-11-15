@@ -383,7 +383,8 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
             row = conn.execute(select(table).where(table.c.invitation_id == invitation_id, table.c.invitee_id == user["user_id"])).mappings().first()
             require(row, INVITATION_NOT_FOUND, 404)
             event = self.event_locked(conn, row["event_id"])
-            require(event["published_at"], INVITATION_NOT_FOUND, 404)
+            # Only an Invitation-only event's invitations count (see save_event).
+            require(event["published_at"] and event["visibility"] == "INVITATION_ONLY", INVITATION_NOT_FOUND, 404)
             row = conn.execute(select(table).where(table.c.invitation_id == invitation_id).with_for_update()).mappings().one()
             require(row["status"] == "ISSUED", "這筆邀請已處理或已失效", 409)
             require(event_status(event) in ("SCHEDULED", "OPEN"), "報名已截止，不能再回應邀請")
@@ -640,11 +641,17 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
                 # A raised capacity frees seats for the waitlist (FR-037).
                 self.promote(conn, conn.execute(select(table).where(table.c.event_id == event_id)).mappings().one())
             code_taken = self.sync_room_code(conn, user, event_id, existing, data["visibility"], values.roomCode.strip(), publish)
-            if publish and data["visibility"] == "INVITATION_ONLY" and not (existing and existing["published_at"]):
-                # Invitees added to the draft only hear about it now.
+            if publish and not (existing and existing["published_at"]):
                 invitations = self.t("invitation")
-                for row in conn.execute(select(invitations).where(invitations.c.event_id == event_id, invitations.c.status == "ISSUED")).mappings().all():
-                    self.notify_invited(conn, row["invitation_id"], row["invitee_id"], dict(event_id=event_id, title=data["title"]))
+                if data["visibility"] == "INVITATION_ONLY":
+                    # Invitees added to the draft only hear about it now.
+                    for row in conn.execute(select(invitations).where(invitations.c.event_id == event_id, invitations.c.status == "ISSUED")).mappings().all():
+                        self.notify_invited(conn, row["invitation_id"], row["invitee_id"], dict(event_id=event_id, title=data["title"]))
+                else:
+                    # A draft that left Invitation-only drops its unannounced list, so no one skips the room code or
+                    # sees an invitation to a public event. Invitees were never told, so nobody is notified.
+                    conn.execute(invitations.update().where(invitations.c.event_id == event_id, invitations.c.status.in_(LIVE_INVITATION))
+                                 .values(status="REVOKED", revoked_at=now()))
             return dict(id=event_id, roomCodeTaken=code_taken)
 
     def apply(self, token, event_id):
@@ -751,8 +758,9 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
         room_access = set(conn.scalars(select(codes.c.event_id).join(access, access.c.code == codes.c.code).where(
             access.c.user_id == user_id, codes.c.retired_at.is_(None), codes.c.event_id.is_not(None))))
         invitations = self.t("invitation")
-        invited = set(conn.scalars(select(invitations.c.event_id).where(
-            invitations.c.invitee_id == user_id, invitations.c.status.in_(LIVE_INVITATION))))
+        # Invitations grant visibility only on Invitation-only events; Private Room still needs its code.
+        invited = set(conn.scalars(select(invitations.c.event_id).join(events, events.c.event_id == invitations.c.event_id).where(
+            invitations.c.invitee_id == user_id, invitations.c.status.in_(LIVE_INVITATION), events.c.visibility == "INVITATION_ONLY")))
         rooms = {r.event_id for r in history} | room_access | invited
         visible = conn.execute(select(events).where(events.c.deleted_at.is_(None), or_(
             and_(events.c.visibility == "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"),
@@ -783,7 +791,8 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
         private_ids = {r["user_id"] for r in own_rows if r["event_id"] in managed}
         # The invitee's own rows stay readable after decline or revoke: the notification still points at them.
         invitation_rows = conn.execute(select(invitations).join(events, events.c.event_id == invitations.c.event_id).where(or_(
-            invitations.c.event_id.in_(managed), and_(invitations.c.invitee_id == user_id, events.c.published_at.is_not(None))))).mappings().all() if user else []
+            invitations.c.event_id.in_(managed), and_(invitations.c.invitee_id == user_id, events.c.published_at.is_not(None),
+                                                       events.c.visibility == "INVITATION_ONLY")))).mappings().all() if user else []
         used = set(conn.scalars(select(regs.c.invitation_id).where(regs.c.invitation_id.in_([i["invitation_id"] for i in invitation_rows]))).all())
         needed = {e["owner_id"] for e in visible} | {r["user_id"] for r in own_rows} | {user_id} | {i["invitee_id"] for i in invitation_rows}
         user_rows = conn.execute(select(users).where(users.c.user_id.in_(needed))).mappings().all()

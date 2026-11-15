@@ -1438,6 +1438,7 @@ export function EventEditor({ id }) {
       <dt>活動時間（台灣時間）</dt><dd>{values.startAt.replace("T", " ")} ～ {values.endAt.replace("T", " ")}</dd><dt>報名期間</dt><dd>{values.regStartAt.replace("T", " ")} ～ {values.regEndAt.replace("T", " ")}</dd>
       <dt>存取模式</dt><dd>{{ PUBLIC: "公開", PRIVATE_ROOM: "私人房間", INVITATION_ONLY: "指定名單" }[values.visibility]}{values.visibility === "PRIVATE_ROOM" && ` · 房間碼 ${values.roomCode}`}</dd><dt>審核方式與人數</dt><dd>{values.approvalMode === "AUTO" ? "自動核准" : "人工審核"} · {values.visibility === "INVITATION_ONLY" ? "指定名單，不設容量" : `${values.capacity} 人`}</dd></dl>
       {values.visibility === "INVITATION_ONLY" && <p>邀請名單：{state.invitations.filter(i => i.eventId === id && i.status !== "REVOKED").map(i => state.users.find(u => u.id === i.inviteeId)?.nickname).join("、") || "尚未加入邀請"}</p>}
+      {values.visibility !== "INVITATION_ONLY" && !locked && state.invitations.some(i => i.eventId === id && i.status !== "REVOKED") && <Notice>這份草稿先前加入的邀請名單只適用於指定名單活動，以目前的存取模式發布後會作廢，受邀者不會收到通知。</Notice>}
       <div className="actions"><Button secondary disabled={busy} onClick={() => setReviewing(false)}>返回編輯</Button><Button disabled={busy} onClick={() => save(true)}>確認資訊並發布</Button></div>
     </section></>;
   return (
