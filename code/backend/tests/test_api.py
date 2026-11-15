@@ -951,3 +951,40 @@ def test_room_code_checks_share_the_reservation_rate_limit(client):
     for _ in range(20):
         post(client, "/room-codes/check", {"code": next(ROOM_CODES)})
     post(client, "/room-codes/check", {"code": next(ROOM_CODES)}, 429)
+
+
+def test_draft_invitations_do_not_survive_publishing_as_another_access_mode(app, client):
+    def zoro_view(event_id):
+        login(client, "zoro")
+        data = client.get("/api/state").json()
+        return (event_id in {e["id"] for e in data["events"]}, [i for i in data["invitations"] if i["eventId"] == event_id],
+                [n for n in data["notifications"] if n["eventId"] == event_id])
+
+    # Invited while Invitation-only, then published as a Private Room.
+    private = create_invite_event(client, publish=False)
+    invitation = post(client, f"/events/{private}/invitations", {"userId": "zoro"}, 201)["id"]
+    values = private_form()
+    assert client.put(f"/api/events/{private}", json={"values": values, "publish": True}).status_code == 200
+    assert zoro_view(private) == (False, [], [])
+    post(client, f"/invitations/{invitation}/accept", expected=404)
+    with app.state.db.engine.connect() as conn:
+        row = conn.execute(text("SELECT status, revoked_at FROM invitation WHERE invitation_id=:id"), {"id": invitation}).one()
+    assert row[0] == "REVOKED" and row[1] is not None
+    post(client, f"/events/{private}/registrations", expected=404)
+    post(client, "/rooms/verify", {"code": values["roomCode"]})
+    assert post(client, f"/events/{private}/registrations", expected=201)["status"] == "APPROVED"
+
+    # Published as Public: the event is listed, but no invitation card or notice.
+    public = create_invite_event(client, publish=False)
+    invitation = post(client, f"/events/{public}/invitations", {"userId": "zoro"}, 201)["id"]
+    assert client.put(f"/api/events/{public}", json={"values": form(), "publish": True}).status_code == 200
+    assert zoro_view(public) == (True, [], [])
+    post(client, f"/invitations/{invitation}/decline", expected=404)
+
+    # Switching away and back while still a draft keeps the list.
+    kept = create_invite_event(client, publish=False)
+    post(client, f"/events/{kept}/invitations", {"userId": "zoro"}, 201)
+    assert client.put(f"/api/events/{kept}", json={"values": private_form(), "publish": False}).status_code == 200
+    assert client.put(f"/api/events/{kept}", json={"values": invite_form(), "publish": True}).status_code == 200
+    listed, invitations, notices = zoro_view(kept)
+    assert listed and [i["status"] for i in invitations] == ["ISSUED"] and len(notices) == 1
