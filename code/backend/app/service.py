@@ -793,7 +793,8 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
         # The invitee's own rows stay readable after decline or revoke: the notification still points at them.
         invitation_rows = conn.execute(select(invitations).join(events, events.c.event_id == invitations.c.event_id).where(or_(
             invitations.c.event_id.in_(managed), and_(invitations.c.invitee_id == user_id, events.c.published_at.is_not(None),
-                                                       events.c.visibility == "INVITATION_ONLY")))).mappings().all() if user else []
+                                                       events.c.visibility == "INVITATION_ONLY"))).order_by(
+            invitations.c.issued_at, invitations.c.invitation_id)).mappings().all() if user else []
         used = set(conn.scalars(select(regs.c.invitation_id).where(regs.c.invitation_id.in_([i["invitation_id"] for i in invitation_rows]))).all())
         needed = {e["owner_id"] for e in visible} | {r["user_id"] for r in own_rows} | {user_id} | {i["invitee_id"] for i in invitation_rows}
         user_rows = conn.execute(select(users).where(users.c.user_id.in_(needed))).mappings().all()

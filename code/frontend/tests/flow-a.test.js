@@ -12,6 +12,7 @@ import {
   freeSeats,
   hostTab,
   handedOverDraft,
+  inviteeRows,
   manualOfferWindow,
   openOffer,
   invitationStatus,
@@ -560,4 +561,26 @@ test("人工遞補只在開始前 24 小時到簽到前，空位扣掉已核准�
   };
   assert.equal(freeSeats(state, event, startAt - 3 * hour), 0);
   assert.equal(freeSeats(state, event, startAt - hour), 1);
+});
+
+test("invite list shows one row per invitee, latest invitation first", () => {
+  const row = (id, inviteeId, issuedAt, status, eventId = "e1") => ({ id, eventId, inviteeId, issuedAt, status });
+  const rows = inviteeRows(
+    [
+      row("c", "zoro", 100, "DECLINED"),
+      row("a", "sanji", 200, "ISSUED"),
+      row("b", "zoro", 300, "ISSUED"),
+      row("d", "nami", 300, "ACCEPTED"),
+      row("z", "usopp", 400, "ISSUED", "other"),
+    ],
+    "e1",
+  );
+  assert.deepEqual(
+    rows.map(({ latest, history }) => [latest.inviteeId, latest.id, history.map((h) => h.id)]),
+    [
+      ["nami", "d", []],
+      ["zoro", "b", ["c"]],
+      ["sanji", "a", []],
+    ],
+  );
 });
