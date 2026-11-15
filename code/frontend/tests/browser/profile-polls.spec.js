@@ -255,3 +255,126 @@ test("publish preview takes heading focus and returning restores the submit cont
   await expect(page.getByRole("button", { name: "確認發布資訊" })).toBeFocused();
   await expect(page.getByLabel("活動名稱 *")).toHaveValue("發布焦點測試");
 });
+
+test("poll invitation notification renders in notification center and adds poll only after accept", async ({ page }) => {
+  const serverTime = Date.parse("2029-12-01T12:00:00+08:00");
+  const deadline = Date.parse("2030-01-01T20:00:00+08:00");
+  const actions = [];
+  const notifications = [
+    {
+      id: "note-accept",
+      userId: "member",
+      eventId: null,
+      announcementId: null,
+      title: "時間調查邀請",
+      body: "主辦甲 邀請你參與時間調查「待接受調查」，請接受或拒絕。",
+      invitationId: null,
+      offerId: null,
+      pollInvitation: { id: "pi-accept", pollId: "poll-accept", status: "ISSUED", deadline },
+      createdAt: serverTime - 60000,
+      readAt: null,
+    },
+    {
+      id: "note-decline",
+      userId: "member",
+      eventId: null,
+      announcementId: null,
+      title: "時間調查邀請",
+      body: "主辦甲 邀請你參與時間調查「待拒絕調查」，請接受或拒絕。",
+      invitationId: null,
+      offerId: null,
+      pollInvitation: { id: "pi-decline", pollId: "poll-decline", status: "ISSUED", deadline },
+      createdAt: serverTime - 120000,
+      readAt: null,
+    },
+  ];
+  const pollTemplates = {
+    "poll-accept": {
+      id: "poll-accept",
+      title: "待接受調查",
+      description: "API fixture only",
+      creator: { id: "creator", nickname: "主辦甲" },
+      accessMode: "INVITATION_ONLY",
+      deadline,
+      closed: false,
+      canManage: false,
+      canEdit: false,
+      canConvert: false,
+      canReply: true,
+      slots: slots(),
+      ownReply: null,
+      invitation: { id: "pi-accept", status: "ACCEPTED" },
+    },
+  };
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    if (path === "/api/state") {
+      return route.fulfill({
+        json: {
+          user: users.member,
+          users: [],
+          events: [],
+          registrations: [],
+          notifications,
+          invitations: [],
+          serverTime,
+          devTools: false,
+        },
+      });
+    }
+    if (path === "/api/notifications" && method === "GET") {
+      return route.fulfill({ json: { userId: "member", notifications } });
+    }
+    if (path === "/api/polls" && method === "GET") {
+      const accepted = notifications.find((n) => n.id === "note-accept").pollInvitation.status === "ACCEPTED";
+      return route.fulfill({ json: { polls: accepted ? [pollTemplates["poll-accept"]] : [], invitations: [] } });
+    }
+    if (path === "/api/polls/poll-accept" && method === "GET") {
+      return route.fulfill({ json: pollTemplates["poll-accept"] });
+    }
+    const respondMatch = path.match(/^\/api\/poll-invitations\/(pi-accept|pi-decline)\/(accept|decline)$/);
+    if (respondMatch && method === "POST") {
+      const [, id, action] = respondMatch;
+      actions.push({ id, action });
+      const target = notifications.find((n) => n.pollInvitation.id === id);
+      target.pollInvitation = { ...target.pollInvitation, status: action === "accept" ? "ACCEPTED" : "DECLINED" };
+      target.readAt = serverTime;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (/^\/api\/notifications\/[^/]+\/read$/.test(path) && method === "POST") {
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ status: 404, json: { message: `Unexpected mocked request: ${method} ${path}` } });
+  });
+
+  await page.goto("/#/polls");
+  await expect(page.getByRole("heading", { name: "我的調查邀請" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "待接受調查" })).toHaveCount(0);
+
+  await page.goto("/#/notifications");
+  await expect(page.getByRole("link", { name: "查看相關活動" })).toHaveCount(0);
+
+  const acceptCard = page.locator("article.notification", { hasText: "待接受調查" });
+  const declineCard = page.locator("article.notification", { hasText: "待拒絕調查" });
+  await expect(acceptCard.getByRole("button", { name: "接受邀請" })).toBeVisible();
+  await expect(acceptCard.getByRole("button", { name: "拒絕邀請" })).toBeVisible();
+
+  await acceptCard.getByRole("button", { name: "接受邀請" }).click();
+  await expect(acceptCard.getByText("已接受", { exact: true })).toBeVisible();
+  const pollLink = acceptCard.getByRole("link", { name: "前往調查" });
+  await expect(pollLink).toHaveAttribute("href", "#/polls/poll-accept");
+
+  await declineCard.getByRole("button", { name: "拒絕邀請" }).click();
+  await expect(declineCard.getByText("已拒絕", { exact: true })).toBeVisible();
+  await expect(declineCard.getByRole("link", { name: "前往調查" })).toHaveCount(0);
+
+  expect(actions).toEqual([
+    { id: "pi-accept", action: "accept" },
+    { id: "pi-decline", action: "decline" },
+  ]);
+
+  await page.goto("/#/polls");
+  await expect(page.getByRole("link", { name: "待接受調查" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "待拒絕調查" })).toHaveCount(0);
+});

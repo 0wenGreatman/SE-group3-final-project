@@ -717,8 +717,9 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
 
     def own_notifications(self, conn, user_id):
         notes = self.t("notification")
-        rows = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings()
-        return [dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], announcementId=n["announcement_id"], title=n["title"], body=n["body"],
+        rows = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings().all()
+        extra = self.poll_note_fields(conn, rows)
+        return [dict(**extra.get(n["notification_id"], {}), id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], announcementId=n["announcement_id"], title=n["title"], body=n["body"],
                      invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
                      offerId=n["source_event_key"].removeprefix("offer:") if n["source_event_key"].startswith("offer:") else None,
                      createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in rows]
@@ -803,6 +804,7 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
         offer_rows = conn.execute(select(waitlist_offers).where(waitlist_offers.c.event_id.in_(event_ids), or_(
             waitlist_offers.c.invitee_id == user_id, waitlist_offers.c.event_id.in_(managed)))).mappings().all() if user else []
         notifications = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings().all() if user else []
+        poll_extra = self.poll_note_fields(conn, notifications)
         return dict(
             options=self.option_rows(conn),
             source="api", serverTime=millis(now()), user=self.public_user(user, self_view=True) if user else None,
@@ -836,7 +838,7 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
             notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], announcementId=n["announcement_id"], title=n["title"], body=n["body"],
                                 invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
                                 offerId=n["source_event_key"].removeprefix("offer:") if n["source_event_key"].startswith("offer:") else None,
-                                createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in notifications],
+                                createdAt=millis(n["created_at"]), readAt=millis(n["read_at"]), **poll_extra.get(n["notification_id"], {})) for n in notifications],
             devTools=self.settings.dev_tools, demoAccounts=DEMO_ACCOUNTS if self.settings.dev_tools else [],
             mailpitUrl=self.settings.mailpit_url if self.settings.dev_tools else None,
         )
