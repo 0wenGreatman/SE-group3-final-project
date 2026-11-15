@@ -1374,7 +1374,12 @@ export function Notifications() {
                       ) : n.pollInvitation.status === "ACCEPTED" ? (
                         <>
                           <Status value="ACCEPTED">已接受</Status>
-                          <a href={`#/polls/${n.pollInvitation.pollId}`}>前往調查</a>
+                          <a
+                            href={`#/polls/${n.pollInvitation.pollId}`}
+                            onClick={() => !n.readAt && markRead(n.id)}
+                          >
+                            前往調查
+                          </a>
                         </>
                       ) : (
                         <Status value={n.pollInvitation.status === "DECLINED" ? "DECLINED" : "EXPIRED"}>

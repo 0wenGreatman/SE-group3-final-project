@@ -11,7 +11,6 @@ export function Polls() {
   const { api, state, now } = useApp();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const scope = useRequestScope();
   const load = async () => {
     const sequence = ++scope.current.sequence;

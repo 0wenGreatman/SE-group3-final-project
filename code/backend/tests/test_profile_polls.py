@@ -336,7 +336,11 @@ def test_poll_invitation_arrives_in_notification_center_and_lists_only_after_acc
         login(zoro, "zoro"); login(sanji, "sanji")
         for member in (zoro, sanji):
             note = next(n for n in member.get("/api/notifications").json()["notifications"] if n.get("pollInvitation", {}).get("pollId") == invited)
-            assert note["eventId"] is None and note["pollInvitation"]["status"] == "ISSUED" and note["title"] == "時間調查邀請"
+            assert note["eventId"] is None and note["readAt"] is None and note["title"] == "時間調查邀請"
+            assert note["pollInvitation"]["status"] == "ISSUED" and note["pollInvitation"]["deadline"] > 0
+            state_note = next(n for n in member.get("/api/state").json()["notifications"] if n.get("pollInvitation", {}).get("pollId") == invited)
+            assert state_note["eventId"] is None and state_note["readAt"] is None
+            assert state_note["pollInvitation"] == note["pollInvitation"]
             assert invited not in [p["id"] for p in member.get("/api/polls").json()["polls"]]
         zoro_note = next(n for n in zoro.get("/api/notifications").json()["notifications"] if n.get("pollInvitation", {}).get("pollId") == invited)
         sanji_note = next(n for n in sanji.get("/api/notifications").json()["notifications"] if n.get("pollInvitation", {}).get("pollId") == invited)
@@ -344,6 +348,10 @@ def test_poll_invitation_arrives_in_notification_center_and_lists_only_after_acc
         post(sanji, f"/poll-invitations/{sanji_note['pollInvitation']['id']}/decline")
         assert invited in [p["id"] for p in zoro.get("/api/polls").json()["polls"]]
         assert invited not in [p["id"] for p in sanji.get("/api/polls").json()["polls"]]
-        statuses = {n["pollInvitation"]["status"] for n in sanji.get("/api/notifications").json()["notifications"] if n.get("pollInvitation", {}).get("pollId") == invited}
-        assert statuses == {"DECLINED"}
+        for member, expected_status in ((zoro, "ACCEPTED"), (sanji, "DECLINED")):
+            for endpoint in ("/api/notifications", "/api/state"):
+                matched = [n for n in member.get(endpoint).json()["notifications"] if n.get("pollInvitation", {}).get("pollId") == invited]
+                assert len(matched) == 1
+                assert matched[0]["pollInvitation"]["status"] == expected_status
+                assert matched[0]["readAt"] is not None
     assert invited in [p["id"] for p in client.get("/api/polls").json()["polls"]]

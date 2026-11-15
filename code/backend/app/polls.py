@@ -189,9 +189,9 @@ class PollService:
             rows = conn.execute(select(polls).order_by(polls.c.opened_at.desc(), polls.c.poll_id)).mappings().all()
             invitations = self.t("poll_invitation")
             own = conn.execute(select(invitations, polls.c.title, polls.c.deadline_at).join(polls, polls.c.poll_id == invitations.c.poll_id).where(invitations.c.invitee_id == user["user_id"])).mappings().all()
-            accepted = set(conn.scalars(select(invitations.c.poll_id).where(invitations.c.invitee_id == user["user_id"], invitations.c.status == "ACCEPTED")).all())
+            accepted = {i["poll_id"] for i in own if i["status"] == "ACCEPTED"}
             # Invited members only see the poll here after accepting; pending or declined invitations stay in the notification center.
-            listed = lambda p: self.poll_access(conn, user, p) and (p["access_mode"] != "INVITATION_ONLY" or self.poll_manager(user, p) or p["poll_id"] in accepted)
+            listed = lambda p: (p["access_mode"] != "INVITATION_ONLY" or self.poll_manager(user, p) or p["poll_id"] in accepted) and self.poll_access(conn, user, p)
             return dict(polls=[self.poll_summary(conn, user, p) for p in rows if listed(p)],
                         invitations=[dict(id=i["invitation_id"], pollId=i["poll_id"], title=i["title"], status=i["status"], deadline=millis(i["deadline_at"])) for i in own])
 
@@ -266,6 +266,9 @@ class PollService:
             row = conn.execute(select(table).where(table.c.invitation_id == invitation_id).with_for_update()).mappings().one()
             require(row["status"] == "ISSUED", "邀請已回覆", 409)
             conn.execute(table.update().where(table.c.invitation_id == invitation_id).values(status=status))
+            notes = self.t("notification")
+            conn.execute(notes.update().where(notes.c.user_id == user["user_id"], notes.c.source_event_key == f"poll-invitation:{invitation_id}",
+                         notes.c.read_at.is_(None)).values(read_at=now()))
 
     def convert_poll(self, token, poll_id, values):
         from .service import uid
