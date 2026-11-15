@@ -159,7 +159,10 @@ class PollService:
                 require(not conn.scalar(select(codes.c.code).where(codes.c.code == code)), "此房間碼已被使用，請換一組", 409)
                 conn.execute(codes.insert().values(code=code, poll_id=poll_id, assigned_at=now()))
             for invitee_id in sorted(invitees):
-                conn.execute(self.t("poll_invitation").insert().values(invitation_id=uid(), poll_id=poll_id, invitee_id=invitee_id, issued_by=user["user_id"], token_hash=digest(secrets.token_urlsafe(32)), status="ISSUED"))
+                invitation_id = uid()
+                conn.execute(self.t("poll_invitation").insert().values(invitation_id=invitation_id, poll_id=poll_id, invitee_id=invitee_id, issued_by=user["user_id"], token_hash=digest(secrets.token_urlsafe(32)), status="ISSUED"))
+                # FR-044: an Invitation-only poll reaches the invitee through the notification center, not the Polls page.
+                self.notify(conn, invitee_id, None, "時間調查邀請", f"{user['display_name']} 邀請你參與時間調查「{data['title']}」，請接受或拒絕。", f"poll-invitation:{invitation_id}")
             return poll_id
 
     def edit_poll(self, token, poll_id, values):
@@ -186,8 +189,20 @@ class PollService:
             rows = conn.execute(select(polls).order_by(polls.c.opened_at.desc(), polls.c.poll_id)).mappings().all()
             invitations = self.t("poll_invitation")
             own = conn.execute(select(invitations, polls.c.title, polls.c.deadline_at).join(polls, polls.c.poll_id == invitations.c.poll_id).where(invitations.c.invitee_id == user["user_id"])).mappings().all()
-            return dict(polls=[self.poll_summary(conn, user, p) for p in rows if self.poll_access(conn, user, p)],
+            accepted = set(conn.scalars(select(invitations.c.poll_id).where(invitations.c.invitee_id == user["user_id"], invitations.c.status == "ACCEPTED")).all())
+            # Invited members only see the poll here after accepting; pending or declined invitations stay in the notification center.
+            listed = lambda p: self.poll_access(conn, user, p) and (p["access_mode"] != "INVITATION_ONLY" or self.poll_manager(user, p) or p["poll_id"] in accepted)
+            return dict(polls=[self.poll_summary(conn, user, p) for p in rows if listed(p)],
                         invitations=[dict(id=i["invitation_id"], pollId=i["poll_id"], title=i["title"], status=i["status"], deadline=millis(i["deadline_at"])) for i in own])
+
+    def poll_note_fields(self, conn, notes):
+        """Invitation state for poll-invitation notifications, keyed by notification id."""
+        keys = {n["notification_id"]: n["source_event_key"].removeprefix("poll-invitation:") for n in notes if n["source_event_key"].startswith("poll-invitation:")}
+        if not keys:
+            return {}
+        table, polls = self.t("poll_invitation"), self.t("time_poll")
+        rows = {r["invitation_id"]: r for r in conn.execute(select(table.c.invitation_id, table.c.poll_id, table.c.status, polls.c.deadline_at).join(polls, polls.c.poll_id == table.c.poll_id).where(table.c.invitation_id.in_(set(keys.values())))).mappings()}
+        return {nid: dict(pollInvitation=dict(id=key, pollId=rows[key]["poll_id"], status=rows[key]["status"], deadline=millis(rows[key]["deadline_at"]))) for nid, key in keys.items() if key in rows}
 
     def poll_slots(self, conn, poll_id):
         slots, dates = self.t("poll_slot"), self.t("poll_date")

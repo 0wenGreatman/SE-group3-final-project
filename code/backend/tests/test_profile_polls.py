@@ -327,3 +327,23 @@ def test_poll_creation_accepts_confirmed_ids_only_and_throttles_lookup_bypass(ap
     for _ in range(8):
         post(client, "/polls", poll_form(accessMode="INVITATION_ONLY", invitees=["missing"]), 404)
     post(client, "/polls", poll_form(accessMode="INVITATION_ONLY", invitees=["zoro"]), 429)
+
+
+def test_poll_invitation_arrives_in_notification_center_and_lists_only_after_accept(app, client):
+    login(client)
+    invited = create_poll(client, accessMode="INVITATION_ONLY", invitees=["zoro", "sanji"])
+    with TestClient(app, headers=HEADERS) as zoro, TestClient(app, headers=HEADERS) as sanji:
+        login(zoro, "zoro"); login(sanji, "sanji")
+        for member in (zoro, sanji):
+            note = next(n for n in member.get("/api/notifications").json()["notifications"] if n.get("pollInvitation", {}).get("pollId") == invited)
+            assert note["eventId"] is None and note["pollInvitation"]["status"] == "ISSUED" and note["title"] == "時間調查邀請"
+            assert invited not in [p["id"] for p in member.get("/api/polls").json()["polls"]]
+        zoro_note = next(n for n in zoro.get("/api/notifications").json()["notifications"] if n.get("pollInvitation"))
+        sanji_note = next(n for n in sanji.get("/api/notifications").json()["notifications"] if n.get("pollInvitation"))
+        post(zoro, f"/poll-invitations/{zoro_note['pollInvitation']['id']}/accept")
+        post(sanji, f"/poll-invitations/{sanji_note['pollInvitation']['id']}/decline")
+        assert invited in [p["id"] for p in zoro.get("/api/polls").json()["polls"]]
+        assert invited not in [p["id"] for p in sanji.get("/api/polls").json()["polls"]]
+        statuses = {n["pollInvitation"]["status"] for n in sanji.get("/api/notifications").json()["notifications"] if n.get("pollInvitation")}
+        assert statuses == {"DECLINED"}
+    assert invited in [p["id"] for p in client.get("/api/polls").json()["polls"]]

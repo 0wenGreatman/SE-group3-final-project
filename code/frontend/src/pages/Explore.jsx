@@ -1342,6 +1342,47 @@ export function Notifications() {
                       )}
                     </div>
                   )}
+                  {n.pollInvitation && (
+                    <div className="notification-invitation">
+                      {n.pollInvitation.status === "ISSUED" &&
+                      now < n.pollInvitation.deadline ? (
+                        <div className="actions invitation-actions">
+                          <Button
+                            secondary
+                            className="compact"
+                            onClick={() =>
+                              run(
+                                () => api.respondPollInvitation(n.pollInvitation.id, "decline"),
+                                "已拒絕調查邀請",
+                              )
+                            }
+                          >
+                            拒絕邀請
+                          </Button>
+                          <Button
+                            className="compact"
+                            onClick={() =>
+                              run(
+                                () => api.respondPollInvitation(n.pollInvitation.id, "accept"),
+                                "已接受邀請，調查已加入「時間調查」",
+                              )
+                            }
+                          >
+                            接受邀請
+                          </Button>
+                        </div>
+                      ) : n.pollInvitation.status === "ACCEPTED" ? (
+                        <>
+                          <Status value="ACCEPTED">已接受</Status>
+                          <a href={`#/polls/${n.pollInvitation.pollId}`}>前往調查</a>
+                        </>
+                      ) : (
+                        <Status value={n.pollInvitation.status === "DECLINED" ? "DECLINED" : "EXPIRED"}>
+                          {n.pollInvitation.status === "DECLINED" ? "已拒絕" : "已過期"}
+                        </Status>
+                      )}
+                    </div>
+                  )}
                   <small>{n.announcementId && "活動公告 · "}{formatTime(n.createdAt, { year: "numeric" })}</small>
                 </div>
                 <div className="notification-actions">
@@ -1354,14 +1395,16 @@ export function Notifications() {
                       <Check size={18} />
                     </button>
                   )}
-                  <a
-                    className="icon-button"
-                    href={`#/events/${n.eventId}`}
-                    aria-label="查看相關活動"
-                    onClick={() => !n.readAt && markRead(n.id)}
-                  >
-                    <ArrowUpRight size={18} />
-                  </a>
+                  {n.eventId && (
+                    <a
+                      className="icon-button"
+                      href={`#/events/${n.eventId}`}
+                      aria-label="查看相關活動"
+                      onClick={() => !n.readAt && markRead(n.id)}
+                    >
+                      <ArrowUpRight size={18} />
+                    </a>
+                  )}
                 </div>
               </article>
             );

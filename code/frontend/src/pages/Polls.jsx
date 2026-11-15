@@ -23,10 +23,8 @@ export function Polls() {
     }
   };
   useEffect(() => { load().catch(e => { if (scope.current.active) setError(e.message); }); }, [api, state.user?.id]);
-  const respond = async (id, action) => { setBusy(true); setError(""); try { await api.respondPollInvitation(id, action); if (scope.current.active) await load(); } catch (e) { if (scope.current.active) setError(e.message); } finally { if (scope.current.active) setBusy(false); } };
   return <><PageTitle title="一起找個好時間" subtitle="選出能相聚的時段，再決定下一場活動。" action={<a className="button primary" href="#/polls/create">建立時間調查</a>} />
     {error && <Notice error>{error}</Notice>}
-    {data?.invitations.length > 0 && <section className="form-section"><h2>我的調查邀請</h2>{data.invitations.map(i => <div className="poll-card" key={i.id}><strong>{i.title}</strong><p>{{ ISSUED: "等待回覆", ACCEPTED: "已接受", DECLINED: "已拒絕" }[i.status]}</p>{i.status === "ISSUED" && now < i.deadline && <div className="actions"><Button disabled={busy} onClick={() => respond(i.id, "accept")}>接受邀請</Button><Button secondary disabled={busy} onClick={() => respond(i.id, "decline")}>拒絕邀請</Button></div>}{i.status !== "DECLINED" && <a href={`#/polls/${i.pollId}`}>查看調查</a>}</div>)}</section>}
     <div className="poll-list">{data?.polls.map(p => <article className="poll-card" key={p.id}><span>{modes[p.accessMode]} · {now >= p.deadline ? "已截止" : "回覆中"}{p.canManage ? " · 可查看統計" : ""}</span><h2><a href={`#/polls/${p.id}`}>{p.title}</a></h2><p>截止：{formatTime(p.deadline)}</p><a href={`#/profiles/${p.creator.id}`}>{p.creator.nickname} 發起</a></article>)}</div>
     {data && !data.polls.length && <Empty title="目前沒有可查看的調查">可以建立一份調查，或輸入夥伴分享的房間碼。</Empty>}
   </>;
