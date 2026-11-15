@@ -65,9 +65,9 @@ export function Avatar({ user, small }) {
     </span>
   );
 }
-export function Status({ value, children }) {
+export function Status({ value, children, className = "" }) {
   return (
-    <span className={`status status-${value?.toLowerCase()}`}>
+    <span className={`status status-${value?.toLowerCase()} ${className}`.trim()}>
       {["APPROVED", "OPEN"].includes(value) && <span className="status-dot" />}
       {children || STATUS[value] || value}
     </span>

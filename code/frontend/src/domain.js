@@ -101,6 +101,23 @@ export function eventStatus(event, now = Date.now()) {
   if (now < event.regStartAt) return "SCHEDULED";
   return "OPEN";
 }
+// My Registrations order: events still to come (soonest first), then ended,
+// cancelled or taken-down events (most recent first). Ties: newest application.
+export function sortRegistrations(rows, events, now = Date.now()) {
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const rank = (row) => {
+    const event = byId.get(row.eventId);
+    if (!event) return [2, 0];
+    const over = ["ENDED", "CANCELLED", "TAKEN_DOWN"].includes(
+      eventStatus(event, now),
+    );
+    return over ? [1, -event.startAt] : [0, event.startAt];
+  };
+  return [...rows].sort((a, b) => {
+    const [ga, ta] = rank(a), [gb, tb] = rank(b);
+    return ga - gb || ta - tb || b.appliedAt - a.appliedAt;
+  });
+}
 export const canReview = (event, now = Date.now()) =>
   Boolean(event.publishedAt) &&
   !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
