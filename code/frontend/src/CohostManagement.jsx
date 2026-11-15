@@ -73,7 +73,7 @@ export function CohostManagement({ event }) {
       <Button type="submit" disabled={busy || !reference.trim() || !!loadingError || members === null || members.length >= 4}>查詢共同主辦人</Button>
       {error && !confirm && <Notice error>{error}</Notice>}
       {selected && <div>
-        <p>已選取：{selected.nickname}（{selected.id}）</p>
+        <p>已選取：{selected.nickname}</p>
         <Button type="button" disabled={busy || !!loadingError || members.length >= 4} onClick={() => {
           setError(""); setConfirm({ kind: "add", member: selected });
         }}>任命共同主辦人</Button>
@@ -81,7 +81,7 @@ export function CohostManagement({ event }) {
     </form>
     {confirm && <Dialog title={confirm.kind === "add" ? "確認任命共同主辦人" : "確認移除共同主辦人"}
       onClose={() => { if (!busy) setConfirm(null); }}>
-      <p>{event.title}</p><p>{confirm.member.nickname}（{confirm.member.id}）</p>
+      <p>{event.title}</p><p>{confirm.member.nickname}</p>
       <p>{confirm.kind === "add" ? "確認時會重新檢查會員資格、參與狀態及共辦上限。" : "移除後不會自動建立或恢復任何報名。"}</p>
       {error && <Notice error>{error}</Notice>}
       <Button disabled={busy} onClick={commit}>確認{confirm.kind === "add" ? "任命" : "移除"}</Button>
