@@ -424,7 +424,7 @@ function ManualOfferPanel({ event }) {
           {member ? (
             <div className="actions">
               <span>
-                要邀請 <strong>{member.nickname}</strong>（{member.id}）加入嗎？
+                要邀請 <strong>{member.nickname}</strong> 加入嗎？
               </span>
               <Button
                 type="button"
@@ -557,7 +557,7 @@ function InvitationPanel({ event }) {
           {nickname ? (
             <div className="actions">
               <span>
-                要邀請 <strong>{nickname.nickname}</strong>（{nickname.id}） 嗎？
+                要邀請 <strong>{nickname.nickname}</strong> 嗎？
               </span>
               <Button
                 type="button"
