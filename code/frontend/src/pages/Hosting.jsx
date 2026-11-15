@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
+import { Announcements } from "../Announcements.jsx";
 import { CohostManagement } from "../CohostManagement.jsx";
 import {
   ArrowRight,
@@ -773,6 +774,7 @@ export function ManageEvent({ id }) {
         }
       />
       <CohostManagement key={id} event={event} />
+      {event.publishedAt && <Announcements key={`announcements-${id}`} event={event} />}
       <div className="host-summary">
         <div>
           <span>{event.capacity == null ? "已核准" : "已核准 / 容量"}</span>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Bell,
+  Bookmark,
   CheckCircle2,
   Compass,
   KeyRound,
@@ -35,6 +36,7 @@ import {
   Explore,
   InvitationLink,
   EventDetail,
+  Favorites,
   Registrations,
   Notifications,
 } from "./pages/Explore.jsx";
@@ -57,6 +59,7 @@ function Shell({ route, children }) {
   const navigation = [
     ["/", Compass, "探索活動"],
     ["/room", KeyRound, "輸入房間碼"],
+    ["/favorites", Bookmark, "我的收藏"],
     ["/registrations", Ticket, "我的報名"],
     ["/hosting", LayoutDashboard, "主辦工作台"],
     ["/notifications", Bell, "通知中心"],
@@ -288,6 +291,7 @@ export default function App() {
       profiles: "公開 Profile",
       polls: "時間調查",
       hosting: "主辦工作台",
+      favorites: "我的收藏",
       registrations: "我的報名",
       notifications: "通知中心",
       admin: route.startsWith("/admin/reports") ? "檢舉案件" : route.startsWith("/admin/options") ? "分類與檢舉原因" : "會員資料更正",
@@ -409,6 +413,7 @@ export default function App() {
         <EnterRoom />
       </RequireMember>
     );
+  else if (path === "/favorites") page = <RequireMember><Favorites /></RequireMember>;
   else if (path === "/registrations")
     page = (
       <RequireMember>

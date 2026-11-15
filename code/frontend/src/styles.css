@@ -2732,3 +2732,22 @@ section[aria-label="帳號與活動治理"] { margin-bottom:32px; }
   margin-block: 0.75rem;
 }
 .cohost-row > span { min-width: 0; overflow-wrap: anywhere; }
+
+.announcement-text, .announcement-record {
+  overflow-wrap: anywhere;
+}
+.announcement-text {
+  white-space: pre-wrap;
+}
+.announcement-record {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.announcement-record summary {
+  cursor: pointer;
+}
+
+.announcement-notification {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

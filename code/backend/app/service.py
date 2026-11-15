@@ -6,6 +6,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
+from .engagement import EngagementService
 from .account import AccountService
 from .governance import GovernanceService, retry_deadlock
 from .moderation import ModerationService
@@ -48,7 +49,7 @@ def password_matches(encoded, value):
         return False
 
 
-class Service(CohostService, ModerationService, GovernanceService, AccountService, PollService, GapService, HostingService, RegistrationService):
+class Service(EngagementService, CohostService, ModerationService, GovernanceService, AccountService, PollService, GapService, HostingService, RegistrationService):
     def __init__(self, db, settings):
         self.db, self.settings, self.t = db, settings, db.table
 
@@ -710,7 +711,7 @@ class Service(CohostService, ModerationService, GovernanceService, AccountServic
     def own_notifications(self, conn, user_id):
         notes = self.t("notification")
         rows = conn.execute(select(notes).where(notes.c.user_id == user_id).order_by(notes.c.created_at.desc(), notes.c.notification_id)).mappings()
-        return [dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
+        return [dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], announcementId=n["announcement_id"], title=n["title"], body=n["body"],
                      invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
                      offerId=n["source_event_key"].removeprefix("offer:") if n["source_event_key"].startswith("offer:") else None,
                      createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in rows]
@@ -743,18 +744,29 @@ class Service(CohostService, ModerationService, GovernanceService, AccountServic
         listed = managed | handed_over
         codes, access = self.t("room_code"), self.t("room_access")
         # Read-only history: registrations that closed or were rejected stay listed (FR-038).
-        rooms = set(conn.scalars(select(regs.c.event_id).where(regs.c.user_id == user_id, or_(
-            regs.c.status.in_(ACTIVE), regs.c.status == "REJECTED", regs.c.closed_result.in_(HISTORY_RESULTS)))).all())
-        rooms.update(conn.scalars(select(codes.c.event_id).join(access, access.c.code == codes.c.code).where(
-            access.c.user_id == user_id, codes.c.retired_at.is_(None), codes.c.event_id.is_not(None))).all())
+        history = conn.execute(select(regs.c.event_id, regs.c.status, regs.c.closed_result).where(
+            regs.c.user_id == user_id, or_(regs.c.status.in_(ACTIVE), regs.c.status == "REJECTED",
+                                          regs.c.closed_result.in_(HISTORY_RESULTS)))).all()
+        participant_access = {r.event_id for r in history if r.status in ACTIVE or r.closed_result == EVENT_CANCELLED}
+        room_access = set(conn.scalars(select(codes.c.event_id).join(access, access.c.code == codes.c.code).where(
+            access.c.user_id == user_id, codes.c.retired_at.is_(None), codes.c.event_id.is_not(None))))
         invitations = self.t("invitation")
-        rooms.update(conn.scalars(select(invitations.c.event_id).where(invitations.c.invitee_id == user_id, invitations.c.status.in_(LIVE_INVITATION))).all())
+        invited = set(conn.scalars(select(invitations.c.event_id).where(
+            invitations.c.invitee_id == user_id, invitations.c.status.in_(LIVE_INVITATION))))
+        rooms = {r.event_id for r in history} | room_access | invited
         visible = conn.execute(select(events).where(events.c.deleted_at.is_(None), or_(
             and_(events.c.visibility == "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"),
             and_(events.c.visibility != "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN", events.c.event_id.in_(rooms)),
             events.c.event_id.in_(listed)))).mappings().all()
         room_codes = dict(conn.execute(select(codes.c.event_id, codes.c.code).where(codes.c.event_id.in_(managed), codes.c.retired_at.is_(None))).all())
         event_ids = [e["event_id"] for e in visible]
+        favoritable = {e["event_id"] for e in visible if user and user["email_verified_at"]
+                       and e["published_at"] and e["status"] != "TAKEN_DOWN" and (
+                           e["visibility"] == "PUBLIC" or e["event_id"] in managed or e["event_id"] in participant_access
+                           or e["event_id"] in (invited if e["visibility"] == "INVITATION_ONLY" else room_access))}
+        favorites = self.t("favorite")
+        favorite_ids = set(conn.scalars(select(favorites.c.event_id).where(
+            favorites.c.user_id == user_id, favorites.c.event_id.in_(favoritable)))) if favoritable else set()
         links = conn.execute(select(cats).where(cats.c.event_id.in_(event_ids))).mappings().all()
         teams = conn.execute(select(orgs).where(orgs.c.event_id.in_(event_ids), orgs.c.removed_at.is_(None))).mappings().all()
         counts = dict(conn.execute(select(regs.c.event_id, func.count()).where(regs.c.event_id.in_(event_ids), regs.c.status == "APPROVED").group_by(regs.c.event_id)).all())
@@ -786,7 +798,9 @@ class Service(CohostService, ModerationService, GovernanceService, AccountServic
             options=self.option_rows(conn),
             source="api", serverTime=millis(now()), user=self.public_user(user, self_view=True) if user else None,
             users=[self.public_user(u, private=u["user_id"] in private_ids) for u in user_rows],
-            events=[dict(id=e["event_id"], ownerId=e["owner_id"], title=e["title"], description=e["description"] or "",
+            events=[dict(id=e["event_id"], ownerId=e["owner_id"],
+                         canAnnounce=e["event_id"] in managed and self.announcement_open(e), canFavorite=e["event_id"] in favoritable,
+                         isFavorite=e["event_id"] in favorite_ids, title=e["title"], description=e["description"] or "",
                          region=e["region"] or "", location=e["location"] or "", type=e["event_type"] or "",
                          approvalMode=e["approval_mode"] or "", visibility=e["visibility"], capacity=e["capacity"],
                          publishedAt=millis(e["published_at"]), startAt=millis(e["start_at"]), endAt=millis(e["end_at"]),
@@ -810,7 +824,7 @@ class Service(CohostService, ModerationService, GovernanceService, AccountServic
                          expiresAt=millis(o["expires_at"]), resolvedAt=millis(o["resolved_at"])) for o in offer_rows],
             invitations=[dict(id=i["invitation_id"], eventId=i["event_id"], inviteeId=i["invitee_id"], status=i["status"], issuedAt=millis(i["issued_at"]),
                               usable=i["status"] == "ACCEPTED" and i["invitation_id"] not in used) for i in invitation_rows],
-            notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], title=n["title"], body=n["body"],
+            notifications=[dict(id=n["notification_id"], userId=n["user_id"], eventId=n["event_id"], announcementId=n["announcement_id"], title=n["title"], body=n["body"],
                                 invitationId=n["source_event_key"].removeprefix("invitation:") if n["source_event_key"].startswith("invitation:") else None,
                                 offerId=n["source_event_key"].removeprefix("offer:") if n["source_event_key"].startswith("offer:") else None,
                                 createdAt=millis(n["created_at"]), readAt=millis(n["read_at"])) for n in notifications],
