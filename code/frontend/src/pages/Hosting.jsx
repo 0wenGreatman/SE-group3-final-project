@@ -37,6 +37,7 @@ import {
   freeSeats,
   hostTab,
   handedOverDraft,
+  inviteeRows,
   isFull,
   isRoomCode,
   length,
@@ -499,7 +500,7 @@ function InvitationPanel({ event }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revoking, setRevoking] = useState(null);
-  const rows = state.invitations.filter((i) => i.eventId === event.id);
+  const rows = inviteeRows(state.invitations, event.id);
   const canManage =
     event.ownerId === state.user.id &&
     event.createdBy === state.user.id &&
@@ -583,10 +584,10 @@ function InvitationPanel({ event }) {
       )}
       {rows.length ? (
         <ul>
-          {rows.map((row) => {
+          {rows.map(({ latest: row, history }) => {
             const user = state.users.find((u) => u.id === row.inviteeId);
             return (
-              <li key={row.id}>
+              <li key={row.inviteeId}>
                 <span className="person-cell">
                   <Avatar user={user} small />
                   {user?.nickname}
@@ -603,6 +604,19 @@ function InvitationPanel({ event }) {
                     </Button>
                   )}
                 </span>
+                {history.length > 0 && (
+                  <details className="invitation-history">
+                    <summary>邀請紀錄（共 {history.length + 1} 次）</summary>
+                    <ol>
+                      {[row, ...history].map((item) => (
+                        <li key={item.id}>
+                          <span className="muted">{formatTime(item.issuedAt)} 邀請</span>
+                          <Status value={item.status} />
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
               </li>
             );
           })}

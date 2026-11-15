@@ -538,6 +538,25 @@ def test_decline_removes_access_and_owner_can_invite_again(client):
     assert event_id in event_ids(client)
 
 
+def test_host_receives_invitations_oldest_first_not_by_id(app, client):
+    event_id = create_invite_event(client)
+    ids = []
+    for who in ("zoro", "zoro", "sanji"):
+        ids.append(post(client, f"/events/{event_id}/invitations", {"userId": who}, 201)["id"])
+        if who == "zoro" and len(ids) == 1:
+            login(client, "zoro")
+            post(client, f"/invitations/{ids[0]}/decline")
+            login(client)
+    # Issue times run opposite to id order, so an unsorted read would come back by id.
+    issued = sorted(ids, reverse=True)
+    with app.state.db.engine.begin() as conn:
+        for offset, invitation_id in enumerate(issued):
+            conn.execute(text("UPDATE invitation SET issued_at=:at WHERE invitation_id=:id"),
+                         {"at": now() - timedelta(minutes=10 - offset), "id": invitation_id})
+    rows = [i["id"] for i in client.get("/api/state").json()["invitations"] if i["eventId"] == event_id]
+    assert rows == issued
+
+
 def test_rejected_applicant_needs_a_new_accepted_invitation(client):
     event_id = create_invite_event(client, approvalMode="MANUAL")
     invite_and_accept(client, event_id)

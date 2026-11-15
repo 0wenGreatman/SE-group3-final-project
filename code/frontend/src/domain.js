@@ -245,6 +245,17 @@ export const invitationStatus = (invitation, event, now = Date.now()) =>
       ? "CANCELLED"
       : "EXPIRED"
     : invitation.status;
+// One row per invitee: re-invites add records (BR-008) but the host sees the
+// latest one, newest first, with earlier records kept as history.
+export function inviteeRows(invitations, eventId) {
+  const newer = (a, b) => b.issuedAt - a.issuedAt || (b.id < a.id ? -1 : b.id > a.id ? 1 : 0);
+  const groups = new Map();
+  for (const row of invitations.filter((i) => i.eventId === eventId).sort(newer)) {
+    if (!groups.has(row.inviteeId)) groups.set(row.inviteeId, []);
+    groups.get(row.inviteeId).push(row);
+  }
+  return [...groups.values()].map(([latest, ...history]) => ({ latest, history }));
+}
 export const canCheckIn = (event, now = Date.now()) =>
   ["CHECKIN_OPEN", "ONGOING"].includes(eventStatus(event, now));
 export const isFull = (event, count) =>

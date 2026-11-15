@@ -2479,6 +2479,29 @@
   gap: 10px;
 }
 
+.invitation-history {
+  flex-basis: 100%;
+  padding-left: 38px;
+  font-size: 0.9rem;
+}
+
+.invitation-history summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.invitation-panel .invitation-history ol {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invitation-panel .invitation-history li {
+  justify-content: flex-start;
+}
+
 .invitation-actions {
   justify-content: flex-end;
 }
