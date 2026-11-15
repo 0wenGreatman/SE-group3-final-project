@@ -161,6 +161,18 @@ def create_app(settings=None):
     def reports(request: Request):
         return service.reports(token(request))
 
+    @app.get("/api/admin/audit")
+    def admin_audit(request: Request):
+        return service.admin_audit(token(request))
+
+    @app.get("/api/admin/events")
+    def admin_events(request: Request):
+        return service.admin_events(token(request))
+
+    @app.get("/api/admin/members")
+    def admin_members(request: Request):
+        return service.admin_members(token(request))
+
     @app.patch("/api/admin/reports/{report_id}")
     def handle_report(report_id: str, values: ReportDecision, request: Request):
         service.handle_report(token(request), report_id, values)

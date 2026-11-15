@@ -163,7 +163,7 @@ test("Admin correction submits only changed fields with confirmation and survive
   const api = await fixture(page, "ADMIN");
   await page.goto("/#/admin/members");
   await expect(page).toHaveTitle("會員資料更正 | JoinPal");
-  await expect(page.getByRole("link", { name: "會員資料更正" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Admin功能" })).toBeVisible();
   await page.getByLabel("完整 Email 或會員 ID").fill("target");
   await page.getByRole("button", { name: "查詢會員" }).click();
   await page.getByLabel("生日", { exact: true }).fill("2020-02-29");
@@ -204,7 +204,7 @@ test("Admin save synchronizes omitted fields changed by another Admin before a s
 test("ordinary member has no Admin navigation or correction form", async ({ page }) => {
   await fixture(page); await page.goto("/#/admin/members");
   await expect(page.getByText("沒有管理權限")).toBeVisible();
-  await expect(page.getByRole("link", { name: "會員資料更正" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Admin功能" })).toHaveCount(0);
   await expect(page.getByLabel("完整 Email 或會員 ID")).toHaveCount(0);
 });
 

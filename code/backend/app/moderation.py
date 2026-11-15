@@ -94,7 +94,7 @@ class ModerationService:
     def reports(self, token):
         with self.db.engine.begin() as conn:
             self.admin(conn, token)
-            table, reasons, reviews, events = [self.t(t) for t in ("report", "report_reason", "review", "event")]
+            table, reasons, reviews, events, users = [self.t(t) for t in ("report", "report_reason", "review", "event", "user")]
             rows = conn.execute(select(table, reasons.c.title.label("reason_name"), reasons.c.is_active.label("reason_active"))
                                 .join(reasons, reasons.c.reason_id == table.c.reason_id).order_by(table.c.created_at.desc(), table.c.report_id)).mappings().all()
             result = []
@@ -108,7 +108,51 @@ class ModerationService:
                     reasonId=row["reason_id"], reasonName=row["reason_name"], reasonActive=bool(row["reason_active"]),
                     explanation=row["explanation"], status=row["status"], result=row["result"], note=row["handling_note"] or "",
                     createdAt=millis(row["created_at"]), handledAt=millis(row["handled_at"]), handledBy=row["handled_by"]))
-            return dict(reports=result)
+            active_rows = conn.execute(
+                select(reviews, events.c.title.label("event_title"), users.c.display_name.label("author_nickname"))
+                .select_from(reviews.join(events, events.c.event_id == reviews.c.event_id).join(users, users.c.user_id == reviews.c.author_id))
+                .where(reviews.c.delete_source == "NONE", events.c.deleted_at.is_(None),
+                       events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN")
+                .order_by(reviews.c.created_at.desc(), reviews.c.review_id)
+            ).mappings().all()
+            deleted_rows = conn.execute(
+                select(reviews, events.c.title.label("event_title"), users.c.display_name.label("author_nickname"))
+                .select_from(reviews.join(events, events.c.event_id == reviews.c.event_id).join(users, users.c.user_id == reviews.c.author_id))
+                .where(reviews.c.delete_source != "NONE")
+                .order_by(reviews.c.deleted_at.desc(), reviews.c.review_id)
+            ).mappings().all()
+            return dict(
+                reports=result,
+                activeReviews=[dict(id=r["review_id"], eventId=r["event_id"], eventTitle=r["event_title"],
+                                    authorId=r["author_id"], authorNickname=r["author_nickname"],
+                                    rating=r["rating"], text=r["text"], createdAt=millis(r["created_at"])) for r in active_rows],
+                deletedReviews=[dict(id=r["review_id"], eventId=r["event_id"], eventTitle=r["event_title"],
+                                     authorId=r["author_id"], authorNickname=r["author_nickname"],
+                                     rating=r["rating"], text=r["text"], deleteSource=r["delete_source"],
+                                     deleteReason=r["delete_reason"] or "", deletedAt=millis(r["deleted_at"])) for r in deleted_rows],
+            )
+
+    def admin_audit(self, token):
+        with self.db.engine.connect() as conn:
+            self.admin(conn, token)
+            audits, users = self.t("audit_log"), self.t("user")
+            rows = conn.execute(
+                select(audits, users.c.display_name.label("actor_nickname"))
+                .select_from(audits.outerjoin(users, users.c.user_id == audits.c.actor_id))
+                .order_by(audits.c.occurred_at.desc(), audits.c.log_id)
+                .limit(200)
+            ).mappings().all()
+            return dict(logs=[dict(
+                id=r["log_id"],
+                actorId=r["actor_id"],
+                actorNickname=r["actor_nickname"] or r["actor_id"] or "系統",
+                targetType=r["target_type"],
+                targetId=r["target_id"],
+                action=r["action"],
+                outcome=r["outcome"],
+                summary=r["summary"] or "",
+                occurredAt=millis(r["occurred_at"]),
+            ) for r in rows])
 
     @retry_deadlock
     def handle_report(self, token, report_id, values):

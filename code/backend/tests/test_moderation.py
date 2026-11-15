@@ -288,3 +288,53 @@ def test_successor_cannot_extend_deadline_or_delete_inherited_draft(app,client):
     with app.state.db.engine.begin() as conn: conn.execute(text("UPDATE event SET published_at=NULL,status='DRAFT' WHERE event_id=:id"),dict(id=eid))
     post(client,f'/events/{eid}/delete-draft',{'confirmed':True},403)
 
+
+def test_admin_workspace_lists_reviews_events_members_and_audit(app, client):
+    for path in ('/api/admin/events', '/api/admin/members', '/api/admin/audit'):
+        post(client, '/auth/logout')
+        assert client.get(path).status_code == 401
+        login(client, 'luffy')
+        assert client.get(path).status_code == 403
+
+    eid, review_id = review(app, client)
+    admin(app, client)
+
+    before_reports = client.get('/api/admin/reports')
+    assert before_reports.status_code == 200, before_reports.text
+    before_body = before_reports.json()
+    assert any(r['id'] == review_id and r['eventId'] == eid and r['rating'] == 5 and r['text'] == '活動心得' for r in before_body['activeReviews'])
+    assert all(r['id'] != review_id for r in before_body['deletedReviews'])
+
+    post(client, f'/admin/reviews/{review_id}/remove', {**VALUES, 'confirmed': True})
+
+    after_reports = client.get('/api/admin/reports')
+    assert after_reports.status_code == 200, after_reports.text
+    after_body = after_reports.json()
+    assert all(r['id'] != review_id for r in after_body['activeReviews'])
+    deleted = next(r for r in after_body['deletedReviews'] if r['id'] == review_id)
+    assert deleted['deleteSource'] == 'ADMIN'
+    assert deleted['deleteReason'] == VALUES['reason']
+    assert deleted['deletedAt'] is not None
+
+    events_res = client.get('/api/admin/events')
+    assert events_res.status_code == 200, events_res.text
+    event_item = next(e for e in events_res.json()['events'] if e['id'] == eid)
+    assert {'id', 'title', 'ownerId', 'status', 'published', 'endAt', 'ownerNickname', 'takedownReason'} <= set(event_item)
+
+    members_res = client.get('/api/admin/members')
+    assert members_res.status_code == 200, members_res.text
+    members = members_res.json()['members']
+    assert any(m['id'] == 'luffy' for m in members)
+    for member in members:
+        assert {'id', 'nickname', 'email', 'status', 'verified', 'role', 'gender', 'birthday'} <= set(member)
+        assert 'password_hash' not in member and 'passwordHash' not in member
+
+    audit_res = client.get('/api/admin/audit')
+    assert audit_res.status_code == 200, audit_res.text
+    logs = audit_res.json()['logs']
+    entry = next(l for l in logs if l['targetType'] == 'REVIEW' and l['targetId'] == review_id and l['action'] == 'REMOVE_REVIEW')
+    assert entry['outcome'] == 'SUCCESS'
+    assert entry['summary'] == VALUES['reason']
+    assert entry['occurredAt'] is not None
+
+

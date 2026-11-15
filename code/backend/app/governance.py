@@ -48,6 +48,38 @@ class GovernanceService:
         return dict(id=row["event_id"], title=row["title"], ownerId=row["owner_id"], status=event_status(row),
                     published=bool(row["published_at"]), endAt=millis(row["end_at"]))
 
+    def admin_events(self, token):
+        with self.db.engine.connect() as conn:
+            self.admin(conn, token)
+            events, users = self.t("event"), self.t("user")
+            rows = conn.execute(
+                select(events, users.c.display_name.label("owner_nickname"))
+                .select_from(events.join(users, users.c.user_id == events.c.owner_id))
+                .where(events.c.deleted_at.is_(None))
+                .order_by(events.c.start_at.desc(), events.c.published_at.desc(), events.c.event_id)
+            ).mappings().all()
+            return dict(events=[{
+                **self.governance_event(r),
+                "ownerNickname": r["owner_nickname"],
+                "takedownReason": r["takedown_reason"],
+            } for r in rows])
+
+    def admin_members(self, token):
+        with self.db.engine.connect() as conn:
+            self.admin(conn, token)
+            users = self.t("user")
+            rows = conn.execute(select(users).order_by(users.c.display_name, users.c.user_id)).mappings().all()
+            return dict(members=[dict(
+                id=r["user_id"],
+                nickname=r["display_name"],
+                email=r["email"],
+                status=r["account_status"],
+                verified=bool(r["email_verified_at"]),
+                role=r["platform_role"],
+                gender=r["gender"],
+                birthday=r["birth_date"].isoformat(),
+            ) for r in rows])
+
     def lookup_governance_event(self, token, reference):
         with self.db.engine.begin() as conn:
             self.admin(conn, token)

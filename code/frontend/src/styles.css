@@ -2705,20 +2705,32 @@
 }
 /* Admin work follows the existing JoinPal sage palette and type. One fluid column;
    at desktop the shell + 2 gutters + canvas close the existing page grid. */
-.admin-tabs { display:flex; flex-wrap:wrap; gap:24px; border-bottom:1px solid var(--line, #e4e8e2); margin-bottom:24px; padding-bottom:12px; }
-.admin-tabs a { color:inherit; text-decoration:none; }
+.admin-tabs { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:28px; }
+.admin-tabs a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:8px 18px; border:1px solid var(--control); border-radius:8px; background:#fff; color:var(--ink); font-size:.9375rem; font-weight:500; text-decoration:none; transition:background-color .15s ease, border-color .15s ease, color .15s ease; }
+.admin-tabs a:hover { background:var(--surface); border-color:var(--ink); }
+.admin-tabs a[aria-current="page"] { background:var(--ink); border-color:var(--ink); color:#fff; }
 .admin-page > .field { max-width:360px; }
-.admin-case, .admin-option { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:20px 0; border-bottom:1px solid #e4e8e2; }
-.admin-case h2, .admin-option h2 { font-size:18px; margin:0 0 6px; }
+.admin-section { margin-bottom:36px; }
+.admin-section > h2 { font-size:1.125rem; margin:0 0 12px; }
+.admin-case, .admin-option { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:20px 0; border-bottom:1px solid var(--line); }
+.admin-case h2, .admin-case h3, .admin-option h2 { font-size:18px; margin:0 0 6px; }
 .admin-case p, .admin-option p { margin:4px 0; }
 .admin-case > div, .admin-option > div { min-width:0; }
 .admin-option small, .admin-prose { overflow-wrap:anywhere; white-space:pre-wrap; }
-.admin-case > button, .admin-option > button { flex-shrink:0; }
+.admin-case > button, .admin-case > a, .admin-option > button { flex-shrink:0; }
+.admin-table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; background:#fff; }
+.admin-table { min-width:640px; }
+.admin-table thead th { background:var(--surface); border-bottom:1px solid var(--line); font-weight:500; color:var(--muted); white-space:nowrap; }
+.admin-table th, .admin-table td { padding:12px 14px; }
+.admin-table th:first-child, .admin-table td:first-child { padding-left:16px; }
+.admin-table th:last-child, .admin-table td:last-child { padding-right:16px; }
+.admin-table tbody tr:last-child td { border-bottom:0; }
+.admin-table tbody tr:hover { background:var(--surface); }
 .admin-check { display:flex; gap:10px; margin:20px 0; }
 .admin-page fieldset label { display:inline-flex; gap:8px; margin-right:20px; }
+.hint { font-size:.875rem; color:var(--muted); margin:8px 0 0; }
 .share-card footer { flex-wrap:wrap; gap:12px; }
-@media(max-width:640px) { .admin-tabs { gap:16px; } .admin-case, .admin-option { align-items:flex-start; gap:12px; } .admin-option small { display:block; max-width:190px; } }
-.admin-tabs a[aria-current="page"] { border-bottom:2px solid var(--accent); margin-bottom:-13px; padding-bottom:11px; }
+@media(max-width:640px) { .admin-tabs { gap:8px; } .admin-tabs a { padding:7px 14px; font-size:.875rem; } .admin-case, .admin-option { align-items:flex-start; gap:12px; } .admin-option small { display:block; max-width:190px; } }
 .admin-option > div { display:grid; grid-template-columns:minmax(150px, 1fr) 90px minmax(200px, 1fr); align-items:center; gap:16px; flex:1; }
 .admin-option { padding:16px 0; }
 .admin-option h2, .admin-option p { margin:0; }

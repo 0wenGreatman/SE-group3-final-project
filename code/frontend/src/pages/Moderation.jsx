@@ -2,10 +2,52 @@ import { useEffect, useState } from "react";
 import { Button, Dialog, Field, Notice, PageTitle, useApp } from "../ui.jsx";
 
 const statuses = { PENDING: "未處理", IN_PROGRESS: "處理中", CLOSED: "已結案" };
+const pollModes = { PUBLIC: "公開", PRIVATE_ROOM: "私人房間", INVITATION_ONLY: "指定名單" };
+const auditActions = {
+  TAKE_DOWN_EVENT: "下架活動",
+  REOPEN_EVENT: "指派並復開",
+  SUSPEND_MEMBER: "停權會員",
+  RESTORE_MEMBER: "恢復帳號",
+  CORRECT_MEMBER: "更正會員資料",
+  HANDLE_REPORT: "更新檢舉案件",
+  REMOVE_REVIEW: "管理刪除評論",
+  CREATE_OPTION: "新增選項",
+  UPDATE_OPTION: "修改選項",
+  APPOINT_COHOST: "指派共同主辦",
+  REMOVE_COHOST: "移除共同主辦",
+  CANCEL_EVENT: "取消活動",
+  DELETE_DRAFT: "刪除草稿",
+  CLOSE_REGISTRATION_EARLY: "提前截止報名",
+  MANUAL_OFFER: "人工發出邀請",
+  AUTO_OFFER: "系統發出遞補邀請",
+  MANUAL_CHECK_IN: "人工簽到",
+  SELF_CANCEL_REGISTRATION: "自行取消報名",
+  CANCEL_REQUEST_APPROVE: "核准取消報名",
+  CANCEL_REQUEST_REJECT: "婉拒取消報名",
+  CANCEL_REQUEST_APPROVED: "核准取消報名",
+  CANCEL_REQUEST_REJECTED: "婉拒取消報名",
+  CANCEL_REQUEST_AUTO_APPROVED: "系統自動核准取消報名",
+};
+const auditTargets = {
+  EVENT: "活動",
+  USER: "會員",
+  REPORT: "檢舉案件",
+  REVIEW: "評論",
+  CATEGORY: "活動分類",
+  REPORT_REASON: "檢舉原因",
+  REGISTRATION: "報名",
+};
 const caseTime = value => value ? new Date(value).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false }) : "—";
 const validText = (s, min = 1) => [...s.trim().replace(/\r\n?/g, "\n")].length >= min && [...s.trim().replace(/\r\n?/g, "\n")].length <= 1000;
 export function AdminNav() {
-  return <nav className="admin-tabs" aria-label="平台管理">{[["members", "會員與活動"], ["reports", "檢舉案件"], ["options", "分類與原因"]].map(([path, label]) => <a key={path} href={`#/admin/${path}`} aria-current={location.hash.split("?")[0] === `#/admin/${path}` ? "page" : undefined}>{label}</a>)}</nav>;
+  return <nav className="admin-tabs" aria-label="平台管理">{[
+    ["reports", "檢舉處理"],
+    ["events", "活動管理"],
+    ["members", "會員管理"],
+    ["options", "分類與原因"],
+    ["audit", "操作稽核"],
+    ["polls", "調查聚合統計"],
+  ].map(([path, label]) => <a key={path} href={`#/admin/${path}`} aria-current={location.hash.split("?")[0] === `#/admin/${path}` ? "page" : undefined}>{label}</a>)}</nav>;
 }
 
 export function ReportButton({ eventId, reviewId, title }) {
@@ -51,22 +93,62 @@ export function RemoveReview({ reviewId, title, onRemoved }) {
 
 export function AdminReports() {
   const { state, api, toast } = useApp();
-  const [rows, setRows] = useState(null), [error, setError] = useState(""), [filter, setFilter] = useState("");
+  const [data, setData] = useState(null), [error, setError] = useState(""), [filter, setFilter] = useState("");
   const [selected, setSelected] = useState(null), [status, setStatus] = useState("PENDING"), [result, setResult] = useState(""), [note, setNote] = useState(""), [busy, setBusy] = useState(false);
   const authorized = state.user?.active && state.user?.verified && state.user?.role === "ADMIN";
-  const load = async () => { try { setRows((await api.reports()).reports); setError(""); } catch(e) { setError(e.message); } };
+  const load = async () => {
+    try {
+      const next = await api.reports();
+      setData({
+        reports: next.reports || [],
+        activeReviews: next.activeReviews || [],
+        deletedReviews: next.deletedReviews || [],
+      });
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  };
   useEffect(() => { if (authorized) load(); }, [authorized]);
   if (!authorized) return <Notice error>沒有管理權限</Notice>;
+  const rows = data?.reports;
   const visible = rows?.filter(r => !filter || r.status === filter);
-  return <div className="admin-page"><PageTitle title="檢舉案件" subtitle="查看檢舉內容並記錄判定；結案不會自動下架、停權或刪文。" /><AdminNav />
+  return <div className="admin-page"><PageTitle title="檢舉處理" subtitle="查看檢舉內容並記錄判定；結案不會自動下架、停權或刪文。" /><AdminNav />
     {error && <Notice error>{error}<Button secondary onClick={load}>重新載入案件</Button></Notice>}
-    <Field label="案件狀態" name="caseFilter"><select id="caseFilter" value={filter} onChange={e => setFilter(e.target.value)}><option value="">全部</option>{Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
-    <p>{rows ? `${visible.length} 件檢舉` : !error && "正在載入案件…"}</p>
-    {visible?.length === 0 && <Notice>目前沒有符合狀態的檢舉案件。</Notice>}
-    <div className="admin-case-list">{visible?.map(r => <article className="admin-case" key={r.id}>
-      <div><h2>{r.title}</h2><p>{r.reviewId ? "評論" : "活動"} · {r.reasonName}{!r.reasonActive && "（已停用）"} · {statuses[r.status]}</p><p className="admin-prose">{r.explanation}</p></div>
-      <Button secondary onClick={() => { setSelected(r); setStatus(r.status); setResult(r.result || ""); setNote(r.note); }}>處理案件</Button>
-    </article>)}</div>
+    <section className="admin-section">
+      <h2>檢舉案件</h2>
+      <Field label="案件狀態" name="caseFilter"><select id="caseFilter" value={filter} onChange={e => setFilter(e.target.value)}><option value="">全部</option>{Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
+      <p>{rows ? `${visible.length} 件檢舉` : !error && "正在載入案件…"}</p>
+      {visible?.length === 0 && <Notice>目前沒有符合狀態的檢舉案件。</Notice>}
+      <div className="admin-case-list">{visible?.map(r => <article className="admin-case" key={r.id}>
+        <div><h3>{r.title}</h3><p>{r.reviewId ? "評論" : "活動"} · {r.reasonName}{!r.reasonActive && "（已停用）"} · {statuses[r.status]}</p><p className="admin-prose">{r.explanation}</p></div>
+        <Button secondary onClick={() => { setSelected(r); setStatus(r.status); setResult(r.result || ""); setNote(r.note); }}>處理案件</Button>
+      </article>)}</div>
+    </section>
+    <section className="admin-section">
+      <h2>評論內容管理</h2>
+      {data && !data.activeReviews.length && <p className="muted">尚無可處理的公開評論。</p>}
+      <div className="admin-case-list">{data?.activeReviews.map(r => <article className="admin-case" key={r.id}>
+        <div><h3>{r.eventTitle}</h3><p>{r.authorNickname} · {"★".repeat(r.rating)}</p><p className="admin-prose">{r.text || "僅評星，未填評論文字"}</p></div>
+        <RemoveReview reviewId={r.id} title={r.eventTitle} onRemoved={load} />
+      </article>)}</div>
+    </section>
+    <section className="admin-section">
+      <h2>已移除貼文紀錄</h2>
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead><tr><th>活動</th><th>作者</th><th>刪除狀態</th><th>時間（台灣）</th></tr></thead>
+          <tbody>
+            {data?.deletedReviews.length ? data.deletedReviews.map(r => <tr key={r.id}>
+              <td>{r.eventTitle}</td>
+              <td>{r.authorNickname}</td>
+              <td>{r.deleteSource === "ADMIN" ? "管理刪除：本場不可重發" : "本人已刪除：合格時可重發"}</td>
+              <td className="tabular">{caseTime(r.deletedAt)}</td>
+            </tr>) : <tr><td colSpan="4">{data ? "尚無移除紀錄。" : !error ? "正在載入移除紀錄…" : "無法載入移除紀錄。"}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </section>
     {selected && <Dialog title="處理檢舉案件" onClose={() => !busy && setSelected(null)}>
       <h2>{selected.title}</h2>
       <dl className="admin-prose"><dt>案件 ID</dt><dd>{selected.id}</dd><dt>{selected.reviewId ? "評論 ID" : "活動 ID"}</dt><dd>{selected.reviewId || selected.eventId}</dd><dt>建立時間（台灣時間）</dt><dd>{caseTime(selected.createdAt)}</dd><dt>處理時間（台灣時間）</dt><dd>{caseTime(selected.handledAt)}</dd><dt>處理者 ID</dt><dd>{selected.handledBy || "—"}</dd></dl>
@@ -111,5 +193,59 @@ export function AdminOptions() {
         catch(e) { setError(e.message); } finally { setBusy(false); }
       }}>儲存選項</Button>
     </Dialog>}
+  </div>;
+}
+
+export function AdminAudit() {
+  const { state, api } = useApp();
+  const [logs, setLogs] = useState(null), [error, setError] = useState("");
+  const authorized = state.user?.active && state.user?.verified && state.user?.role === "ADMIN";
+  const load = async () => { try { setLogs((await api.adminAudit()).logs || []); setError(""); } catch (e) { setError(e.message); } };
+  useEffect(() => { if (authorized) load(); }, [authorized]);
+  if (!authorized) return <Notice error>沒有管理權限</Notice>;
+  return <div className="admin-page"><PageTitle title="操作稽核" subtitle="檢視平台管理處置、選項維護與關鍵操作紀錄（台灣時間）。" /><AdminNav />
+    {error && <Notice error>{error}<Button secondary onClick={load}>重新載入稽核</Button></Notice>}
+    <section className="admin-section">
+      <h2>管理操作稽核</h2>
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead><tr><th>時間（台灣）</th><th>操作者</th><th>動作／目標</th><th>原因／結果</th></tr></thead>
+          <tbody>
+            {logs?.length ? logs.map(log => <tr key={log.id}>
+              <td className="tabular">{caseTime(log.occurredAt)}</td>
+              <td>{log.actorNickname}</td>
+              <td>{auditActions[log.action] || log.action} · {auditTargets[log.targetType] || log.targetType}（<span className="tabular">{log.targetId}</span>）</td>
+              <td className="admin-prose">{log.summary || "—"}{log.outcome === "FAILED" ? "（失敗）" : ""}</td>
+            </tr>) : <tr><td colSpan="4">{logs ? "尚無管理操作紀錄。" : !error ? "正在載入稽核紀錄…" : "無法載入稽核紀錄。"}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>;
+}
+
+export function AdminPolls() {
+  const { state, api, now } = useApp();
+  const [polls, setPolls] = useState(null), [error, setError] = useState("");
+  const authorized = state.user?.active && state.user?.verified && state.user?.role === "ADMIN";
+  const load = async () => { try { setPolls((await api.polls()).polls || []); setError(""); } catch (e) { setError(e.message); } };
+  useEffect(() => { if (authorized) load(); }, [authorized]);
+  if (!authorized) return <Notice error>沒有管理權限</Notice>;
+  return <div className="admin-page"><PageTitle title="調查聚合統計" subtitle="只呈現各時段總人數與分開的參與名單，不揭露他人個別選擇或代建活動草稿。" /><AdminNav />
+    {error && <Notice error>{error}<Button secondary onClick={load}>重新載入調查</Button></Notice>}
+    <Notice>Admin 查看權只包含統計熱度與參與名單，不授予從他人調查建立活動草稿的權限。</Notice>
+    <section className="admin-section">
+      <h2>全站時間調查列表</h2>
+      {!polls && !error && <p>正在載入時間調查…</p>}
+      {polls?.length === 0 && <Notice>目前沒有已開放的時間調查。</Notice>}
+      <div className="admin-case-list">{polls?.map(p => <article className="admin-case" key={p.id}>
+        <div>
+          <h3>{p.title}</h3>
+          <p>{pollModes[p.accessMode] || p.accessMode} · {now >= p.deadline ? "已截止" : "回覆中"} · 建立者：{p.creator.nickname}</p>
+          <p className="tabular muted">截止：{caseTime(p.deadline)}（台灣時間）</p>
+        </div>
+        <a className="button secondary compact" href={`#/polls/${p.id}`}>查看聚合統計</a>
+      </article>)}</div>
+    </section>
   </div>;
 }

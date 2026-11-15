@@ -4,6 +4,12 @@ async function setup(page, path = "/admin/reports", role = "ADMIN") {
   const calls = [];
   const options = { categories: [{ id: "new-category", name: "城市散步", active: true }, { id: "old", name: "舊分類", active: false }], reasons: [{ id: "reason", name: "內容不實", active: true, targets: ["EVENT", "REVIEW"] }] };
   let cases = [{ id: "case", eventId: null, reviewId: "review", title: "週末讀書聚會", reasonName: "內容不實", reasonActive: true, explanation: "評論與實際活動不符，請協助確認。", reviewText: "", reviewRating: 4, createdAt: Date.UTC(2026,10,13), handledAt: Date.UTC(2026,10,13,1), handledBy: "admin-handler", reviewDeleted: false, status: "PENDING", result: null, note: "" }];
+  let activeReviews = [{ id: "active-rev", eventId: "event", eventTitle: "海邊散步", authorId: "target", authorNickname: "小明", rating: 4, text: "氣氛不錯但集合遲到。", createdAt: Date.UTC(2026,10,12) }];
+  let deletedReviews = [{ id: "deleted-rev", eventId: "event-old", eventTitle: "舊讀書會", authorId: "target", authorNickname: "小明", rating: 3, text: "已撤下內容", deleteSource: "SELF", deleteReason: "", deletedAt: Date.UTC(2026,10,11) }];
+  let auditLogs = [{ id: "log-1", actorId: "admin", actorNickname: "管理員", targetType: "REVIEW", targetId: "deleted-rev", action: "HANDLE_REPORT", outcome: "SUCCESS", summary: "先前記錄的稽核項目", occurredAt: Date.UTC(2026,10,13,2) }];
+  const adminEvents = [{ id: "event", title: "海邊散步", ownerId: "host", status: "TAKEN_DOWN", published: true, endAt: Date.now()+86400000, ownerNickname: "大壯", takedownReason: "OWNER_SUSPENDED" }];
+  const adminMembers = [{ id: "target", nickname: "小明", email: "target@example.com", status: "ACTIVE", verified: true, role: "USER", gender: "OTHER", birthday: "1999-05-01" }];
+  const polls = [{ id: "poll-1", title: "聚餐時間調查", accessMode: "PUBLIC", deadline: Date.now()+86400000, creator: { id: "host", nickname: "大壯" } }];
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url()), method = route.request().method();
     let json = {};
@@ -11,11 +17,28 @@ async function setup(page, path = "/admin/reports", role = "ADMIN") {
     if (url.pathname === "/api/state") json = { user: { id: "admin", nickname: "管理員", active: true, verified: true, role }, options, users: [], events: [], registrations: [], notifications: [], invitations: [], serverTime: Date.now() };
     else if (url.pathname === "/api/notifications") json = { userId: "admin", notifications: [] };
     else if (url.pathname === "/api/options") json = options;
-    else if (url.pathname === "/api/admin/reports") json = { reports: cases };
+    else if (url.pathname === "/api/admin/reports") json = { reports: cases, activeReviews, deletedReviews };
     else if (url.pathname === "/api/admin/reports/case") cases = [{ ...cases[0], ...route.request().postDataJSON() }];
+    else if (url.pathname.startsWith("/api/admin/reviews/") && url.pathname.endsWith("/remove")) {
+      const id = url.pathname.split("/")[4];
+      const body = route.request().postDataJSON();
+      const removed = activeReviews.find(r => r.id === id);
+      if (removed) {
+        activeReviews = activeReviews.filter(r => r.id !== id);
+        deletedReviews = [{ ...removed, deleteSource: "ADMIN", deleteReason: body.reason, deletedAt: Date.now() }, ...deletedReviews];
+        auditLogs = [{ id: "log-2", actorId: "admin", actorNickname: "管理員", targetType: "REVIEW", targetId: id, action: "REMOVE_REVIEW", outcome: "SUCCESS", summary: body.reason, occurredAt: Date.now() }, ...auditLogs];
+      }
+      json = { id, deleteSource: "ADMIN" };
+    }
     else if (url.pathname.startsWith("/api/admin/options/")) { const v = route.request().postDataJSON(); options.categories = [{ id: "new-category", ...v }, options.categories[1]]; json = { id: "new-category" }; }
+    else if (url.pathname === "/api/admin/events") json = { events: adminEvents };
     else if (url.pathname === "/api/admin/events/lookup") json = { id: "event", title: "海邊散步", status: "TAKEN_DOWN", published: true, endAt: Date.now()+86400000, takedownReason: "OWNER_SUSPENDED", successors: [{ id: "successor", nickname: "小林" }] };
     else if (url.pathname === "/api/admin/events/event/reopen") json = { id: "event", status: "OPEN", ownerId: "successor" };
+    else if (url.pathname === "/api/admin/members") json = { members: adminMembers };
+    else if (url.pathname === "/api/admin/members/lookup") json = adminMembers[0];
+    else if (url.pathname === "/api/admin/members/target/governance") json = { id: "target", status: "ACTIVE", requiredEvents: [] };
+    else if (url.pathname === "/api/admin/audit") json = { logs: auditLogs };
+    else if (url.pathname === "/api/polls") json = { polls };
     else if (url.pathname === "/api/board") json = { eligible: [], shares: [{ id: "review", event: { id: null, title: "私人讀書會", hostId: "host", hostNickname: "小林", visibility: "PRIVATE_ROOM" }, authorNickname: "小周", rating: 5, text: "讀書會心得", createdAt: Date.now(), mine: false }] };
     await route.fulfill({ json });
   });
@@ -124,4 +147,50 @@ test("admin review removal requires its own reason and confirmation", async ({ p
   await page.getByLabel("刪文原因（1～1,000 字）").fill("查證違規");
   await page.getByRole("button", { name: "確認刪除評論" }).click();
   expect(calls[0]).toMatchObject({ path: "/api/admin/reviews/review/remove", confirmed: true, reason: "查證違規" });
+});
+
+test("admin 6-tab workspace keeps sidebar nav and connects tables to governance workflows", async ({ page }) => {
+  await setup(page, "/admin/reports");
+  await expect(page.getByRole("link", { name: "探索活動" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Admin功能" })).toBeVisible();
+  const tabs = page.getByRole("navigation", { name: "平台管理" });
+  for (const label of ["檢舉處理", "活動管理", "會員管理", "分類與原因", "操作稽核", "調查聚合統計"]) {
+    await expect(tabs.getByRole("link", { name: label })).toBeVisible();
+  }
+  await expect(page.getByText("氣氛不錯但集合遲到。")).toBeVisible();
+  await expect(page.getByText("本人已刪除：合格時可重發")).toBeVisible();
+
+  await tabs.getByRole("link", { name: "活動管理" }).click();
+  await expect(page.getByRole("heading", { name: "活動清單" })).toBeVisible();
+  await page.getByRole("button", { name: "管理活動" }).click();
+  await expect(page.getByRole("heading", { name: "海邊散步" })).toBeVisible();
+  await expect(page.getByLabel("新 Owner（現任共同主辦）")).toBeVisible();
+
+  await tabs.getByRole("link", { name: "會員管理" }).click();
+  await expect(page.getByRole("heading", { name: "會員清單" })).toBeVisible();
+  await expect(page.getByText("target@example.com")).toBeVisible();
+  await page.getByRole("button", { name: "管理會員" }).click();
+  await expect(page.getByRole("heading", { name: "小明" })).toHaveCount(2);
+  await expect(page.getByLabel("生日", { exact: true })).toHaveValue("1999-05-01");
+
+  await tabs.getByRole("link", { name: "操作稽核" }).click();
+  await expect(page.getByRole("heading", { name: "管理操作稽核" })).toBeVisible();
+  await expect(page.getByText("先前記錄的稽核項目")).toBeVisible();
+
+  await tabs.getByRole("link", { name: "調查聚合統計" }).click();
+  await expect(page.getByText("Admin 查看權只包含統計熱度與參與名單")).toBeVisible();
+  await expect(page.getByRole("link", { name: "查看聚合統計" })).toHaveAttribute("href", "#/polls/poll-1");
+});
+
+test("admin review removal on reports tab updates deleted history and audit log", async ({ page }) => {
+  const calls = await setup(page, "/admin/reports");
+  await page.getByRole("button", { name: "管理刪文" }).click();
+  await page.getByLabel("刪文原因（1～1,000 字）").fill("違反規定刪文");
+  await page.getByRole("button", { name: "確認刪除評論" }).click();
+  await expect(page.getByText("管理刪除：本場不可重發")).toBeVisible();
+  expect(calls[0]).toMatchObject({ path: "/api/admin/reviews/active-rev/remove", reason: "違反規定刪文", confirmed: true });
+
+  await page.getByRole("navigation", { name: "平台管理" }).getByRole("link", { name: "操作稽核" }).click();
+  await expect(page.getByText("管理刪除評論 · 評論（active-rev）")).toBeVisible();
+  await expect(page.getByText("違反規定刪文")).toBeVisible();
 });
