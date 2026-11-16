@@ -39,6 +39,7 @@ import {
   canReview,
   cancelMode,
   eventStatus,
+  sortRegistrations,
   filterEvents,
   formatTime,
   invitationStatus,
@@ -1095,9 +1096,11 @@ export function EventDetail({ id }) {
 export function Registrations() {
   const { state, now } = useApp();
   const [filter, setFilter] = useState("ALL");
-  const mine = state.registrations
-    .filter((r) => r.userId === state.user?.id)
-    .sort((a, b) => b.appliedAt - a.appliedAt);
+  const mine = sortRegistrations(
+    state.registrations.filter((r) => r.userId === state.user?.id),
+    state.events,
+    now,
+  );
   const rows = mine.filter((r) => filter === "ALL" || r.status === filter);
   return (
     <>
@@ -1141,10 +1144,9 @@ export function Registrations() {
             const closed =
               ["PENDING", "WAITLISTED"].includes(row.status) &&
               !canReview(event, now);
+            const phase = eventStatus(event, now);
             const missed =
-              row.status === "APPROVED" &&
-              !row.checkedInAt &&
-              eventStatus(event, now) === "ENDED";
+              row.status === "APPROVED" && !row.checkedInAt && phase === "ENDED";
             const eventCancelled = row.closedResult === "EVENT_CANCELLED";
             const request = (state.cancellationRequests || []).find(
               (q) => q.registrationId === row.id,
@@ -1174,13 +1176,14 @@ export function Registrations() {
                 <img src={images[event.art] || images.custom} alt="" />
                 <div className="registration-info">
                   <div className="registration-tags">
+                    {/* Event lifecycle first, then this member's own registration status. */}
+                    <Status value={phase} className="event-phase">
+                      {`活動${STATUS[phase]}`}
+                    </Status>
                     <Status value={row.status}>
                       {closed ? `${STATUS[row.status]}・已關閉` : null}
                     </Status>
                     {missed && <Status value="MISSED">未簽到</Status>}
-                    {eventCancelled && (
-                      <Status value="CANCELLED">活動已取消</Status>
-                    )}
                     {offer && <Status value="OFFERED" />}
                     {request?.status === "PENDING" && !row.closedResult && (
                       <Status value="PENDING">申請取消中</Status>

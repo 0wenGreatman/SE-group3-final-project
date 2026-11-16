@@ -26,6 +26,7 @@ import {
   validateEvent,
   validateRegistration,
   waitlistRank,
+  sortRegistrations,
 } from "../src/domain.js";
 
 function memory() {
@@ -583,4 +584,31 @@ test("invite list shows one row per invitee, latest invitation first", () => {
       ["sanji", "a", []],
     ],
   );
+});
+
+test("my registrations list upcoming events soonest first, then finished events newest first", () => {
+  const now = Date.parse("2026-11-15T12:00:00+08:00"), day = 24 * 60 * MINUTE;
+  const event = (id, startIn, extra = {}) => ({
+    id, status: "SCHEDULED", publishedAt: now - 30 * day,
+    regStartAt: now - 20 * day, regEndAt: now + startIn * day - day,
+    startAt: now + startIn * day, endAt: now + startIn * day + 60 * MINUTE, ...extra,
+  });
+  const events = [
+    event("next-week", 7), event("tomorrow", 1), event("last-month", -30),
+    event("yesterday", -1), event("cancelled-soon", 3, { status: "CANCELLED" }),
+  ];
+  const row = (eventId, appliedAt) => ({ id: `r-${eventId}-${appliedAt}`, eventId, appliedAt });
+  const rows = [
+    row("last-month", 9), row("next-week", 1), row("yesterday", 2),
+    row("cancelled-soon", 8), row("tomorrow", 3), row("tomorrow", 5), row("missing", 99),
+  ];
+  assert.deepEqual(
+    sortRegistrations(rows, events, now).map((r) => `${r.eventId}:${r.appliedAt}`),
+    [
+      "tomorrow:5", "tomorrow:3", "next-week:1", // still to come, soonest first; ties newest application
+      "cancelled-soon:8", "yesterday:2", "last-month:9", // finished or cancelled, most recent event first
+      "missing:99", // event not visible any more
+    ],
+  );
+  assert.deepEqual(rows[0].eventId, "last-month", "input array is not mutated");
 });
