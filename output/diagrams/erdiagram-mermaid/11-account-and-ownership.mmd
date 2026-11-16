@@ -1,0 +1,38 @@
+erDiagram
+    direction TB
+
+    EMAIL_VERIFICATION {
+        string verification_id PK
+    }
+
+    EVENT {
+        string event_id PK
+    }
+
+    EVENT_ORGANIZER {
+        string organizer_id PK
+    }
+
+    OWNERSHIP_TRANSFER {
+        string transfer_id PK
+    }
+
+    PASSWORD_RESET {
+        string reset_id PK
+    }
+
+    USER {
+        string user_id PK
+    }
+
+    USER ||..o{ EMAIL_VERIFICATION : verifies
+    USER ||..o{ PASSWORD_RESET : resets_password
+    USER ||..o{ EVENT : creates
+    USER ||..o{ EVENT : owns
+    EVENT ||..o{ EVENT_ORGANIZER : has_coorganizers
+    USER ||..o{ EVENT_ORGANIZER : is_coorganizer
+    USER ||..o{ EVENT_ORGANIZER : assigns
+    EVENT ||..o{ OWNERSHIP_TRANSFER : records
+    USER ||..o{ OWNERSHIP_TRANSFER : previous_owner
+    USER ||..o{ OWNERSHIP_TRANSFER : next_owner
+    USER ||..o{ OWNERSHIP_TRANSFER : admin_operator

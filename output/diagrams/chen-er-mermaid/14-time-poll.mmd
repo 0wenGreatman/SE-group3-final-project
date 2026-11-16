@@ -1,0 +1,41 @@
+flowchart LR
+    %% 矩形＝實體；菱形＝關聯；膠囊形＝主鍵屬性
+    %% 線段上的基數沿用原圖的實體端讀法
+
+    AVAILABILITY["AVAILABILITY"]
+    EVENT["EVENT"]
+    POLL_DATE["POLL_DATE"]
+    POLL_INVITATION["POLL_INVITATION"]
+    POLL_RESPONSE["POLL_RESPONSE"]
+    POLL_SLOT["POLL_SLOT"]
+    TIME_POLL["TIME_POLL"]
+    USER["USER"]
+
+    %% 主鍵屬性；同一實體若有兩個主鍵欄位，兩者共同組成主鍵
+    AVAILABILITY --- PK_AVAILABILITY_response_id(["response_id"]):::pk
+    AVAILABILITY --- PK_AVAILABILITY_slot_id(["slot_id"]):::pk
+    EVENT --- PK_EVENT_event_id(["event_id"]):::pk
+    POLL_DATE --- PK_POLL_DATE_poll_date_id(["poll_date_id"]):::pk
+    POLL_INVITATION --- PK_POLL_INVITATION_invitation_id(["invitation_id"]):::pk
+    POLL_RESPONSE --- PK_POLL_RESPONSE_response_id(["response_id"]):::pk
+    POLL_SLOT --- PK_POLL_SLOT_slot_id(["slot_id"]):::pk
+    TIME_POLL --- PK_TIME_POLL_poll_id(["poll_id"]):::pk
+    USER --- PK_USER_user_id(["user_id"]):::pk
+
+    %% 關聯與基數
+    TIME_POLL ---|"0..1"| R01{"sources_drafts"} ---|"0..N"| EVENT
+    USER ---|"1"| R02{"creates_poll"} ---|"0..N"| TIME_POLL
+    TIME_POLL ---|"1"| R03{"proposes"} ---|"1..N"| POLL_DATE
+    POLL_DATE ---|"1"| R04{"divides_into"} ---|"1..N"| POLL_SLOT
+    TIME_POLL ---|"1"| R05{"receives"} ---|"0..N"| POLL_RESPONSE
+    USER ---|"1"| R06{"submits"} ---|"0..N"| POLL_RESPONSE
+    POLL_RESPONSE ---|"1"| R07{"selects"} ---|"0..N"| AVAILABILITY
+    POLL_SLOT ---|"1"| R08{"selected_in"} ---|"0..N"| AVAILABILITY
+    TIME_POLL ---|"1"| R09{"restricts_access"} ---|"0..N"| POLL_INVITATION
+    USER ---|"1"| R10{"receives"} ---|"0..N"| POLL_INVITATION
+    USER ---|"1"| R11{"issues"} ---|"0..N"| POLL_INVITATION
+
+    classDef default fill:#ffffff,stroke:#333333,color:#111111;
+    classDef entity fill:#f3f3f3,stroke:#333333,color:#111111;
+    classDef pk fill:#ffffff,stroke:#333333,color:#111111,text-decoration:underline;
+    class AVAILABILITY,EVENT,POLL_DATE,POLL_INVITATION,POLL_RESPONSE,POLL_SLOT,TIME_POLL,USER entity;

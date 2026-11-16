@@ -1,0 +1,156 @@
+[
+  {
+    "lens": "adversarial",
+    "location": "code/database/schema.sql:431；code/backend/app/main.py:176-275；code/frontend/src/repository.js:41-184；PDF第11頁 FR-010、011",
+    "trigger_condition": "收藏只有資料表，正式 API、資料回傳及前端操作未串接。",
+    "guard_snippet": "補本人收藏新增／取消／清單 API，逐次驗證活動存取資格並加入前端入口。",
+    "potential_consequence": "會員無法收藏活動或查看本人收藏清單。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/main.py:176-275；code/frontend/src/pages/Hosting.jsx:480-508；PDF第12頁 FR-018",
+    "trigger_condition": "正式活動管理缺少 Owner 取消整場活動流程。",
+    "guard_snippet": "補簽到開始前的 Owner 取消操作，同交易停止報名／遞補、終止邀請、保留歷史並通知。",
+    "potential_consequence": "主辦人無法依需求取消已發布活動。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/main.py:176-275；code/backend/app/service.py:554-598；PDF第12頁 FR-019",
+    "trigger_condition": "草稿可建立及修改，但沒有刪除草稿的正式路由或服務方法。",
+    "guard_snippet": "補合法原始主辦人的草稿軟刪除流程，拒絕共辦與接任 Owner。",
+    "potential_consequence": "使用者無法刪除不再需要的未發布草稿。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/service.py:196-198、522-525；code/backend/app/main.py:176-275；PDF第12頁 FR-020、021",
+    "trigger_condition": "程式能讀取及複製既有共辦，但沒有任命／移除流程。",
+    "guard_snippet": "補 Owner 任命／移除、最多四人與參與／邀請互斥檢查、歷史及稽核，串接工作台。",
+    "potential_consequence": "使用者無法建立或維護共同主辦團隊；共辦授權流程僅部分可用。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/domain.py:255；code/backend/app/service.py:729；code/backend/app/main.py:176-275；PDF第12頁 FR-069",
+    "trigger_condition": "提前截止欄位僅被讀取，沒有二次確認後寫入時間及操作者的功能。",
+    "guard_snippet": "補具原專屬權限 Owner 在 OPEN 期間的提前截止操作，保留原截止與執行紀錄並禁止重開。",
+    "potential_consequence": "Owner 無法提前關閉一般報名。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/database/schema.sql:373；code/backend/app/main.py:219-232；code/frontend/src/pages/Explore.jsx:896-946；PDF第13-14頁 FR-039、070",
+    "trigger_condition": "缺少本人取消、取消申請、主辦審核及逾時自動核准的正式流程。",
+    "guard_snippet": "補大於48小時自由取消、48小時內非當日人工申請、被拒不得重提及最早期限自動核准。",
+    "potential_consequence": "參與者無法取消，主辦無法審核取消，名額無法經正常取消流程釋放。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/service.py:535-548、600-645；code/backend/app/main.py:219-232；PDF第13-14頁 FR-036、040、071、072",
+    "trigger_condition": "候補只有 WAITLISTED 建立、排序及保留數量讀取，缺少遞補邀請生命週期。",
+    "guard_snippet": "補自動 FIFO、人工邀請、保留名額、本人接受及拒絕／到期；各自執行24小時、12小時、當日00:00與簽到界線。",
+    "potential_consequence": "候補者無法透過遞補取得名額，流程停留在候補名單。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/frontend/src/pages/Explore.jsx:901-914；code/backend/app/service.py:368、735-740；PDF第14頁 FR-076",
+    "trigger_condition": "簽到開始後僅由前端計算已關閉，後端未持久化待審／候補關閉結果。",
+    "guard_snippet": "以可重入伺服器結案程序寫入關閉時間／原因／結果，並由 API 回傳。",
+    "potential_consequence": "畫面已關閉但資料仍是待審／候補，缺少一次結案的追溯紀錄。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/service.py:50-60、121-129；code/backend/app/gaps.py:112-138；code/backend/app/main.py:261-267；PDF第11、15頁 FR-004、005、066",
+    "trigger_condition": "已有停權拒絕守衛，但 Admin 入口只有性別／生日更正，沒有停權／恢復及關聯處置。",
+    "guard_snippet": "補停權／恢復、Owner 未結束活動先下架檢查、未開始報名取消及合法釋位、通知與稽核。",
+    "potential_consequence": "平台無法經正式功能停權或恢復，也無法處理相關報名及主辦活動。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/database/schema.sql:250；code/backend/app/main.py:261-267；PDF第12頁 FR-073",
+    "trigger_condition": "ownership_transfer 有資料表，但缺少 Admin 指派新 Owner 並同交易復開的功能。",
+    "guard_snippet": "補限定停權原因下架、未到原結束且有有效共辦的指派／復開交易，失敗留原狀與稽核。",
+    "potential_consequence": "符合特例的活動無法完成接任與復開。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/database/schema.sql:519；code/backend/app/main.py:235-267；code/frontend/src/repository.js:41-184；PDF第15頁 FR-060、064、065",
+    "trigger_condition": "檢舉有資料表及原因種子，但缺活動／評論檢舉與 Admin 案件處理 API 及畫面。",
+    "guard_snippet": "補可見目標檢舉、原因／說明驗證、Admin 列表與狀態／結案判定及處置紀錄。",
+    "potential_consequence": "會員無法提出檢舉，Admin 無法受理或追蹤結果。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/service.py:437-439、445-468；code/backend/app/main.py:243-250；PDF第15頁 FR-056、061",
+    "trigger_condition": "已有 ADMIN 刪除後禁止重發守衛，但沒有管理員刪文操作。",
+    "guard_snippet": "補記錄原因的 Admin 刪文 API，寫入 ADMIN 刪除來源、操作者／時間及稽核。",
+    "potential_consequence": "管理刪文與其後禁止重發無法透過正常操作發生。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/main.py:261-267；code/database/schema.sql:274、507；PDF第15頁 FR-067",
+    "trigger_condition": "分類及檢舉原因已有種子，但沒有 Admin 新增、修改或停用選項功能。",
+    "guard_snippet": "補選項管理、停用保留歷史及阻擋新選取，記錄修改稽核。",
+    "potential_consequence": "選項只能從資料庫／程式維護，無法依需求由管理員操作。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/database/schema.sql:472；code/backend/app/service.py:550-552；code/backend/app/main.py:257-275；PDF第15頁 FR-074",
+    "trigger_condition": "通知只有固定事件，缺少主辦自訂標題／內容的活動公告。",
+    "guard_snippet": "補主辦團隊公告，快照當下三種有效報名狀態收件者，保留送達／已讀紀錄。",
+    "potential_consequence": "主辦方無法向指定的有效報名群體發送活動公告。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/main.py:261-267；code/backend/app/domain.py:248-249；code/backend/app/service.py:478-483；PDF第15-16頁 FR-066、077",
+    "trigger_condition": "已有 TAKEN_DOWN 狀態及評論隱藏守衛，但缺 Admin 下架操作。",
+    "guard_snippet": "補合法行政下架、原因／通知／稽核，保留簽到評論歷史並同步隱藏公開評論。",
+    "potential_consequence": "平台無法透過正式功能下架違規活動。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/service.py:572-574；PDF第16頁 BR-012、FR-017",
+    "trigger_condition": "延後報名截止只檢查現任 owner_id，沒有同時要求 created_by。",
+    "guard_snippet": "要求 user_id == owner_id == created_by，保留既有 OPEN 及時間界線檢查。",
+    "potential_consequence": "資料存在接任 Owner 時，可取得文件明訂未授予的延後截止權。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "code/backend/app/service.py:277-289、321-370、554-598、416；code/backend/app/gaps.py:135；PDF第15頁 FR-068",
+    "trigger_condition": "稽核寫入僅見人工簽到及 Admin 更正；重要活動修改等未寫管理稽核。",
+    "guard_snippet": "為重要管理異動補交易內操作者、時間、目標、動作及結果稽核，新增治理流程沿用。",
+    "potential_consequence": "重要管理異動缺少需求要求的動作追溯。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "code/backend/app/service.py:573-574；code/frontend/src/pages/Hosting.jsx:1094-1097；PDF第16頁 BR-012、FR-017",
+    "trigger_condition": "接任 Owner 可延後報名截止，未檢查原始主辦人身分。",
+    "guard_snippet": "延後截止須同時滿足 user_id == owner_id == created_by，前後端一致。",
+    "potential_consequence": "接任 Owner 取得文件未授予的專屬權限。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "code/backend/app/service.py:535-539、554-598、618、640；PDF第17頁 BR-020、021及第13頁 FR-035、036",
+    "trigger_condition": "自動遞補期已有候補，增額後新報名或較後待審者先核准。",
+    "guard_snippet": "容量增加及核准前，於同一活動交易先處理合格 FIFO 候補與邀請保留。",
+    "potential_consequence": "新加入者占用釋出名額，較早合格候補持續等待。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "code/backend/app/service.py:689-703、735-738；code/frontend/src/pages/Explore.jsx:900-902；PDF第13頁 FR-038、029",
+    "trigger_condition": "指定邀請撤銷取消報名後，本人的取消歷史從查詢結果消失。",
+    "guard_snippet": "本人報名歷史獨立依 user_id 查詢；失去活動存取時回傳裁切摘要。",
+    "potential_consequence": "資料庫仍有取消紀錄，會員卻無法在我的報名查到。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "code/backend/app/domain.py:244-257；code/backend/app/service.py:625-645、735-738；code/frontend/src/pages/Hosting.jsx:519-526、615-649；PDF第14頁 FR-076及第16頁 BR-015",
+    "trigger_condition": "簽到起點只拒絕後續審核，未結案保存待處理報名結果。",
+    "guard_snippet": "以冪等交易記錄關閉結果與時間，API 與主辦統計一致呈現。",
+    "potential_consequence": "待審／候補狀態持續留存，缺少所需結案歷史。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "code/backend/app/service.py:576-580；PDF第18頁資料揭露與修改補充限制、FR-017",
+    "trigger_condition": "地點變更通知只有新地點，未包含原地點。",
+    "guard_snippet": "通知同時帶入 existing 原地點與 data 新地點。",
+    "potential_consequence": "收件者無法從通知辨識集合地點如何變更。"
+  }
+]
