@@ -1,0 +1,81 @@
+# Substitute every __PLACEHOLDER__ before applying. Contains no secret values.
+# Public invocation is granted separately with Cloud Run IAM, after validation.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: __SERVICE_NAME__
+  namespace: '__PROJECT_NUMBER__'
+  labels:
+    cloud.googleapis.com/location: asia-east1
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/minScale: '1'
+    run.googleapis.com/maxScale: '1'
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/maxScale: '1'
+        run.googleapis.com/cpu-throttling: 'false'
+        run.googleapis.com/startup-cpu-boost: 'false'
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/cloudsql-instances: '__PROJECT_ID__:asia-east1:__SQL_INSTANCE__'
+    spec:
+      serviceAccountName: '__RUNTIME_SA__@__PROJECT_ID__.iam.gserviceaccount.com'
+      containerConcurrency: 20
+      timeoutSeconds: 60
+      containers:
+        - image: '__IMAGE_DIGEST_URI__'
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 24
+          env:
+            - name: APP_ENV
+              value: production
+            - name: DEV_TOOLS
+              value: 'false'
+            - name: COOKIE_SECURE
+              value: 'true'
+            - name: CLIENT_IP_SOURCE
+              value: cloud-run
+            - name: FRONTEND_URL
+              value: '__HTTPS_SERVICE_URL__'
+            - name: ALLOWED_ORIGINS
+              value: '__HTTPS_SERVICE_URL__'
+            - name: MAIL_TRANSPORT
+              value: gmail
+            - name: GMAIL_SENDER
+              value: '__GMAIL_SENDER__'
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: joinpal-database-url
+                  key: '__DATABASE_SECRET_VERSION__'
+            - name: GMAIL_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: joinpal-gmail-client-id
+                  key: '__GMAIL_CLIENT_ID_VERSION__'
+            - name: GMAIL_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: joinpal-gmail-client-secret
+                  key: '__GMAIL_CLIENT_SECRET_VERSION__'
+            - name: GMAIL_REFRESH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: joinpal-gmail-refresh-token
+                  key: '__GMAIL_REFRESH_TOKEN_VERSION__'
+  traffic:
+    - latestRevision: true
+      percent: 100

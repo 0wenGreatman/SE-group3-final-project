@@ -36,6 +36,24 @@ export function createRepository() {
   }
   return {
     snapshot: () => request("/state"),
+    options: () => request("/options"),
+    submitReport: (values) => request("/reports", values),
+    reports: () => request("/admin/reports"),
+    adminEvents: () => request("/admin/events"),
+    adminMembers: () => request("/admin/members"),
+    adminAudit: () => request("/admin/audit"),
+    handleReport: (id, values) => request(`/admin/reports/${encodeURIComponent(id)}`, values, "PATCH"),
+    removeReview: (id, values) => request(`/admin/reviews/${encodeURIComponent(id)}/remove`, values),
+    saveOption: (kind, id, values) => request(`/admin/options/${kind}${id ? `/${encodeURIComponent(id)}` : ""}`, values, id ? "PATCH" : "POST"),
+    reopenEvent: (id, values) => request(`/admin/events/${encodeURIComponent(id)}/reopen`, values),
+    setFavorite: (id, saved) => request(`/events/${encodeURIComponent(id)}/favorite`, {}, saved ? "PUT" : "DELETE"),
+    announcements: (id) => request(`/events/${encodeURIComponent(id)}/announcements`),
+    previewAnnouncement: (id, values) => request(`/events/${encodeURIComponent(id)}/announcements/preview`, values),
+    sendAnnouncement: (id, values) => request(`/events/${encodeURIComponent(id)}/announcements`, { ...values, confirmed: true }),
+    cohosts: (id) => request(`/events/${encodeURIComponent(id)}/cohosts`),
+    previewCohost: (id, reference) => request(`/events/${encodeURIComponent(id)}/cohosts/preview`, { reference }),
+    appointCohost: (id, userId) => request(`/events/${encodeURIComponent(id)}/cohosts`, { userId, confirmed: true }),
+    removeCohost: (id, userId) => request(`/events/${encodeURIComponent(id)}/cohosts/${encodeURIComponent(userId)}/remove`, { confirmed: true }),
     register: (values) => request("/auth/register", values),
     login: (email, password) => request("/auth/login", { email, password }),
     logout: () => request("/auth/logout", {}),
@@ -46,7 +64,13 @@ export function createRepository() {
           : "/auth/password-email",
         { email },
       ),
-    verify: (token) => request("/auth/verify", { token }),
+    verify: async (token) => {
+      // Finish clearing this browser's cookie before consuming the token. The
+      // later verify response must never erase a newer login from another tab.
+      await request("/auth/logout", {});
+      try { localStorage.setItem("joinpal-auth-change", `${Date.now()}:${Math.random()}`); } catch { /* Storage may be unavailable. */ }
+      return request("/auth/verify", { token });
+    },
     profile: (id) => request(`/profiles/${encodeURIComponent(id)}`),
     updateProfile: (values) => request("/profile", values, "PATCH"),
     updateName: (name) => request("/account/name", { name }, "PATCH"),
@@ -74,13 +98,15 @@ export function createRepository() {
       payload.roomCode =
         values.visibility === "PRIVATE_ROOM" ? values.roomCode : "";
       if (values.visibility === "INVITATION_ONLY") payload.capacity = "";
-      const result = await request(
+      // { id, roomCodeTaken }: a draft still saves when its room code is taken.
+      return request(
         id ? `/events/${encodeURIComponent(id)}` : "/events",
         { values: payload, publish },
         id ? "PUT" : "POST",
       );
-      return result.id;
     },
+    checkRoomCode: (code, eventId) =>
+      request("/room-codes/check", { code: code.trim(), eventId: eventId || null }),
     verifyRoom: (code) => request("/rooms/verify", { code }),
     polls: () => request("/polls"),
     poll: (id) => request(`/polls/${encodeURIComponent(id)}`),
@@ -95,6 +121,10 @@ export function createRepository() {
     previewInvitee: (id, reference) => request(`/events/${encodeURIComponent(id)}/invitations/preview`, { reference }),
     invite: (id, userId) => request(`/events/${encodeURIComponent(id)}/invitations`, { userId }),
     notifications: () => request("/notifications"),
+    lookupGovernanceEvent: (reference) => request("/admin/events/lookup", { reference }),
+    memberGovernance: (id) => request(`/admin/members/${encodeURIComponent(id)}/governance`),
+    governMember: (id, action, values) => request(`/admin/members/${encodeURIComponent(id)}/${action}`, values),
+    takeDownEvent: (id, values) => request(`/admin/events/${encodeURIComponent(id)}/takedown`, values),
     lookupMember: (reference) => request("/admin/members/lookup", { reference }),
     correctMember: (id, values) => request(`/admin/members/${encodeURIComponent(id)}`, values, "PATCH"),
     respondInvitation: (id, action) =>
@@ -111,6 +141,30 @@ export function createRepository() {
       request(`/reviews/${encodeURIComponent(id)}`, values, "PUT"),
     deleteShare: (id) =>
       request(`/reviews/${encodeURIComponent(id)}/delete`, {}),
+    deleteDraft: (id) =>
+      request(`/events/${encodeURIComponent(id)}/delete-draft`, { confirmed: true }),
+    cancelEvent: (id, reason) =>
+      request(`/events/${encodeURIComponent(id)}/cancel`, { reason, confirmed: true }),
+    closeRegistration: (id) =>
+      request(`/events/${encodeURIComponent(id)}/close-registration`, { confirmed: true }),
+    cancelRegistration: (id, reason = "") =>
+      request(`/registrations/${encodeURIComponent(id)}/cancel`, {
+        confirmed: true,
+        reason,
+      }),
+    reviewCancelRequest: (id, decision, note = "") =>
+      request(`/cancellation-requests/${encodeURIComponent(id)}/review`, {
+        decision,
+        note,
+      }),
+    previewOfferMember: (id, reference) =>
+      request(`/events/${encodeURIComponent(id)}/offers/preview`, {
+        reference,
+      }),
+    manualOffer: (id, target) =>
+      request(`/events/${encodeURIComponent(id)}/offers`, target),
+    respondOffer: (id, action) =>
+      request(`/offers/${encodeURIComponent(id)}/${action}`, {}),
     repeatEvent: async (id) =>
       (await request(`/events/${encodeURIComponent(id)}/repeat`, {})).id,
     apply: (id) =>

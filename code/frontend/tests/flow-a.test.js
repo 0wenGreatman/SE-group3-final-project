@@ -5,7 +5,16 @@ import {
   DEMO_PASSWORD,
   MINUTE,
   approvedCount,
+  canCancelEvent,
+  cancelMode,
   canCheckIn,
+  canCloseEarly,
+  freeSeats,
+  hostTab,
+  handedOverDraft,
+  inviteeRows,
+  manualOfferWindow,
+  openOffer,
   invitationStatus,
   validateShare,
   canReview,
@@ -17,6 +26,7 @@ import {
   validateEvent,
   validateRegistration,
   waitlistRank,
+  sortRegistrations,
 } from "../src/domain.js";
 
 function memory() {
@@ -388,7 +398,7 @@ test("邀請在報名截止後顯示為已過期，已回應的維持原狀態",
   assert.equal(invitationStatus(issued, undefined, event.endAt), "ISSUED");
 });
 
-test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種排序", () => {
+test("探索頁預設隱藏已結束活動、永遠隱藏已取消活動，可依狀態篩選並切換四種排序", () => {
   const now = Date.parse("2026-12-01T10:00:00+08:00");
   const hour = 60 * MINUTE;
   const make = (id, startAt, publishedAt, extra = {}) => ({
@@ -418,31 +428,17 @@ test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種�
     make("cancelled", now + 30 * hour, 5, { status: "CANCELLED" }),
   ];
   const ids = (filters) => filterEvents(events, filters, now).map((e) => e.id);
-  assert.deepEqual(ids({}), ["full", "cancelled", "open", "soon"]);
+  // Cancelled events are never listed on Explore, with any filter.
+  assert.deepEqual(ids({}), ["full", "open", "soon"]);
   assert.deepEqual(ids({ status: "ENDED" }), ["ended"]);
   assert.deepEqual(ids({ status: "OPEN" }), ["open"]);
   assert.deepEqual(ids({ status: "FULL" }), ["full"]);
   assert.deepEqual(ids({ status: "SCHEDULED" }), ["soon"]);
-  assert.deepEqual(ids({ status: "CANCELLED" }), ["cancelled"]);
-  assert.equal(ids({ status: "ALL" }).length, 5);
-  assert.deepEqual(ids({ sort: "dateDesc" }), [
-    "soon",
-    "open",
-    "cancelled",
-    "full",
-  ]);
-  assert.deepEqual(ids({ sort: "newest" }), [
-    "cancelled",
-    "soon",
-    "open",
-    "full",
-  ]);
-  assert.deepEqual(ids({ sort: "oldest" }), [
-    "full",
-    "open",
-    "soon",
-    "cancelled",
-  ]);
+  assert.deepEqual(ids({ status: "CANCELLED" }), []);
+  assert.deepEqual(ids({ status: "ALL" }), ["ended", "full", "open", "soon"]);
+  assert.deepEqual(ids({ sort: "dateDesc" }), ["soon", "open", "full"]);
+  assert.deepEqual(ids({ sort: "newest" }), ["soon", "open", "full"]);
+  assert.deepEqual(ids({ sort: "oldest" }), ["full", "open", "soon"]);
   // Times relative to now for the remaining FR-023 statuses.
   const more = [
     make("closed", now + 1 * hour, 6),
@@ -457,8 +453,162 @@ test("探索頁預設隱藏已結束活動，可依狀態篩選並切換四種�
   assert.deepEqual(pick("ONGOING"), ["ongoing"]);
   assert.deepEqual(
     filterEvents(all, {}, now).map((e) => e.id).sort(),
-    ["cancelled", "checkin", "closed", "full", "ongoing", "open", "soon"],
+    ["checkin", "closed", "full", "ongoing", "open", "soon"],
   );
   assert.equal(exploreStatus(events[2], 2, now), "FULL");
   assert.equal(exploreStatus({ ...events[2], capacity: null }, 2, now), "OPEN");
+});
+
+test("主辦可在簽到前取消活動、報名中提前截止，已取消活動有自己的分頁", () => {
+  const startAt = Date.UTC(2026, 11, 1, 10);
+  const event = {
+    publishedAt: 1,
+    status: "SCHEDULED",
+    startAt,
+    endAt: startAt + 120 * MINUTE,
+    regStartAt: startAt - 2 * 24 * 60 * MINUTE,
+    regEndAt: startAt - 120 * MINUTE,
+  };
+  const before = event.regStartAt - 1;
+  const open = event.regStartAt;
+  const closed = event.regEndAt;
+  const checkIn = startAt - 30 * MINUTE;
+  assert.deepEqual(
+    [before, open, closed, checkIn, event.endAt].map((t) => canCancelEvent(event, t)),
+    [true, true, true, false, false],
+  );
+  assert.deepEqual(
+    [before, open, closed].map((t) => canCloseEarly(event, t)),
+    [false, true, false],
+  );
+  const early = { ...event, registrationClosedEarlyAt: open + 1 };
+  assert.equal(canCloseEarly(early, open + 2), false);
+  assert.equal(canCancelEvent(early, open + 2), true);
+  const cancelled = { ...event, status: "CANCELLED" };
+  assert.equal(canCancelEvent(cancelled, open), false);
+  assert.equal(canCloseEarly(cancelled, open), false);
+  assert.equal(canCancelEvent({ ...event, publishedAt: null }, open), false);
+  assert.deepEqual(
+    [{ ...event, publishedAt: null }, event, cancelled].map(hostTab),
+    ["DRAFT", "PUBLISHED", "CANCELLED"],
+  );
+  // Unanswered invitations close with the cancelled event.
+  assert.equal(invitationStatus({ status: "ISSUED" }, cancelled, open), "CANCELLED");
+  assert.equal(invitationStatus({ status: "DECLINED" }, cancelled, open), "DECLINED");
+});
+
+test("接任後的草稿：原建立者只能刪除，接任者與共辦照常管理", () => {
+  const draft = { publishedAt: null, createdBy: "luffy", ownerId: "zoro", cohostIds: ["nami"] };
+  assert.equal(handedOverDraft(draft, "luffy"), true);
+  assert.equal(handedOverDraft(draft, "zoro"), false);
+  assert.equal(handedOverDraft(draft, "nami"), false);
+  assert.equal(handedOverDraft(draft, undefined), false);
+  assert.equal(handedOverDraft({ ...draft, ownerId: "luffy" }, "luffy"), false);
+  assert.equal(handedOverDraft({ ...draft, publishedAt: 1 }, "luffy"), false);
+});
+
+test("取消報名：48 小時前自由取消、48 小時內申請、當天與簽到後不能取消", () => {
+  // 2026-12-05 10:00 Taiwan time.
+  const startAt = Date.UTC(2026, 11, 5, 2);
+  const event = { publishedAt: 1, status: "SCHEDULED", startAt, endAt: startAt + 120 * MINUTE };
+  const approved = { status: "APPROVED", closedResult: null };
+  const hour = 60 * MINUTE;
+  const midnight = Date.UTC(2026, 11, 4, 16);
+  assert.equal(cancelMode(event, approved, null, startAt - 48 * hour - 1), "FREE");
+  assert.equal(cancelMode(event, approved, null, startAt - 48 * hour), "REQUEST");
+  assert.equal(cancelMode(event, approved, null, midnight - 1), "REQUEST");
+  assert.equal(cancelMode(event, approved, null, midnight), "DAY");
+  assert.equal(cancelMode(event, approved, { status: "PENDING" }, midnight - 1), "REQUESTED");
+  assert.equal(cancelMode(event, approved, { status: "REJECTED" }, midnight - 1), "REJECTED");
+  // Pending and waitlisted registrations hold no seat and withdraw until check-in.
+  for (const status of ["PENDING", "WAITLISTED"]) {
+    const row = { status, closedResult: null };
+    assert.equal(cancelMode(event, row, null, startAt - 31 * MINUTE), "FREE");
+    assert.equal(cancelMode(event, row, null, startAt - 30 * MINUTE), null);
+  }
+  assert.equal(cancelMode(event, { status: "CANCELLED" }, null, midnight - 1), null);
+  assert.equal(cancelMode({ ...event, status: "CANCELLED" }, approved, null, midnight - 1), null);
+  assert.equal(cancelMode(event, { ...approved, checkedInAt: 1 }, null, startAt - 50 * hour), null);
+});
+
+test("遞補邀請只在本人、有效期限內且尚未回覆時可以回覆", () => {
+  const offer = { id: "o1", eventId: "e1", inviteeId: "nami", status: "OFFERED", expiresAt: 1000 };
+  const state = { offers: [offer, { ...offer, id: "o2", eventId: "e2", status: "DECLINED" }] };
+  assert.equal(openOffer(state, "e1", "nami", 999), offer);
+  assert.equal(openOffer(state, "e1", "nami", 1000), undefined);
+  assert.equal(openOffer(state, "e1", "zoro", 999), undefined);
+  assert.equal(openOffer(state, "e2", "nami", 999), undefined);
+  assert.equal(openOffer({}, "e1", "nami", 999), undefined);
+});
+
+test("人工遞補只在開始前 24 小時到簽到前，空位扣掉已核准與保留中的名額", () => {
+  const startAt = Date.UTC(2026, 11, 5, 2);
+  const event = { id: "e1", publishedAt: 1, status: "SCHEDULED", capacity: 3, startAt, approvedCount: 1 };
+  const hour = 60 * MINUTE;
+  assert.equal(manualOfferWindow(event, startAt - 24 * hour - 1), false);
+  assert.equal(manualOfferWindow(event, startAt - 24 * hour), true);
+  assert.equal(manualOfferWindow(event, startAt - 30 * MINUTE - 1), true);
+  assert.equal(manualOfferWindow(event, startAt - 30 * MINUTE), false);
+  assert.equal(manualOfferWindow({ ...event, capacity: null }, startAt - hour), false);
+  assert.equal(manualOfferWindow({ ...event, status: "CANCELLED" }, startAt - hour), false);
+  const state = {
+    events: [event],
+    registrations: [],
+    offers: [
+      { eventId: "e1", status: "OFFERED", expiresAt: startAt },
+      { eventId: "e1", status: "OFFERED", expiresAt: startAt - 2 * hour },
+      { eventId: "e1", status: "DECLINED", expiresAt: startAt },
+    ],
+  };
+  assert.equal(freeSeats(state, event, startAt - 3 * hour), 0);
+  assert.equal(freeSeats(state, event, startAt - hour), 1);
+});
+
+test("invite list shows one row per invitee, latest invitation first", () => {
+  const row = (id, inviteeId, issuedAt, status, eventId = "e1") => ({ id, eventId, inviteeId, issuedAt, status });
+  const rows = inviteeRows(
+    [
+      row("c", "zoro", 100, "DECLINED"),
+      row("a", "sanji", 200, "ISSUED"),
+      row("b", "zoro", 300, "ISSUED"),
+      row("d", "nami", 300, "ACCEPTED"),
+      row("z", "usopp", 400, "ISSUED", "other"),
+    ],
+    "e1",
+  );
+  assert.deepEqual(
+    rows.map(({ latest, history }) => [latest.inviteeId, latest.id, history.map((h) => h.id)]),
+    [
+      ["nami", "d", []],
+      ["zoro", "b", ["c"]],
+      ["sanji", "a", []],
+    ],
+  );
+});
+
+test("my registrations list upcoming events soonest first, then finished events newest first", () => {
+  const now = Date.parse("2026-11-15T12:00:00+08:00"), day = 24 * 60 * MINUTE;
+  const event = (id, startIn, extra = {}) => ({
+    id, status: "SCHEDULED", publishedAt: now - 30 * day,
+    regStartAt: now - 20 * day, regEndAt: now + startIn * day - day,
+    startAt: now + startIn * day, endAt: now + startIn * day + 60 * MINUTE, ...extra,
+  });
+  const events = [
+    event("next-week", 7), event("tomorrow", 1), event("last-month", -30),
+    event("yesterday", -1), event("cancelled-soon", 3, { status: "CANCELLED" }),
+  ];
+  const row = (eventId, appliedAt) => ({ id: `r-${eventId}-${appliedAt}`, eventId, appliedAt });
+  const rows = [
+    row("last-month", 9), row("next-week", 1), row("yesterday", 2),
+    row("cancelled-soon", 8), row("tomorrow", 3), row("tomorrow", 5), row("missing", 99),
+  ];
+  assert.deepEqual(
+    sortRegistrations(rows, events, now).map((r) => `${r.eventId}:${r.appliedAt}`),
+    [
+      "tomorrow:5", "tomorrow:3", "next-week:1", // still to come, soonest first; ties newest application
+      "cancelled-soon:8", "yesterday:2", "last-month:9", // finished or cancelled, most recent event first
+      "missing:99", // event not visible any more
+    ],
+  );
+  assert.deepEqual(rows[0].eventId, "last-month", "input array is not mutated");
 });

@@ -374,10 +374,12 @@ CREATE TABLE cancellation_request (
   request_id      VARCHAR(36) NOT NULL,
   registration_id VARCHAR(36) NOT NULL,
   resolved_by     VARCHAR(36) NULL,                       -- 逾時自動核准時為空
-  status          VARCHAR(20) NOT NULL,                   -- 待審／核准／拒絕／自動核准，代碼待定
+  status          VARCHAR(20) NOT NULL,                   -- PENDING／APPROVED／REJECTED／AUTO_APPROVED／CLOSED
   requested_at    DATETIME    NOT NULL,
   deadline_at     DATETIME    NOT NULL,
   resolved_at     DATETIME    NULL,
+  request_reason  VARCHAR(500) NULL,                      -- F15：人工申請原因 1～500 字
+  review_note     VARCHAR(500) NULL,                      -- F15：審核說明，拒絕必填、核准選填
   PRIMARY KEY (request_id),
   UNIQUE KEY uk_cancellation_request_registration (registration_id),
   KEY idx_cancellation_request_resolver (resolved_by),
@@ -528,6 +530,7 @@ CREATE TABLE report (
   result           VARCHAR(20) NULL,                      -- 資料字典補充；F24：結案時必填
   created_at       DATETIME    NOT NULL,                  -- 實體表補充；提出時間
   handled_at       DATETIME    NULL,                      -- 實體表補充；最近處理時間
+  handling_note    VARCHAR(1000) NULL,
   PRIMARY KEY (report_id),
   KEY idx_report_reporter (reporter_id),
   KEY idx_report_reason (reason_id),

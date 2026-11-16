@@ -50,6 +50,7 @@ export const STATUS = {
   DECLINED: "已拒絕",
   REVOKED: "已撤銷",
   EXPIRED: "已過期",
+  OFFERED: "遞補邀請中",
   TAKEN_DOWN: "已下架",
   PENDING: "待審核",
   APPROVED: "已核准",
@@ -100,10 +101,91 @@ export function eventStatus(event, now = Date.now()) {
   if (now < event.regStartAt) return "SCHEDULED";
   return "OPEN";
 }
+// My Registrations order: events still to come (soonest first), then ended,
+// cancelled or taken-down events (most recent first). Ties: newest application.
+export function sortRegistrations(rows, events, now = Date.now()) {
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const rank = (row) => {
+    const event = byId.get(row.eventId);
+    if (!event) return [2, 0];
+    const over = ["ENDED", "CANCELLED", "TAKEN_DOWN"].includes(
+      eventStatus(event, now),
+    );
+    return over ? [1, -event.startAt] : [0, event.startAt];
+  };
+  return [...rows].sort((a, b) => {
+    const [ga, ta] = rank(a), [gb, tb] = rank(b);
+    return ga - gb || ta - tb || b.appliedAt - a.appliedAt;
+  });
+}
 export const canReview = (event, now = Date.now()) =>
   Boolean(event.publishedAt) &&
   !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
   now < event.startAt - 30 * MINUTE;
+// FR-018: the Owner may cancel a published event until check-in opens.
+export const canCancelEvent = (event, now = Date.now()) =>
+  ["SCHEDULED", "OPEN", "CLOSED"].includes(eventStatus(event, now));
+// FR-069: only while registration is open; it can never be reopened.
+export const canCloseEarly = (event, now = Date.now()) =>
+  eventStatus(event, now) === "OPEN";
+// Manager list tabs: cancelled events get their own tab, apart from published ones.
+// A draft an admin handed to a successor: its creator, no longer on the team, may only delete it (FR-019).
+export const handedOverDraft = (event, userId) =>
+  Boolean(userId) &&
+  !event.publishedAt &&
+  event.createdBy === userId &&
+  event.ownerId !== userId &&
+  !event.cohostIds.includes(userId);
+export const hostTab = (event) =>
+  !event.publishedAt
+    ? "DRAFT"
+    : event.status === "CANCELLED"
+      ? "CANCELLED"
+      : "PUBLISHED";
+// Midnight Taiwan time on the event's start date (BR-016): no new cancellation from then on.
+export const eventDayStart = (event) =>
+  timestamp(
+    new Date(event.startAt + 8 * 60 * MINUTE).toISOString().slice(0, 10) +
+      "T00:00",
+  );
+// FR-039, mirrors the server, which always decides: FREE, REQUEST, REQUESTED, REJECTED,
+// DAY (event day, no new cancellation) or null (nothing to cancel / check-in has opened).
+export function cancelMode(event, row, request, now = Date.now()) {
+  if (!row || !ACTIVE.includes(row.status) || row.closedResult) return null;
+  if (["CANCELLED", "TAKEN_DOWN"].includes(event.status)) return null;
+  if (request?.status === "PENDING") return "REQUESTED";
+  if (request?.status === "REJECTED") return "REJECTED";
+  if (now >= event.startAt - 30 * MINUTE || row.checkedInAt) return null;
+  if (row.status !== "APPROVED") return "FREE";
+  if (now >= eventDayStart(event)) return "DAY";
+  return now < event.startAt - 48 * 60 * MINUTE ? "FREE" : "REQUEST";
+}
+// A waitlist or manual join offer the user can still answer (FR-071, FR-072).
+export const openOffer = (state, eventId, userId, now = Date.now()) =>
+  (state.offers || []).find(
+    (o) =>
+      o.eventId === eventId &&
+      o.inviteeId === userId &&
+      o.status === "OFFERED" &&
+      now < o.expiresAt,
+  );
+// FR-072: from the automatic cutoff (start − 24h) until check-in, hosts pick who gets a free seat.
+export const manualOfferWindow = (event, now = Date.now()) =>
+  event.capacity != null &&
+  Boolean(event.publishedAt) &&
+  !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
+  now >= event.startAt - 24 * 60 * MINUTE &&
+  now < event.startAt - 30 * MINUTE;
+// Seats neither approved nor held by an open offer (BR-027).
+export const freeSeats = (state, event, now = Date.now()) =>
+  event.capacity == null
+    ? 0
+    : event.capacity -
+      approvedCount(state, event.id) -
+      (state.offers || []).filter(
+        (o) =>
+          o.eventId === event.id && o.status === "OFFERED" && now < o.expiresAt,
+      ).length;
 export const canEdit = (event, now = Date.now()) =>
   !event.publishedAt || canReview(event, now);
 export const approvedCount = (state, eventId) =>
@@ -171,12 +253,26 @@ export function validateShare(values, needsEvent = true) {
   return errors;
 }
 // Matches the server: an invitation can be answered until registration closes.
+// A cancelled event closes every unanswered invitation with it (FR-018).
 export const invitationStatus = (invitation, event, now = Date.now()) =>
   invitation.status === "ISSUED" &&
   event &&
   !["SCHEDULED", "OPEN"].includes(eventStatus(event, now))
-    ? "EXPIRED"
+    ? eventStatus(event, now) === "CANCELLED"
+      ? "CANCELLED"
+      : "EXPIRED"
     : invitation.status;
+// One row per invitee: re-invites add records (BR-008) but the host sees the
+// latest one, newest first, with earlier records kept as history.
+export function inviteeRows(invitations, eventId) {
+  const newer = (a, b) => b.issuedAt - a.issuedAt || (b.id < a.id ? -1 : b.id > a.id ? 1 : 0);
+  const groups = new Map();
+  for (const row of invitations.filter((i) => i.eventId === eventId).sort(newer)) {
+    if (!groups.has(row.inviteeId)) groups.set(row.inviteeId, []);
+    groups.get(row.inviteeId).push(row);
+  }
+  return [...groups.values()].map(([latest, ...history]) => ({ latest, history }));
+}
 export const canCheckIn = (event, now = Date.now()) =>
   ["CHECKIN_OPEN", "ONGOING"].includes(eventStatus(event, now));
 export const isFull = (event, count) =>
@@ -187,7 +283,7 @@ export const canManageInvitations = (event, now) =>
 export const ROOM_CODE_ERROR = "房間碼須為 6 位數字";
 export const isRoomCode = (value) =>
   /^[0-9]{6}$/.test(String(value ?? "").trim());
-export function validateEvent(values, publish = true) {
+export function validateEvent(values, publish = true, categoriesAllowed = CATEGORIES) {
   const errors = {};
   for (const [key, max, multiline] of [
     ["title", 100, false],
@@ -213,7 +309,7 @@ export function validateEvent(values, publish = true) {
   if (
     (publish && !categories.length) ||
     categories.length > 3 ||
-    categories.some((c) => !CATEGORIES.some((v) => v.id === c))
+    categories.some((c) => !categoriesAllowed.some((v) => v.id === c))
   )
     errors.categories = "請選擇 1～3 個不同的活動分類";
   if (
@@ -253,7 +349,6 @@ export const EXPLORE_STATUSES = [
   ["CHECKIN_OPEN", "開放簽到"],
   ["ONGOING", "進行中"],
   ["ENDED", "已結束"],
-  ["CANCELLED", "已取消"],
   ["ALL", "全部（含已結束）"],
 ];
 export function exploreStatus(event, count, now = Date.now()) {
@@ -277,7 +372,8 @@ export function filterEvents(
       (e) =>
         e.publishedAt &&
         e.visibility === "PUBLIC" &&
-        eventStatus(e, now) !== "TAKEN_DOWN",
+        // Cancelled events never appear on Explore; registrants still reach them from My Registrations.
+        !["TAKEN_DOWN", "CANCELLED"].includes(eventStatus(e, now)),
     )
     .filter((e) => {
       // Ended events stay off Explore unless the status filter asks for them.

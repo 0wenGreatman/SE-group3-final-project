@@ -4,6 +4,7 @@ import {
   isValidElement,
   useContext,
   useEffect,
+  useId,
   useRef,
 } from "react";
 import {
@@ -64,9 +65,9 @@ export function Avatar({ user, small }) {
     </span>
   );
 }
-export function Status({ value, children }) {
+export function Status({ value, children, className = "" }) {
   return (
-    <span className={`status status-${value?.toLowerCase()}`}>
+    <span className={`status status-${value?.toLowerCase()} ${className}`.trim()}>
       {["APPROVED", "OPEN"].includes(value) && <span className="status-dot" />}
       {children || STATUS[value] || value}
     </span>
@@ -164,6 +165,7 @@ export function Back({ href = "#/", children = "返回探索活動" }) {
   );
 }
 export function Dialog({ title, onClose, children }) {
+  const titleId = useId();
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
@@ -182,10 +184,10 @@ export function Dialog({ title, onClose, children }) {
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
-      aria-labelledby="dialog-title"
+      aria-labelledby={titleId}
     >
       <div className="dialog-head">
-        <h2 id="dialog-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button
           aria-label="關閉對話框"
           className="icon-button"

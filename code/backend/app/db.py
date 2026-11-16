@@ -86,6 +86,13 @@ class Database:
                     conn.exec_driver_sql("ALTER TABLE api_rolling_gate ADD COLUMN cleanup_after DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP")
                 if "idx_rolling_gate_cleanup" not in {i["name"] for i in inspector.get_indexes("api_rolling_gate")}:
                     conn.exec_driver_sql("CREATE INDEX idx_rolling_gate_cleanup ON api_rolling_gate (cleanup_after)")
+                # Additive upgrade: F15 cancellation request reason and host review note.
+                request_columns = {c["name"] for c in inspector.get_columns("cancellation_request")}
+                for column in ("request_reason", "review_note"):
+                    if column not in request_columns:
+                        conn.exec_driver_sql(f"ALTER TABLE cancellation_request ADD COLUMN {column} VARCHAR(500) NULL")
+                if "handling_note" not in {c["name"] for c in inspector.get_columns("report")}:
+                    conn.exec_driver_sql("ALTER TABLE report ADD COLUMN handling_note VARCHAR(1000) NULL")
                 conn.execute(text("INSERT IGNORE INTO api_schema_migration VALUES ('001_week_one_api', NOW())"))
                 conn.commit()
             finally:

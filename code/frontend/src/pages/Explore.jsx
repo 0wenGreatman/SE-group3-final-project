@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Bell,
   BookOpen,
+  Bookmark,
   CalendarDays,
   Check,
   CheckCheck,
@@ -36,12 +37,16 @@ import {
   STATUS,
   approvedCount,
   canReview,
+  cancelMode,
   eventStatus,
+  sortRegistrations,
   filterEvents,
   formatTime,
   invitationStatus,
   isFull,
   isRoomCode,
+  length,
+  openOffer,
   waitlistRank,
 } from "../domain.js";
 import {
@@ -59,6 +64,7 @@ import {
   images,
   useApp,
 } from "../ui.jsx";
+import { ReportButton } from "./Moderation.jsx";
 const categoryIcons = [
   Wrench,
   Mic2,
@@ -70,6 +76,37 @@ const categoryIcons = [
   BookOpen,
   Ellipsis,
 ];
+
+function FavoriteButton({ event, compact = false }) {
+  const { api, run } = useApp();
+  const [busy, setBusy] = useState(false);
+  if (!event.canFavorite) return null;
+  const label = event.isFavorite ? "取消收藏" : "收藏活動";
+  return <button type="button" className={compact ? "icon-button" : "button secondary compact"}
+    aria-label={compact ? `${label}「${event.title}」` : label} title={label}
+    aria-pressed={event.isFavorite} disabled={busy} onClick={async () => {
+      setBusy(true);
+      try { await run(() => api.setFavorite(event.id, !event.isFavorite), event.isFavorite ? "已取消收藏" : "已加入收藏"); }
+      finally { setBusy(false); }
+    }}>
+    <Bookmark size={17} fill={event.isFavorite ? "currentColor" : "none"} />
+    {!compact && label}
+  </button>;
+}
+
+export function Favorites() {
+  const { state } = useApp();
+  const events = state.events.filter(event => event.isFavorite && event.canFavorite);
+  return <>
+    <PageTitle title="我的收藏" />
+    {events.length ? <div className="events-grid">
+      {events.map(event => <EventCard key={event.id} event={event} />)}
+    </div> : <Empty icon={Bookmark} title="目前沒有收藏的活動"
+      action={<a className="button secondary" href="#/">探索活動</a>}>
+      在活動卡片或詳情頁點選收藏，就能在這裡找到。
+    </Empty>}
+  </>;
+}
 
 function EventCard({ event }) {
   const { state, now } = useApp();
@@ -114,6 +151,7 @@ function EventCard({ event }) {
             <MapPin size={13} />
             {event.region}
           </span>
+          <FavoriteButton event={event} compact />
           <span>{event.approvalMode === "AUTO" ? "自動核准" : "主辦審核"}</span>
         </div>
         <h2>
@@ -125,7 +163,7 @@ function EventCard({ event }) {
         </p>
         <div className="tags">
           {event.categories.map((c) => (
-            <span key={c}>{CATEGORIES.find((v) => v.id === c)?.name}</span>
+            <span key={c}>{((state.options?.categories ?? CATEGORIES).find((v) => v.id === c)?.name || c) + ((state.options?.categories ?? CATEGORIES).find((v) => v.id === c)?.active === false ? "（已停用）" : "")}</span>
           ))}
         </div>
         <div className="card-bottom">
@@ -241,8 +279,8 @@ export function Explore() {
           <Compass size={22} />
           <span>全部活動</span>
         </button>
-        {CATEGORIES.map((c, i) => {
-          const Icon = categoryIcons[i];
+        {(state.options?.categories ?? CATEGORIES).filter(c => c.active !== false).map((c) => {
+          const Icon = categoryIcons[CATEGORIES.findIndex(seed => seed.id === c.id)] || Ellipsis;
           return (
             <button
               key={c.id}
@@ -506,6 +544,52 @@ function InvitationButtons({ invitation }) {
     </div>
   );
 }
+function OfferButtons({ offer }) {
+  const { api, run } = useApp();
+  const [declining, setDeclining] = useState(false);
+  return (
+    <div className="actions invitation-actions">
+      <Button secondary className="compact" onClick={() => setDeclining(true)}>
+        放棄
+      </Button>
+      <Button
+        className="compact"
+        onClick={() =>
+          run(
+            () => api.respondOffer(offer.id, "accept"),
+            "已接受遞補，你已正式加入活動",
+          )
+        }
+      >
+        接受遞補
+      </Button>
+      {declining && (
+        <Dialog title="放棄這個名額？" onClose={() => setDeclining(false)}>
+          <p>
+            放棄後會退出候補並失去原本的順位，名額會讓給下一位。如果之後還想參加，要在報名期間重新報名、重新排隊。
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setDeclining(false)}>
+              返回
+            </Button>
+            <Button
+              danger
+              onClick={async () => {
+                const done = await run(
+                  () => api.respondOffer(offer.id, "decline"),
+                  "已放棄遞補名額",
+                );
+                if (done !== false) setDeclining(false);
+              }}
+            >
+              確認放棄
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
 export function InvitationLink({ id }) {
   const { state } = useApp();
   if (!state.user)
@@ -582,6 +666,9 @@ export function EnterRoom() {
 export function EventDetail({ id }) {
   const { state, now, run, api } = useApp();
   const [confirm, setConfirm] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
   const event = state.events.find((e) => e.id === id);
   const owner = state.users.find((u) => u.id === event?.ownerId);
   if (
@@ -613,6 +700,38 @@ export function EventDetail({ id }) {
     row?.status === "APPROVED" &&
     !row.checkedInAt &&
     eventStatus(event, now) === "ENDED";
+  const cancelled = eventStatus(event, now) === "CANCELLED";
+  const offer = openOffer(state, id, state.user?.id, now);
+  const cancelRequest = row
+    ? (state.cancellationRequests || []).find(
+        (q) => q.registrationId === row.id,
+      )
+    : null;
+  const withdraw = row ? cancelMode(event, row, cancelRequest, now) : null;
+  const submitCancel = async () => {
+    if (withdraw === "REQUEST") {
+      const text = cancelReason.trim();
+      if (!text || length(text) > 500) {
+        setCancelError("請填寫 1～500 字的取消申請原因");
+        return;
+      }
+    }
+    const result = await run(
+      () =>
+        api.cancelRegistration(
+          row.id,
+          withdraw === "REQUEST" ? cancelReason : "",
+        ),
+      withdraw === "REQUEST" ? "已送出取消申請，請等候主辦回覆" : "已取消報名",
+    );
+    if (result) setCancelling(false);
+  };
+  const cancelledRow = state.registrations.find(
+    (r) =>
+      r.eventId === id &&
+      r.userId === state.user?.id &&
+      r.closedResult === "EVENT_CANCELLED",
+  );
   const managing = [event.ownerId, ...event.cohostIds].includes(state.user?.id);
   const open = eventStatus(event, now) === "OPEN";
   const inviteOnly = event.visibility === "INVITATION_ONLY";
@@ -622,26 +741,30 @@ export function EventDetail({ id }) {
   const issued = invitations.find((i) => i.status === "ISSUED");
   const expiredInvitation =
     issued && invitationStatus(issued, event, now) === "EXPIRED";
-  const pendingInvitation = expiredInvitation ? null : issued;
+  const pendingInvitation =
+    issued && invitationStatus(issued, event, now) === "ISSUED" ? issued : null;
   const needsInvitation =
     inviteOnly && !managing && !row && !invitations.some((i) => i.usable);
-  const actionLabel = !state.user
-    ? "登入後報名"
-    : !state.user.verified
-      ? "驗證 Email 後報名"
-      : managing
-        ? "前往管理活動"
-        : row
-          ? "查看我的報名"
-          : needsInvitation
-            ? "需要有效的邀請"
-            : !open
-              ? STATUS[eventStatus(event, now)]
-              : event.approvalMode === "MANUAL"
-                ? "申請報名"
-                : full
-                  ? "加入候補"
-                  : "我要參加";
+  const actionLabel =
+    cancelled && !managing
+      ? "已取消"
+      : !state.user
+        ? "登入後報名"
+        : !state.user.verified
+          ? "驗證 Email 後報名"
+          : managing
+            ? "前往管理活動"
+            : row
+              ? "查看我的報名"
+              : needsInvitation
+                ? "需要有效的邀請"
+                : !open
+                  ? STATUS[eventStatus(event, now)]
+                  : event.approvalMode === "MANUAL"
+                    ? "申請報名"
+                    : full
+                      ? "加入候補"
+                      : "我要參加";
   const apply = async () => {
     const result = await run(() => api.apply(id), "報名結果已更新");
     if (result) setConfirm(false);
@@ -666,9 +789,11 @@ export function EventDetail({ id }) {
             </span>
           </div>
           <h1 className="detail-title">{event.title}</h1>
+          <FavoriteButton event={event} />
+          {event.publishedAt && eventStatus(event, now) !== "TAKEN_DOWN" && <ReportButton eventId={event.id} title={event.title} />}
           <div className="tags">
             {event.categories.map((c) => (
-              <span key={c}>{CATEGORIES.find((v) => v.id === c)?.name}</span>
+              <span key={c}>{((state.options?.categories ?? CATEGORIES).find((v) => v.id === c)?.name || c) + ((state.options?.categories ?? CATEGORIES).find((v) => v.id === c)?.active === false ? "（已停用）" : "")}</span>
             ))}
           </div>
           <div className="facts">
@@ -753,6 +878,33 @@ export function EventDetail({ id }) {
             <span>報名截止</span>
             <strong>{formatTime(event.regEndAt)}</strong>
           </div>
+          {cancelled && (
+            <Notice error>
+              這場活動已於{" "}
+              {formatTime(event.cancelledAt, { year: "numeric" })} 取消。
+              {event.cancelReason && (
+                <>
+                  <br />
+                  取消原因：{event.cancelReason}
+                </>
+              )}
+              {cancelledRow && (
+                <>
+                  <br />
+                  你的報名已一併取消。
+                </>
+              )}
+            </Notice>
+          )}
+          {offer && (
+            <Notice>
+              <strong>有名額為你保留！</strong>
+              <br />
+              請在 {formatTime(offer.expiresAt)}{" "}
+              前接受，逾期視同放棄並退出候補。
+              <OfferButtons offer={offer} />
+            </Notice>
+          )}
           {row && (
             <Notice>
               <div className="registration-tags">
@@ -760,17 +912,53 @@ export function EventDetail({ id }) {
                 {missedCheckIn && <Status value="MISSED">未簽到</Status>}
               </div>
               <p>
-                {row.status === "WAITLISTED"
-                  ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
-                  : row.status === "PENDING"
-                    ? "申請已送出，請等候主辦審核。"
-                    : row.checkedInAt
-                      ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
-                      : missedCheckIn
-                        ? "活動已結束，你沒有完成簽到，所以無法發表評價。"
-                        : "你已正式加入這場活動。"}
+                {row.closedResult === "CHECKIN_CLOSED"
+                  ? "簽到已開始，這筆報名已關閉，不能再加入活動。"
+                  : row.status === "WAITLISTED" && offer
+                    ? "名額保留中，接受後才算正式加入。"
+                    : row.status === "WAITLISTED"
+                      ? `候補順位 ${waitlistRank(state, row)}，尚未取得正式名額。`
+                      : row.status === "PENDING"
+                        ? "申請已送出，請等候主辦審核。"
+                        : row.checkedInAt
+                          ? `你已於 ${formatTime(row.checkedInAt)} 完成簽到。`
+                          : missedCheckIn
+                            ? "活動已結束，你沒有完成簽到，所以無法發表評價。"
+                            : "你已正式加入這場活動。"}
               </p>
             </Notice>
+          )}
+          {withdraw === "REQUESTED" && (
+            <Notice>
+              已送出取消申請，主辦回覆前報名仍然有效。若主辦在{" "}
+              {formatTime(cancelRequest.deadlineAt)}{" "}
+              前沒有回覆，會自動核准取消。
+            </Notice>
+          )}
+          {withdraw === "REJECTED" && (
+            <Notice>
+              取消申請未通過：{cancelRequest.note}
+              <br />
+              報名維持有效，這筆報名不能再次申請取消。
+            </Notice>
+          )}
+          {withdraw === "DAY" && (
+            <small className="muted registration-note">
+              活動當天不能取消報名。
+            </small>
+          )}
+          {(withdraw === "FREE" || withdraw === "REQUEST") && (
+            <Button
+              secondary
+              className="wide"
+              onClick={() => {
+                setCancelReason("");
+                setCancelError("");
+                setCancelling(true);
+              }}
+            >
+              {withdraw === "REQUEST" ? "申請取消報名" : "取消報名"}
+            </Button>
           )}
           {row?.checkedInAt && eventStatus(event, now) === "ENDED" && (
             <a className="button secondary wide" href={`#/board?event=${id}`}>
@@ -790,6 +978,7 @@ export function EventDetail({ id }) {
               className="wide"
               disabled={
                 (!open && !row && !managing && !!state.user?.verified) ||
+                (cancelled && !managing) ||
                 needsInvitation
               }
               onClick={() =>
@@ -817,6 +1006,57 @@ export function EventDetail({ id }) {
           </small>
         </aside>
       </div>
+      {cancelling && withdraw === "FREE" && (
+        <Dialog title="確認取消報名" onClose={() => setCancelling(false)}>
+          <p className="dialog-event">{event.title}</p>
+          <p>
+            {row.status === "APPROVED"
+              ? "取消後會釋出你的名額。如果之後還想參加，要在報名期間重新報名，並重新排隊。"
+              : "取消後會撤回這筆報名。如果之後還想參加，要在報名期間重新報名，並重新排隊。"}
+          </p>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelling(false)}>
+              先不要
+            </Button>
+            <Button danger onClick={submitCancel}>
+              確認取消報名
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {cancelling && withdraw === "REQUEST" && (
+        <Dialog title="申請取消報名" onClose={() => setCancelling(false)}>
+          <p className="dialog-event">{event.title}</p>
+          <p>
+            距離活動開始不到 48
+            小時，需要由主辦審核。送出後到主辦回覆前，你的報名仍然有效；主辦未在期限內回覆會自動核准。被拒絕後，這筆報名不能再次申請。
+          </p>
+          <Field
+            label="取消原因"
+            name="withdraw-reason"
+            errors={{ "withdraw-reason": cancelError }}
+            hint="必填，1～500 字，主辦會看到"
+          >
+            <textarea
+              id="withdraw-reason"
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => {
+                setCancelReason(e.target.value);
+                setCancelError("");
+              }}
+            />
+          </Field>
+          <div className="dialog-actions">
+            <Button secondary onClick={() => setCancelling(false)}>
+              先不要
+            </Button>
+            <Button danger onClick={submitCancel}>
+              送出取消申請
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {confirm && (
         <Dialog
           title={
@@ -856,9 +1096,11 @@ export function EventDetail({ id }) {
 export function Registrations() {
   const { state, now } = useApp();
   const [filter, setFilter] = useState("ALL");
-  const mine = state.registrations
-    .filter((r) => r.userId === state.user?.id)
-    .sort((a, b) => b.appliedAt - a.appliedAt);
+  const mine = sortRegistrations(
+    state.registrations.filter((r) => r.userId === state.user?.id),
+    state.events,
+    now,
+  );
   const rows = mine.filter((r) => filter === "ALL" || r.status === filter);
   return (
     <>
@@ -878,6 +1120,7 @@ export function Registrations() {
           ["PENDING", "待審核"],
           ["WAITLISTED", "候補中"],
           ["REJECTED", "未通過"],
+          ["CANCELLED", "已取消"],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -901,19 +1144,50 @@ export function Registrations() {
             const closed =
               ["PENDING", "WAITLISTED"].includes(row.status) &&
               !canReview(event, now);
+            const phase = eventStatus(event, now);
             const missed =
-              row.status === "APPROVED" &&
-              !row.checkedInAt &&
-              eventStatus(event, now) === "ENDED";
+              row.status === "APPROVED" && !row.checkedInAt && phase === "ENDED";
+            const eventCancelled = row.closedResult === "EVENT_CANCELLED";
+            const request = (state.cancellationRequests || []).find(
+              (q) => q.registrationId === row.id,
+            );
+            const offer = openOffer(state, row.eventId, row.userId, now);
+            const closedNote = offer
+              ? `有名額為你保留，請在 ${formatTime(offer.expiresAt)} 前到活動頁接受`
+              : eventCancelled
+                ? `活動已於 ${formatTime(event.cancelledAt)} 取消` +
+                  (event.cancelReason ? `・原因：${event.cancelReason}` : "")
+                : {
+                    INVITATION_REVOKED: `主辦已撤銷邀請，報名已於 ${formatTime(row.closedAt)} 取消`,
+                    ACCOUNT_SUSPENDED: `因帳號停權，報名已於 ${formatTime(row.closedAt)} 取消；解停不會恢復此報名`,
+                    SELF_CANCELLED: `你已於 ${formatTime(row.closedAt)} 取消報名`,
+                    CANCEL_APPROVED: `主辦已核准取消申請（${formatTime(row.closedAt)}）`,
+                    CANCEL_AUTO_APPROVED: `取消申請已於 ${formatTime(row.closedAt)} 自動核准`,
+                    OFFER_DECLINED: `你已於 ${formatTime(row.closedAt)} 放棄遞補，已退出候補`,
+                    OFFER_EXPIRED: `遞補邀請已於 ${formatTime(row.closedAt)} 過期，已退出候補`,
+                  }[row.closedResult] ||
+                  (request?.status === "PENDING"
+                    ? `已申請取消，主辦回覆期限 ${formatTime(request.deadlineAt)}（逾期自動核准）`
+                    : request?.status === "REJECTED"
+                      ? `取消申請未通過：${request.note}`
+                      : "");
             return (
               <article key={row.id} className="registration-row">
                 <img src={images[event.art] || images.custom} alt="" />
                 <div className="registration-info">
                   <div className="registration-tags">
+                    {/* Event lifecycle first, then this member's own registration status. */}
+                    <Status value={phase} className="event-phase">
+                      {`活動${STATUS[phase]}`}
+                    </Status>
                     <Status value={row.status}>
                       {closed ? `${STATUS[row.status]}・已關閉` : null}
                     </Status>
                     {missed && <Status value="MISSED">未簽到</Status>}
+                    {offer && <Status value="OFFERED" />}
+                    {request?.status === "PENDING" && !row.closedResult && (
+                      <Status value="PENDING">申請取消中</Status>
+                    )}
                   </div>
                   <h2>
                     <a href={`#/events/${event.id}`}>{event.title}</a>
@@ -922,7 +1196,8 @@ export function Registrations() {
                     {formatTime(event.startAt)} · {event.region}
                   </p>
                   <small>
-                    {row.reason
+                    {closedNote ||
+                      (row.reason
                       ? `主辦說明：${row.reason}`
                       : row.status === "WAITLISTED" && !closed
                         ? `候補順位 ${waitlistRank(state, row)} · 尚未取得正式名額`
@@ -934,7 +1209,7 @@ export function Registrations() {
                               ? "活動已結束，沒有完成簽到，所以無法發表評價。"
                               : row.checkedInAt
                                 ? `已簽到：${formatTime(row.checkedInAt)}`
-                                : `報名時間：${formatTime(row.appliedAt)}`}
+                                : `報名時間：${formatTime(row.appliedAt)}`)}
                   </small>
                 </div>
                 <a
@@ -973,6 +1248,8 @@ export function Notifications() {
   const [onlyUnread, setOnlyUnread] = useState(false);
   const mine = state.notifications.filter((n) => n.userId === state.user?.id);
   const rows = mine.filter((n) => !onlyUnread || !n.readAt);
+  const offerFor = (n) =>
+    n.offerId && (state.offers || []).find((o) => o.id === n.offerId);
   // Update the screen first, then confirm with the server (undo on failure).
   const markRead = async (id, success) => {
     const settle = markReadLocally(id);
@@ -1029,12 +1306,35 @@ export function Notifications() {
                 <span className="notification-symbol">
                   <Bell size={20} />
                 </span>
-                <div>
+                <div className={n.announcementId ? "announcement-notification" : undefined}>
                   <h2>
                     {n.title}
                     {!n.readAt && <span className="unread-dot" />}
                   </h2>
-                  <p>{n.body}</p>
+                  <p className={n.announcementId ? "announcement-text" : undefined}>{n.body}</p>
+                  {offerFor(n) && (
+                    <div className="notification-invitation">
+                      <a href={`#/events/${offerFor(n).eventId}`}>查看活動</a>
+                      {offerFor(n).status === "OFFERED" &&
+                      now < offerFor(n).expiresAt ? (
+                        <OfferButtons offer={offerFor(n)} />
+                      ) : (
+                        <Status
+                          value={
+                            offerFor(n).status === "ACCEPTED"
+                              ? "ACCEPTED"
+                              : "EXPIRED"
+                          }
+                        >
+                          {{
+                            ACCEPTED: "已接受",
+                            DECLINED: "已放棄",
+                            CLOSED: "已關閉",
+                          }[offerFor(n).status] || "已過期"}
+                        </Status>
+                      )}
+                    </div>
+                  )}
                   {invitation && (
                     <div className="notification-invitation">
                       <a href={`#/invitations/${invitation.id}`}>邀請連結</a>
@@ -1045,7 +1345,53 @@ export function Notifications() {
                       )}
                     </div>
                   )}
-                  <small>{formatTime(n.createdAt, { year: "numeric" })}</small>
+                  {n.pollInvitation && (
+                    <div className="notification-invitation">
+                      {n.pollInvitation.status === "ISSUED" &&
+                      now < n.pollInvitation.deadline ? (
+                        <div className="actions invitation-actions">
+                          <Button
+                            secondary
+                            className="compact"
+                            onClick={() =>
+                              run(
+                                () => api.respondPollInvitation(n.pollInvitation.id, "decline"),
+                                "已拒絕調查邀請",
+                              )
+                            }
+                          >
+                            拒絕邀請
+                          </Button>
+                          <Button
+                            className="compact"
+                            onClick={() =>
+                              run(
+                                () => api.respondPollInvitation(n.pollInvitation.id, "accept"),
+                                "已接受邀請，調查已加入「時間調查」",
+                              )
+                            }
+                          >
+                            接受邀請
+                          </Button>
+                        </div>
+                      ) : n.pollInvitation.status === "ACCEPTED" ? (
+                        <>
+                          <Status value="ACCEPTED">已接受</Status>
+                          <a
+                            href={`#/polls/${n.pollInvitation.pollId}`}
+                            onClick={() => !n.readAt && markRead(n.id)}
+                          >
+                            前往調查
+                          </a>
+                        </>
+                      ) : (
+                        <Status value={n.pollInvitation.status === "DECLINED" ? "DECLINED" : "EXPIRED"}>
+                          {n.pollInvitation.status === "DECLINED" ? "已拒絕" : "已過期"}
+                        </Status>
+                      )}
+                    </div>
+                  )}
+                  <small>{n.announcementId && "活動公告 · "}{formatTime(n.createdAt, { year: "numeric" })}</small>
                 </div>
                 <div className="notification-actions">
                   {!n.readAt && (
@@ -1057,14 +1403,16 @@ export function Notifications() {
                       <Check size={18} />
                     </button>
                   )}
-                  <a
-                    className="icon-button"
-                    href={`#/events/${n.eventId}`}
-                    aria-label="查看相關活動"
-                    onClick={() => !n.readAt && markRead(n.id)}
-                  >
-                    <ArrowUpRight size={18} />
-                  </a>
+                  {n.eventId && (
+                    <a
+                      className="icon-button"
+                      href={`#/events/${n.eventId}`}
+                      aria-label="查看相關活動"
+                      onClick={() => !n.readAt && markRead(n.id)}
+                    >
+                      <ArrowUpRight size={18} />
+                    </a>
+                  )}
                 </div>
               </article>
             );

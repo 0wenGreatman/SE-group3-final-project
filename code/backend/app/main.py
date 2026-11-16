@@ -15,8 +15,15 @@ from .db import Database
 from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput, ShareInput
 from .mail import deliver_pending
 from .service import Service
-from .domain import ProfileInput, NameInput, EmailChangeInput
+from .domain import ProfileInput, NameInput, EmailChangeInput, RoomCheckInput
 from .polls import register_poll_routes
+from .hosting import CancelEventInput, ConfirmInput
+from .registrations import CancelRegistrationInput, CancelDecisionInput, ManualOfferInput, MemberLookupInput
+from .governance import GovernanceInput, SuccessionInput
+from .moderation import ReportInput, ReportDecision, OptionInput
+from .engagement import AnnouncementInput, AnnouncementSend
+from .domain import Input
+from .cohosts import CohostInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
@@ -33,6 +40,8 @@ def create_app(settings=None):
         while True:
             try:
                 await run_in_threadpool(deliver_pending, db, settings)
+                # Deadlines (cancellation requests, waitlist offers, check-in) also pass with no request in flight.
+                await run_in_threadpool(service.sweep)
             except SQLAlchemyError:
                 logger.warning("Mail worker cannot reach database; will retry")
             await asyncio.sleep(5)
@@ -99,6 +108,88 @@ def create_app(settings=None):
         response.set_cookie(COOKIE, value, max_age=7 * 86400, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/api")
 
     register_poll_routes(app, service, token, throttle)
+
+    @app.put("/api/events/{event_id}/favorite")
+    @app.delete("/api/events/{event_id}/favorite")
+    def set_favorite(event_id: str, request: Request, values: Input | None = None):
+        return service.set_favorite(token(request), event_id, request.method == "PUT")
+
+    @app.get("/api/events/{event_id}/announcements")
+    def announcements(event_id: str, request: Request):
+        return service.announcements(token(request), event_id)
+
+    @app.post("/api/events/{event_id}/announcements/preview")
+    def preview_announcement(event_id: str, values: AnnouncementInput, request: Request):
+        return service.announce(token(request), event_id, values, send=False)
+
+    @app.post("/api/events/{event_id}/announcements", status_code=201)
+    def send_announcement(event_id: str, values: AnnouncementSend, request: Request):
+        require(values.confirmed, "請先確認公告內容")
+        return service.announce(token(request), event_id, values, send=True)
+
+    @app.get("/api/events/{event_id}/cohosts")
+    def cohosts(event_id: str, request: Request):
+        return service.cohosts(token(request), event_id)
+
+    @app.post("/api/events/{event_id}/cohosts/preview")
+    def preview_cohost(event_id: str, values: MemberReference, request: Request):
+        return service.preview_cohost(token(request), event_id, values.reference)
+
+    @app.post("/api/events/{event_id}/cohosts", status_code=201)
+    def appoint_cohost(event_id: str, values: CohostInput, request: Request):
+        return service.appoint_cohost(token(request), event_id, values)
+
+    @app.post("/api/events/{event_id}/cohosts/{member_id}/remove")
+    def remove_cohost(event_id: str, member_id: str, values: ConfirmInput, request: Request):
+        service.remove_cohost(token(request), event_id, member_id, values.confirmed)
+        return {"ok": True}
+
+    @app.get("/api/options")
+    def options():
+        return service.options()
+
+    @app.post("/api/admin/events/{event_id}/reopen")
+    def reopen_event(event_id: str, values: SuccessionInput, request: Request):
+        return service.reopen_event(token(request), event_id, values)
+
+    @app.post("/api/reports", status_code=201)
+    def submit_report(values: ReportInput, request: Request):
+        throttle(request, "report")
+        return service.submit_report(token(request), values)
+
+    @app.get("/api/admin/reports")
+    def reports(request: Request):
+        return service.reports(token(request))
+
+    @app.get("/api/admin/audit")
+    def admin_audit(request: Request):
+        return service.admin_audit(token(request))
+
+    @app.get("/api/admin/events")
+    def admin_events(request: Request):
+        return service.admin_events(token(request))
+
+    @app.get("/api/admin/members")
+    def admin_members(request: Request):
+        return service.admin_members(token(request))
+
+    @app.patch("/api/admin/reports/{report_id}")
+    def handle_report(report_id: str, values: ReportDecision, request: Request):
+        service.handle_report(token(request), report_id, values)
+        return {"ok": True}
+
+    @app.post("/api/admin/reviews/{review_id}/remove")
+    def remove_review(review_id: str, values: GovernanceInput, request: Request):
+        service.remove_review(token(request), review_id, values)
+        return {"ok": True}
+
+    @app.post("/api/admin/options/{kind}", status_code=201)
+    def create_option(kind: str, values: OptionInput, request: Request):
+        return service.save_option(token(request), kind, values)
+
+    @app.patch("/api/admin/options/{kind}/{option_id}")
+    def edit_option(kind: str, option_id: str, values: OptionInput, request: Request):
+        return service.save_option(token(request), kind, values, option_id)
 
     @app.get("/api/health")
     def health():
@@ -175,11 +266,31 @@ def create_app(settings=None):
 
     @app.post("/api/events", status_code=201)
     def create_event(values: EventWrite, request: Request):
-        return {"id": service.save_event(token(request), values.values, values.publish)}
+        return service.save_event(token(request), values.values, values.publish)
 
     @app.put("/api/events/{event_id}")
     def edit_event(event_id: str, values: EventWrite, request: Request):
-        return {"id": service.save_event(token(request), values.values, values.publish, event_id)}
+        return service.save_event(token(request), values.values, values.publish, event_id)
+
+    @app.post("/api/events/{event_id}/delete-draft")
+    def delete_draft(event_id: str, values: ConfirmInput, request: Request):
+        service.delete_draft(token(request), event_id, values.confirmed)
+        return {"ok": True}
+
+    @app.post("/api/events/{event_id}/cancel")
+    def cancel_event(event_id: str, values: CancelEventInput, request: Request):
+        service.cancel_event(token(request), event_id, values)
+        return {"ok": True}
+
+    @app.post("/api/events/{event_id}/close-registration")
+    def close_registration(event_id: str, values: ConfirmInput, request: Request):
+        service.close_registration(token(request), event_id, values.confirmed)
+        return {"ok": True}
+
+    @app.post("/api/room-codes/check")
+    def check_room_code(values: RoomCheckInput, request: Request):
+        throttle(request, "room", 60)
+        return service.check_room_code(token(request), values.code, values.eventId)
 
     @app.post("/api/events/{event_id}/room-code")
     def change_room_code(event_id: str, values: RoomInput, request: Request):
@@ -224,6 +335,31 @@ def create_app(settings=None):
     def review(registration_id: str, values: ReviewInput, request: Request):
         return {"status": service.review(token(request), registration_id, values.decision, values.reason)}
 
+    @app.post("/api/registrations/{registration_id}/cancel")
+    def cancel_registration(registration_id: str, values: CancelRegistrationInput, request: Request):
+        return service.cancel_registration(token(request), registration_id, values)
+
+    @app.post("/api/cancellation-requests/{request_id}/review")
+    def review_cancel_request(request_id: str, values: CancelDecisionInput, request: Request):
+        return {"status": service.resolve_cancel_request(token(request), request_id, values)}
+
+    @app.post("/api/events/{event_id}/offers/preview")
+    def preview_offer_member(event_id: str, values: MemberLookupInput, request: Request):
+        throttle(request, "invite", 60)
+        return service.preview_offer_member(token(request), event_id, values.reference)
+
+    @app.post("/api/events/{event_id}/offers", status_code=201)
+    def create_manual_offer(event_id: str, values: ManualOfferInput, request: Request):
+        return service.create_manual_offer(token(request), event_id, values)
+
+    @app.post("/api/offers/{offer_id}/accept")
+    def accept_offer(offer_id: str, request: Request):
+        return {"status": service.respond_offer(token(request), offer_id, True)}
+
+    @app.post("/api/offers/{offer_id}/decline")
+    def decline_offer(offer_id: str, request: Request):
+        return {"status": service.respond_offer(token(request), offer_id, False)}
+
     @app.post("/api/events/{event_id}/check-in")
     def check_in_self(event_id: str, request: Request):
         return service.check_in_self(token(request), event_id)
@@ -257,6 +393,31 @@ def create_app(settings=None):
     @app.get("/api/notifications")
     def notifications(request: Request):
         return service.notifications(token(request))
+
+    @app.post("/api/admin/events/lookup")
+    def admin_event_lookup(values: MemberReference, request: Request):
+        return service.lookup_governance_event(token(request), values.reference)
+
+    @app.post("/api/admin/events/{event_id}/takedown")
+    def admin_takedown(event_id: str, values: GovernanceInput, request: Request):
+        service.take_down_event(token(request), event_id, values)
+        return {"ok": True}
+
+    @app.get("/api/admin/members/{user_id}/governance")
+    def admin_member_governance(user_id: str, request: Request):
+        return service.governance_member(token(request), user_id)
+
+    @app.post("/api/admin/members/{user_id}/prepare-suspension")
+    def admin_prepare(user_id: str, values: GovernanceInput, request: Request):
+        return service.prepare_owner_suspension(token(request), user_id, values)
+
+    @app.post("/api/admin/members/{user_id}/suspend")
+    def admin_suspend(user_id: str, values: GovernanceInput, request: Request):
+        return service.set_account_status(token(request), user_id, values, True)
+
+    @app.post("/api/admin/members/{user_id}/restore")
+    def admin_restore(user_id: str, values: GovernanceInput, request: Request):
+        return service.set_account_status(token(request), user_id, values, False)
 
     @app.post("/api/admin/members/lookup")
     def admin_lookup(values: MemberReference, request: Request):

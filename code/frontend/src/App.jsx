@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Bell,
+  Bookmark,
   CheckCircle2,
   Compass,
   KeyRound,
@@ -35,6 +36,7 @@ import {
   Explore,
   InvitationLink,
   EventDetail,
+  Favorites,
   Registrations,
   Notifications,
 } from "./pages/Explore.jsx";
@@ -42,7 +44,8 @@ import { Hosting, ManageEvent, EventEditor } from "./pages/Hosting.jsx";
 import { AuthPage, DemoTools } from "./pages/Account.jsx";
 import { SharingBoard } from "./pages/Board.jsx";
 import { createReadTracker } from "./notification-state.js";
-import { AdminMembers } from "./pages/AdminMembers.jsx";
+import { AdminReports, AdminOptions, AdminAudit, AdminPolls } from "./pages/Moderation.jsx";
+import { AdminEvents, AdminMembers } from "./pages/AdminMembers.jsx";
 import { Profile, PublicProfile } from "./pages/Profile.jsx";
 import { Polls, CreatePoll, PollDetail } from "./pages/Polls.jsx";
 
@@ -56,6 +59,7 @@ function Shell({ route, children }) {
   const navigation = [
     ["/", Compass, "探索活動"],
     ["/room", KeyRound, "輸入房間碼"],
+    ["/favorites", Bookmark, "我的收藏"],
     ["/registrations", Ticket, "我的報名"],
     ["/hosting", LayoutDashboard, "主辦工作台"],
     ["/notifications", Bell, "通知中心"],
@@ -63,7 +67,7 @@ function Shell({ route, children }) {
     ["/profile", UserRound, "我的 Profile"],
     ["/polls", LayoutDashboard, "時間調查"],
   ];
-  if (state.user?.verified && state.user?.active && state.user?.role === "ADMIN") navigation.push(["/admin/members", UserRound, "會員資料更正"]);
+  if (state.user?.verified && state.user?.active && state.user?.role === "ADMIN") navigation.push(["/admin/members", UserRound, "Admin功能"]);
   return (
     <div className="app-shell">
       <a
@@ -93,20 +97,14 @@ function Shell({ route, children }) {
         </div>
         <div className="sidebar-label">你的下一個好時光</div>
         <nav aria-label="主要導覽">
-          {navigation.map(([url, Icon, label]) => (
+          {navigation.map(([url, Icon, label]) => {
+            const isActive = url === "/" ? route === "/" : url.startsWith("/admin") ? route.startsWith("/admin") : route.startsWith(url);
+            return (
             <a
               key={url}
               href={`#${url}`}
-              className={
-                (url === "/" ? route === "/" : route.startsWith(url))
-                  ? "active"
-                  : ""
-              }
-              aria-current={
-                (url === "/" ? route === "/" : route.startsWith(url))
-                  ? "page"
-                  : undefined
-              }
+              className={isActive ? "active" : ""}
+              aria-current={isActive ? "page" : undefined}
             >
               <Icon size={19} strokeWidth={1.7} />
               {label}
@@ -114,7 +112,8 @@ function Shell({ route, children }) {
                 <span className="nav-count">{unread}</span>
               )}
             </a>
-          ))}
+            );
+          })}
         </nav>
         <a className="create-link" href="#/create">
           <Plus size={18} />
@@ -228,7 +227,7 @@ export default function App() {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setMessage(""), 4500);
   };
-  const refresh = async () => {
+  const refresh = async ({ quiet = false } = {}) => {
     const sequence = ++refreshSequence.current;
     const notificationVersion = ++notificationRequests.current;
     fullRequests.current++;
@@ -248,6 +247,7 @@ export default function App() {
       setFatal("");
     } catch (e) {
       if (sequence !== refreshSequence.current) return;
+      if (quiet) throw e;
       setFatal(e.message);
     } finally { fullRequests.current--; }
   };
@@ -286,9 +286,10 @@ export default function App() {
       profiles: "公開 Profile",
       polls: "時間調查",
       hosting: "主辦工作台",
+      favorites: "我的收藏",
       registrations: "我的報名",
       notifications: "通知中心",
-      admin: "會員資料更正",
+      admin: route.startsWith("/admin/reports") ? "檢舉處理" : route.startsWith("/admin/events") ? "活動管理" : route.startsWith("/admin/options") ? "分類與檢舉原因" : route.startsWith("/admin/audit") ? "操作稽核" : route.startsWith("/admin/polls") ? "調查聚合統計" : "會員資料更正",
       create: "發起活動",
       edit: "編輯活動",
       login: "登入",
@@ -388,7 +389,12 @@ export default function App() {
         <EventEditor id={path.split("/")[2]} />
       </RequireMember>
     );
+  else if (path === "/admin/reports") page = <RequireMember><AdminReports /></RequireMember>;
+  else if (path === "/admin/events") page = <RequireMember><AdminEvents /></RequireMember>;
+  else if (path === "/admin/options") page = <RequireMember><AdminOptions /></RequireMember>;
   else if (path === "/admin/members") page = <RequireMember><AdminMembers /></RequireMember>;
+  else if (path === "/admin/audit") page = <RequireMember><AdminAudit /></RequireMember>;
+  else if (path === "/admin/polls") page = <RequireMember><AdminPolls /></RequireMember>;
   else if (path === "/board") page = <SharingBoard />;
   else if (path === "/profile") page = <RequireMember><Profile /></RequireMember>;
   else if (path.startsWith("/profiles/")) page = <PublicProfile id={path.split("/")[2]} />;
@@ -405,6 +411,7 @@ export default function App() {
         <EnterRoom />
       </RequireMember>
     );
+  else if (path === "/favorites") page = <RequireMember><Favorites /></RequireMember>;
   else if (path === "/registrations")
     page = (
       <RequireMember>

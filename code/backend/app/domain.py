@@ -129,6 +129,11 @@ class RoomInput(Input):
     code: StrictStr
 
 
+class RoomCheckInput(Input):
+    code: StrictStr
+    eventId: StrictStr | None = None
+
+
 class EventWrite(Input):
     values: EventInput
     publish: StrictBool = False
@@ -243,10 +248,10 @@ def event_values(values, publish, allowed_categories):
 
 def event_status(event, at=None):
     at = at or now()
-    if not event["published_at"]:
-        return "DRAFT"
     if event["status"] in ("CANCELLED", "TAKEN_DOWN"):
         return event["status"]
+    if not event["published_at"]:
+        return "DRAFT"
     for column, status in (("end_at", "ENDED"), ("start_at", "ONGOING")):
         if at >= event[column]:
             return status

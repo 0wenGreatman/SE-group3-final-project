@@ -1,0 +1,340 @@
+"""F23/F24/F25 and FR-073 transactions on disposable real MySQL."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+import json
+import uuid
+import pytest
+from sqlalchemy import text
+from app.domain import now, Problem, EventWrite
+from app.governance import GovernanceInput, SuccessionInput
+from app.moderation import OptionInput, ReportDecision
+from test_api import app, client, fresh_rate_limits, post, login, create_event, form
+from test_governance import scalar, admin, VALUES
+
+
+@pytest.fixture(autouse=True)
+def active_accounts(app):
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE user SET account_status='ACTIVE',email_verified_at=NOW() WHERE user_id IN ('luffy','zoro','nami','sanji')"))
+
+
+def patch(client, path, data, expected=200):
+    response = client.patch('/api' + path, json=data)
+    assert response.status_code == expected, response.text
+    return response.json()
+
+
+def cohost(app, eid, member='zoro'):
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("INSERT INTO event_organizer VALUES (:id,:event,:member,'luffy',NOW(),NULL)"),
+                     dict(id=str(uuid.uuid4()), event=eid, member=member))
+
+
+def prepared(app, client):
+    eid = create_event(client)
+    cohost(app, eid)
+    admin(app, client)
+    post(client, '/admin/members/luffy/prepare-suspension', VALUES)
+    post(client, '/admin/members/luffy/suspend', VALUES)
+    return eid
+
+
+def report(client, eid, **extra):
+    return post(client, '/reports', {'eventId':eid, 'reasonId':'RR-001', 'explanation':'具體說明', **extra}, 201)['id']
+
+
+def review(app, client, visibility='PUBLIC'):
+    eid = create_event(client)
+    login(client, 'zoro')
+    rid = post(client, f'/events/{eid}/registrations', expected=201)['id']
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET visibility=:visibility,start_at=:start,end_at=:end,registration_end_at=:deadline WHERE event_id=:id"),
+                     dict(id=eid, visibility=visibility, start=now()-timedelta(hours=2), end=now()-timedelta(hours=1), deadline=now()-timedelta(hours=4)))
+        conn.execute(text("INSERT INTO check_in (checkin_id,registration_id,operator_id,method,checked_at) VALUES (:id,:rid,'zoro','SELF',NOW())"), dict(id=str(uuid.uuid4()), rid=rid))
+    return eid, post(client, f'/events/{eid}/reviews', {'rating': 5, 'text': '活動心得'}, 201)['id']
+
+
+def test_reports_visibility_validation_and_role(app, client):
+    eid = create_event(client)
+    post(client, '/auth/logout')
+    post(client, '/reports', dict(eventId=eid, reasonId='RR-001', explanation='說明'), 401)
+    login(client, 'sanji')
+    for values in ({}, dict(eventId=eid, reviewId='x'), dict(eventId=eid, explanation=' '),
+                   dict(eventId=eid, explanation='😀'*1001), dict(eventId=eid, reasonId='missing')):
+        post(client, '/reports', {'reasonId':'RR-001','explanation':'說明', **values}, 422)
+    case = report(client, eid, explanation='😀'*1000)
+    assert scalar(app, 'SELECT explanation FROM report WHERE report_id=:id', id=case) == '😀'*1000
+    assert client.get('/api/admin/reports').status_code == 403
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE event SET visibility='INVITATION_ONLY' WHERE event_id=:id"), dict(id=eid))
+    post(client, '/reports', dict(eventId=eid, reasonId='RR-001', explanation='說明'), 404)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE user SET email_verified_at=NULL WHERE user_id='sanji'"))
+    post(client, '/reports', dict(eventId=eid, reasonId='RR-001', explanation='說明'), 403)
+
+
+def test_case_closing_is_not_content_enforcement_and_full_history(app, client):
+    eid = create_event(client)
+    case = report(client, eid)
+    admin(app, client)
+    for values in ({'status':'INVALID'}, {'status':'CLOSED','result':'SUBSTANTIATED'},
+                   {'status':'CLOSED','result':'INVALID','note':'原因'}, {'status':'IN_PROGRESS','note':'字'*1001}):
+        patch(client, f'/admin/reports/{case}', values, 422)
+    patch(client, f'/admin/reports/{case}', dict(status='IN_PROGRESS',note='正在處理'))
+    patch(client, f'/admin/reports/{case}', dict(status='CLOSED',result='SUBSTANTIATED',note='😀'*1000))
+    rows = client.get('/api/admin/reports').json()['reports']
+    assert next(r for r in rows if r['id']==case)['note'] == '😀'*1000
+    assert scalar(app, "SELECT status FROM event WHERE event_id=:id", id=eid) != 'TAKEN_DOWN'
+    assert scalar(app, "SELECT account_status FROM user WHERE user_id='luffy'") == 'ACTIVE'
+    assert scalar(app, "SELECT COUNT(*) FROM audit_log WHERE target_id=:id AND action='HANDLE_REPORT'", id=case) == 2
+
+
+def test_private_review_report_and_admin_removal_history(app, client):
+    eid, review_id = review(app, client, 'PRIVATE_ROOM')
+    login(client, 'sanji')
+    response = post(client, '/reports', dict(reviewId=review_id,reasonId='RR-001',explanation='評論問題'), 201)
+    assert set(response) == {'id'}
+    post(client, '/reports', dict(reviewId=review_id,reasonId='RR-005',explanation='原因不適用'), 422)
+    post(client, f'/admin/reviews/{review_id}/remove', VALUES, 403)
+    admin(app, client)
+    post(client, f'/admin/reviews/{review_id}/remove', {**VALUES,'confirmed':False}, 422)
+    case = next(r for r in client.get('/api/admin/reports').json()['reports'] if r['id']==response['id'])
+    assert case['reviewId']==review_id and case['reviewRating']==5 and case['createdAt']
+    assert case['handledBy'] is None and case['handledAt'] is None
+    post(client, f'/admin/reviews/{review_id}/remove', VALUES)
+    post(client, f'/admin/reviews/{review_id}/remove', VALUES, 409)
+    assert scalar(app, 'SELECT delete_source FROM review WHERE review_id=:id', id=review_id) == 'ADMIN'
+    assert scalar(app, 'SELECT COUNT(*) FROM check_in c JOIN registration r USING(registration_id) WHERE r.event_id=:id', id=eid) == 1
+    login(client, 'zoro')
+    post(client, f'/events/{eid}/reviews', {'rating':5,'text':'再發'}, 403)
+    assert client.put(f'/api/reviews/{review_id}', json={'rating':5,'text':'修改'}).status_code == 409
+    post(client, '/reports', dict(reviewId=review_id,reasonId='RR-001',explanation='已刪'), 404)
+
+
+def test_options_dynamic_history_unique_and_validation(app, client):
+    eid = create_event(client)
+    post(client, '/admin/options/categories', dict(name='新選項'), 403)
+    admin(app, client)
+    for values in ({'name':' '}, {'name':'😀'*31}, {'name':'名稱','active':'true'}, {'name':'名稱','targets':['EVENT']}):
+        post(client, '/admin/options/categories', values, 422)
+    for values in ({'name':'原因','targets':[]}, {'name':'原因','targets':['WRONG']}):
+        post(client, '/admin/options/reasons', values, 422)
+    name = '動態分類' + uuid.uuid4().hex[:8]
+    key = post(client, '/admin/options/categories', dict(name=' '+name+' ',active=True), 201)['id']
+    patch(client, f'/admin/options/categories/{key}', dict(name=name+'改名',active=False))
+    post(client, '/admin/options/categories', dict(name=name+'改名'), 409)
+    assert any(c['id']==key and not c['active'] for c in client.get('/api/state').json()['options']['categories'])
+    assert scalar(app, "SELECT COUNT(*) FROM audit_log WHERE target_id=:id", id=key) == 2
+    patch(client, '/admin/options/categories/CAT-006', dict(name='戶外',active=False))
+    login(client)
+    values=form(); values['title']='舊分類保留'
+    response=client.put(f'/api/events/{eid}',json={'values':values,'publish':False})
+    assert response.status_code==200,response.text
+    post(client, '/events', {'values':form(),'publish':True}, 422)
+    admin(app, client)
+    patch(client, '/admin/options/categories/CAT-006', dict(name='戶外散步',active=True))
+    app.state.db.migrate()
+    assert scalar(app,"SELECT name FROM category WHERE category_id='CAT-006'") == '戶外散步'
+    assert scalar(app,"SELECT COUNT(*) FROM category WHERE name='戶外'") == 0
+    patch(client, '/admin/options/categories/CAT-006', dict(name='戶外',active=True))
+
+
+@pytest.mark.parametrize('phase',['DRAFT','SCHEDULED','OPEN','CLOSED','CHECKIN_OPEN','ONGOING'])
+def test_succession_reopens_original_phase_and_preserves_owner_history(app, client, phase):
+    eid=prepared(app, client)
+    at=now()
+    start=at+timedelta(days=2)
+    opening=at-timedelta(days=1)
+    deadline=start-timedelta(hours=2)
+    if phase=='SCHEDULED': opening=at+timedelta(hours=1)
+    if phase=='CLOSED': deadline=at-timedelta(hours=1)
+    if phase=='CHECKIN_OPEN': start=at+timedelta(minutes=15); deadline=at-timedelta(hours=2)
+    if phase=='ONGOING': start=at-timedelta(minutes=15); deadline=at-timedelta(hours=2)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text('UPDATE event SET start_at=:start,end_at=:end,registration_start_at=:opening,registration_end_at=:deadline WHERE event_id=:id'),
+                     dict(id=eid,start=start,end=start+timedelta(hours=2),opening=opening,deadline=deadline))
+        if phase=='DRAFT': conn.execute(text('UPDATE event SET published_at=NULL WHERE event_id=:id'), dict(id=eid))
+    before=scalar(app,'SELECT start_at FROM event WHERE event_id=:id',id=eid)
+    result=post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
+    assert result['status']==phase
+    assert scalar(app,'SELECT created_by FROM event WHERE event_id=:id',id=eid)=='luffy'
+    assert scalar(app,'SELECT start_at FROM event WHERE event_id=:id',id=eid)==before
+    assert scalar(app,"SELECT account_status FROM user WHERE user_id='luffy'")=='SUSPENDED'
+    assert scalar(app,'SELECT COUNT(*) FROM event_organizer WHERE event_id=:id AND removed_at IS NULL',id=eid)==0
+    assert scalar(app,'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id',id=eid)==1
+    assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已重新開啟'",id=eid)==2
+
+
+def test_reopen_failure_rollback_audit_and_race(app, client, monkeypatch):
+    eid=prepared(app,client)
+    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'sanji'},409)
+    service=app.state.service; token=client.cookies.get('joinpal_session')
+    def fail(*args,**kwargs): raise RuntimeError('injected')
+    original=service.notify
+    monkeypatch.setattr(service,'notify',fail)
+    with pytest.raises(RuntimeError): service.reopen_event(token,eid,SuccessionInput(**VALUES,successorId='zoro'))
+    assert scalar(app,'SELECT owner_id FROM event WHERE event_id=:id',id=eid)=='luffy'
+    assert scalar(app,'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id',id=eid)==0
+    assert scalar(app,"SELECT COUNT(*) FROM audit_log WHERE target_id=:id AND outcome='FAILED'",id=eid)==2
+    monkeypatch.setattr(service,'notify',original)
+    def attempt(_):
+        try: service.reopen_event(token,eid,SuccessionInput(**VALUES,successorId='zoro')); return 200
+        except Problem as e: return e.status
+    with ThreadPoolExecutor(max_workers=2) as pool: assert sorted(pool.map(attempt,range(2)))==[200,409]
+    assert scalar(app,'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id',id=eid)==1
+    evidence = json.loads(scalar(app,"SELECT after_state FROM audit_log WHERE target_id=:id AND outcome='FAILED' AND JSON_UNQUOTE(JSON_EXTRACT(after_state,'$.observedAfterFailure.owner_id'))='zoro' LIMIT 1",id=eid))
+    assert evidence['observedAfterFailure']['owner_id']=='zoro'
+    assert '原狀態' not in scalar(app,"SELECT summary FROM audit_log WHERE target_id=:id AND outcome='FAILED' LIMIT 1",id=eid)
+
+
+def test_handling_note_migration_and_audit_failure_rollback(app, client, monkeypatch):
+    eid=create_event(client); case=report(client,eid); admin(app,client)
+    assert app.state.db.engine.url.database.startswith('joinpal_test_')
+    with app.state.db.engine.begin() as conn: conn.execute(text('ALTER TABLE report DROP COLUMN handling_note'))
+    app.state.db.migrate()
+    patch(client,f'/admin/reports/{case}',dict(status='IN_PROGRESS',note='保留說明'))
+    app.state.db.migrate()
+    assert scalar(app,'SELECT handling_note FROM report WHERE report_id=:id',id=case)=='保留說明'
+    service=app.state.service; token=client.cookies.get('joinpal_session')
+    def fail(*args,**kwargs): raise RuntimeError('audit unavailable')
+    monkeypatch.setattr(service,'governance_audit',fail)
+    with pytest.raises(RuntimeError): service.handle_report(token,case,ReportDecision(status='CLOSED',result='SUBSTANTIATED',note='判定'))
+    assert scalar(app,'SELECT status FROM report WHERE report_id=:id',id=case)=='IN_PROGRESS'
+    name='回滾'+uuid.uuid4().hex[:10]
+    with pytest.raises(RuntimeError): service.save_option(token,'categories',OptionInput(name=name))
+    assert scalar(app,'SELECT COUNT(*) FROM category WHERE name=:name',name=name)==0
+
+
+@pytest.mark.parametrize('invalid',['ended','other_reason','inactive','unverified','not_cohost','registration','checkin','offer'])
+def test_reopen_rejects_ineligible_and_keeps_original(app,client,invalid):
+    eid=prepared(app,client)
+    with app.state.db.engine.begin() as conn:
+        if invalid=='ended': conn.execute(text('UPDATE event SET start_at=DATE_SUB(:at,INTERVAL 1 HOUR),end_at=:at,registration_start_at=DATE_SUB(:at,INTERVAL 2 DAY),registration_end_at=DATE_SUB(:at,INTERVAL 3 HOUR) WHERE event_id=:id'),dict(at=now(),id=eid))
+        if invalid=='other_reason': conn.execute(text("UPDATE event SET takedown_reason='OTHER_VIOLATION' WHERE event_id=:id"),dict(id=eid))
+        if invalid=='inactive': conn.execute(text("UPDATE user SET account_status='SUSPENDED' WHERE user_id='zoro'"))
+        if invalid=='unverified': conn.execute(text("UPDATE user SET email_verified_at=NULL WHERE user_id='zoro'"))
+        if invalid=='not_cohost': conn.execute(text('UPDATE event_organizer SET removed_at=NOW() WHERE event_id=:id'),dict(id=eid))
+        if invalid in ('registration','checkin','offer'):
+            rid=str(uuid.uuid4())
+            conn.execute(text("INSERT INTO registration (registration_id,event_id,user_id,status,registered_at) VALUES (:rid,:eid,'zoro',:status,NOW())"),dict(rid=rid,eid=eid,status='APPROVED' if invalid=='registration' else 'CANCELLED'))
+            if invalid=='checkin': conn.execute(text("INSERT INTO check_in (checkin_id,registration_id,operator_id,method,checked_at) VALUES (:id,:rid,'zoro','SELF',NOW())"),dict(id=str(uuid.uuid4()),rid=rid))
+            if invalid=='offer': conn.execute(text("INSERT INTO waitlist_offer (offer_id,event_id,invitee_id,registration_id,offer_type,status,issued_at,expires_at) VALUES (:id,:eid,'zoro',:rid,'WAITLIST','OFFERED',NOW(),:expires)"),dict(id=str(uuid.uuid4()),eid=eid,rid=rid,expires=now()+timedelta(hours=1)))
+    if invalid not in ('ended','other_reason'):
+        lookup=post(client,'/admin/events/lookup',{'reference':eid})
+        assert not any(c['id']=='zoro' for c in lookup['successors'])
+    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'},409)
+    assert scalar(app,'SELECT status FROM event WHERE event_id=:id',id=eid)=='TAKEN_DOWN'
+    assert scalar(app,'SELECT owner_id FROM event WHERE event_id=:id',id=eid)=='luffy'
+    assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已重新開啟'",id=eid)==0
+    assert scalar(app,"SELECT COUNT(*) FROM audit_log WHERE target_id=:id AND outcome='FAILED'",id=eid)==1
+
+
+def test_successor_permissions_and_early_close_preserved(app,client):
+    eid=create_event(client); cohost(app,eid)
+    post(client,f'/events/{eid}/close-registration',{'confirmed':True})
+    admin(app,client)
+    post(client,'/admin/members/luffy/prepare-suspension',VALUES)
+    post(client,'/admin/members/luffy/suspend',VALUES)
+    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
+    assert scalar(app,'SELECT status FROM event WHERE event_id=:id',id=eid)=='CLOSED'
+    login(client,'zoro')
+    values=form(); values['title']='接任後合法編輯'
+    response=client.put(f'/api/events/{eid}',json={'values':values,'publish':False})
+    assert response.status_code==200,response.text
+    post(client,f'/events/{eid}/close-registration',{'confirmed':True},403)
+    post(client,f'/events/{eid}/invitations',{'userId':'sanji'},403)
+    post(client,f'/events/{eid}/repeat',expected=201)
+    post(client,f'/events/{eid}/cancel',{'reason':'合法取消','confirmed':True})
+
+
+def test_reopen_settles_expired_offers_without_reviving_qualifications(app,client):
+    eid=create_event(client,capacity=1); cohost(app,eid)
+    login(client,'sanji'); rid=post(client,f'/events/{eid}/registrations',expected=201)['id']
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("UPDATE registration SET status='WAITLISTED' WHERE registration_id=:id"),dict(id=rid))
+        conn.execute(text("INSERT INTO waitlist_offer (offer_id,event_id,invitee_id,registration_id,offer_type,status,issued_at,expires_at) VALUES (:id,:eid,'sanji',:rid,'WAITLIST','OFFERED',:issued,:expires)"),
+                     dict(id=str(uuid.uuid4()),eid=eid,rid=rid,issued=now()-timedelta(hours=13),expires=now()-timedelta(hours=1)))
+    admin(app,client); post(client,'/admin/members/luffy/prepare-suspension',VALUES); post(client,'/admin/members/luffy/suspend',VALUES)
+    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
+    assert scalar(app,'SELECT status FROM registration WHERE registration_id=:id',id=rid)=='CANCELLED'
+    assert scalar(app,'SELECT closed_result FROM registration WHERE registration_id=:id',id=rid)=='OFFER_EXPIRED'
+    assert scalar(app,"SELECT COUNT(*) FROM waitlist_offer WHERE event_id=:id AND status='OFFERED'",id=eid)==0
+    assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND user_id='sanji' AND title='活動已重新開啟'",id=eid)==0
+
+
+def test_review_audit_failure_and_reason_disable_rollback(app,client,monkeypatch):
+    eid,review_id=review(app,client)
+    admin(app,client)
+    reason_id=post(client,'/admin/options/reasons',dict(name='單次原因'+uuid.uuid4().hex[:6],targets=['REVIEW']),201)['id']
+    patch(client,f'/admin/options/reasons/{reason_id}',dict(name='停用原因'+uuid.uuid4().hex[:6],targets=['REVIEW'],active=False))
+    post(client,'/reports',dict(reviewId=review_id,reasonId=reason_id,explanation='不可新選停用原因'),422)
+    service=app.state.service;token=client.cookies.get('joinpal_session')
+    def fail(*args,**kwargs): raise RuntimeError('audit unavailable')
+    monkeypatch.setattr(service,'governance_audit',fail)
+    with pytest.raises(RuntimeError): service.remove_review(token,review_id,GovernanceInput(**VALUES))
+    assert scalar(app,'SELECT delete_source FROM review WHERE review_id=:id',id=review_id)=='NONE'
+
+
+def test_successor_cannot_extend_deadline_or_delete_inherited_draft(app,client):
+    eid=prepared(app,client)
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text('UPDATE event SET registration_end_at=DATE_SUB(registration_end_at,INTERVAL 30 MINUTE) WHERE event_id=:id'),dict(id=eid))
+    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
+    login(client,'zoro')
+    values=form()
+    values['regEndAt']=(now()+timedelta(days=10)).replace(hour=7,minute=30,second=0).strftime('%Y-%m-%dT%H:%M')
+    response=client.put(f'/api/events/{eid}',json={'values':values,'publish':False})
+    assert response.status_code==400,response.text
+    with app.state.db.engine.begin() as conn: conn.execute(text("UPDATE event SET published_at=NULL,status='DRAFT' WHERE event_id=:id"),dict(id=eid))
+    post(client,f'/events/{eid}/delete-draft',{'confirmed':True},403)
+
+
+def test_admin_workspace_lists_reviews_events_members_and_audit(app, client):
+    for path in ('/api/admin/events', '/api/admin/members', '/api/admin/audit'):
+        post(client, '/auth/logout')
+        assert client.get(path).status_code == 401
+        login(client, 'luffy')
+        assert client.get(path).status_code == 403
+
+    eid, review_id = review(app, client)
+    admin(app, client)
+
+    before_reports = client.get('/api/admin/reports')
+    assert before_reports.status_code == 200, before_reports.text
+    before_body = before_reports.json()
+    assert any(r['id'] == review_id and r['eventId'] == eid and r['rating'] == 5 and r['text'] == '活動心得' for r in before_body['activeReviews'])
+    assert all(r['id'] != review_id for r in before_body['deletedReviews'])
+
+    post(client, f'/admin/reviews/{review_id}/remove', {**VALUES, 'confirmed': True})
+
+    after_reports = client.get('/api/admin/reports')
+    assert after_reports.status_code == 200, after_reports.text
+    after_body = after_reports.json()
+    assert all(r['id'] != review_id for r in after_body['activeReviews'])
+    deleted = next(r for r in after_body['deletedReviews'] if r['id'] == review_id)
+    assert deleted['deleteSource'] == 'ADMIN'
+    assert deleted['deleteReason'] == VALUES['reason']
+    assert deleted['deletedAt'] is not None
+
+    events_res = client.get('/api/admin/events')
+    assert events_res.status_code == 200, events_res.text
+    event_item = next(e for e in events_res.json()['events'] if e['id'] == eid)
+    assert {'id', 'title', 'ownerId', 'status', 'published', 'endAt', 'ownerNickname', 'takedownReason'} <= set(event_item)
+
+    members_res = client.get('/api/admin/members')
+    assert members_res.status_code == 200, members_res.text
+    members = members_res.json()['members']
+    assert any(m['id'] == 'luffy' for m in members)
+    for member in members:
+        assert {'id', 'nickname', 'email', 'status', 'verified', 'role', 'gender', 'birthday'} <= set(member)
+        assert 'password_hash' not in member and 'passwordHash' not in member
+
+    audit_res = client.get('/api/admin/audit')
+    assert audit_res.status_code == 200, audit_res.text
+    logs = audit_res.json()['logs']
+    entry = next(l for l in logs if l['targetType'] == 'REVIEW' and l['targetId'] == review_id and l['action'] == 'REMOVE_REVIEW')
+    assert entry['outcome'] == 'SUCCESS'
+    assert entry['summary'] == VALUES['reason']
+    assert entry['occurredAt'] is not None
+
+
