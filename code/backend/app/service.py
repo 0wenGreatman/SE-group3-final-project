@@ -620,6 +620,7 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
                 if data["registration_end_at"] != existing["registration_end_at"]:
                     require(user["user_id"] == existing["owner_id"] == existing["created_by"] and event_status(existing) == "OPEN"
                             and data["registration_end_at"] > existing["registration_end_at"], "僅主辦可在報名中延後截止，不得縮短")
+                self.settle_event(conn, existing)  # An offer that just expired no longer holds a seat (BR-022).
                 require(data["capacity"] is None or data["capacity"] >= self.approved_count(conn, event_id) + self.reserved_count(conn, event_id), "人數上限不可低於已核准與保留名額")
                 if any(data[k] != existing[k] for k in ("location", "region")):
                     registrations = self.t("registration")
@@ -658,6 +659,9 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
             event = self.event_locked(conn, event_id)
+            # Settle passed deadlines first: an offer that just expired must go to the next waitlisted
+            # registration, not to a newcomer who arrives before the background sweep (BR-020～022).
+            self.settle_event(conn, event)
             require(self.has_access(conn, user, event), "找不到活動", 404)
             require(event_status(event) == "OPEN", "目前不在報名期間")
             require(user["user_id"] not in self.host_ids(conn, event), "主辦團隊不能報名自己管理的活動", 403)
@@ -689,6 +693,7 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
             event_id = conn.scalar(select(table.c.event_id).where(table.c.registration_id == registration_id))
             require(event_id, "找不到報名紀錄", 404)
             event = self.event_locked(conn, event_id)
+            self.settle_event(conn, event)  # Same as apply(): expired offers pass to the waitlist before this review takes a seat.
             require(self.has_access(conn, user, event), "找不到報名紀錄", 404)
             require(user["user_id"] in self.host_ids(conn, event), "你沒有此活動的管理權限", 403)
             require(can_review(event), "簽到已開啟或活動無法審核")

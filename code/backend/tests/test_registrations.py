@@ -261,6 +261,43 @@ def test_expired_offer_leaves_the_waitlist_and_offers_the_next(app, client, cloc
     assert open_offer(client, event_id)["registrationId"] == sanji
 
 
+
+def test_newcomer_cannot_take_a_seat_whose_offer_just_expired(app, client, clock):
+    # Before the background sweep notices B's expired offer, a new applicant must not jump ahead of C (BR-020～022).
+    event_id, seat, nami, sanji = full_event(client)
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(days=3))
+    cancel(client, seat)
+    clock[0] = start - timedelta(days=3) + timedelta(hours=12)
+    login(client, "zoro")  # A cancelled, so zoro now applies as a newcomer; logging in does not sweep.
+    newcomer = post(client, f"/events/{event_id}/registrations", expected=201)
+    assert newcomer["status"] == "WAITLISTED"
+    assert tuple(registration_row(app, nami)) == ("CANCELLED", "OFFER_EXPIRED")
+    login(client, "sanji")
+    assert open_offer(client, event_id)["registrationId"] == sanji
+
+
+def test_review_cannot_take_a_seat_whose_offer_just_expired(app, client, clock):
+    event_id = create_event(client, "MANUAL", capacity=1)
+    seat, nami, sanji = (registered(client, event_id, who) for who in ("zoro", "nami", "sanji"))
+    login(client)
+    assert [post(client, f"/registrations/{r}/review", {"decision": "APPROVED"})["status"] for r in (seat, nami, sanji)] == [
+        "APPROVED", "WAITLISTED", "WAITLISTED"]
+    with client.app.state.db.engine.begin() as conn:
+        for offset, rid in enumerate((seat, nami, sanji)):
+            conn.execute(text("UPDATE registration SET registered_at = registered_at - INTERVAL :s SECOND WHERE registration_id=:id"),
+                         {"s": 10 - offset, "id": rid})
+    start = start_of(app, event_id)
+    travel(client, clock, start - timedelta(days=3))
+    cancel(client, seat)
+    pending = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    clock[0] = start - timedelta(days=3) + timedelta(hours=12)
+    login(client)
+    assert post(client, f"/registrations/{pending}/review", {"decision": "APPROVED"})["status"] == "WAITLISTED"
+    assert tuple(registration_row(app, nami)) == ("CANCELLED", "OFFER_EXPIRED")
+    login(client, "sanji")
+    assert open_offer(client, event_id)["registrationId"] == sanji
+
 def test_pending_registrations_are_skipped(app, client, clock):
     event_id = create_event(client, "MANUAL", capacity=1)
     seat = registered(client, event_id)
