@@ -1,0 +1,42 @@
+erDiagram
+    direction TB
+
+    CATEGORY {
+        string category_id PK
+    }
+
+    EVENT {
+        string event_id PK
+    }
+
+    EVENT_CATEGORY {
+        string event_id PK, FK "複合主鍵的一部分"
+        string category_id PK, FK "複合主鍵的一部分"
+    }
+
+    ROOM_ACCESS {
+        string access_id PK
+    }
+
+    ROOM_CODE {
+        string code PK
+    }
+
+    TIME_POLL {
+        string poll_id PK
+    }
+
+    USER {
+        string user_id PK
+    }
+
+    USER ||..o{ EVENT : creates
+    USER ||..o{ EVENT : owns
+    EVENT |o..o{ EVENT : repeats_from
+    TIME_POLL |o..o{ EVENT : sources_drafts
+    EVENT ||--o{ EVENT_CATEGORY : classified_by
+    CATEGORY ||--o{ EVENT_CATEGORY : labels
+    EVENT |o..o{ ROOM_CODE : event_target
+    TIME_POLL |o..o{ ROOM_CODE : poll_target
+    ROOM_CODE ||..o{ ROOM_ACCESS : validated_as
+    USER ||..o{ ROOM_ACCESS : validates

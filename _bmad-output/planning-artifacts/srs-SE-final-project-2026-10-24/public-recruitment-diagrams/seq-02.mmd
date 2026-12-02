@@ -1,0 +1,39 @@
+sequenceDiagram
+    autonumber
+    actor U as 帳號持有人
+    participant UI as AuthPage
+    participant A as Adapter／FastAPI
+    participant S as Service
+    participant DB as MySQL
+    participant W as 內部 Mail Worker
+    participant M as 外部 SMTP／Gmail
+    opt 申請重寄
+        U->>UI: 填 Email 並送出
+        UI->>A: POST verification-email
+        A->>S: request_mail(email, VERIFY)
+        S->>DB: 限流；BEGIN；鎖 user
+        S->>DB: 符合條件才撤銷舊鏈、建新鏈及 outbox；COMMIT
+        S-->>UI: 經 API 回一致申請訊息
+    end
+    W->>DB: 交易鎖定可重試 outbox
+    W->>M: SMTP send_message 或 send_gmail
+    alt 投遞成功
+        W->>DB: 寫 sent_at；清除信文；COMMIT
+        M-->>U: 收到驗證連結
+    else 投遞失敗
+        W->>DB: attempts 加一；保留信文；COMMIT
+        Note over W,DB: 後續輪詢重試，最多 20 次
+    end
+    U->>UI: 開啟連結並按確認
+    UI->>A: POST verify(token)
+    A->>S: consume(token)
+    S->>DB: BEGIN；鎖 user，再鎖驗證鏈
+    S->>S: 驗未使用、未到期、目前 Email、REGISTRATION 用途
+    alt 有效
+        S->>DB: 更新 email_verified_at、used_at；COMMIT
+        A-->>UI: 成功；UI 刷新 snapshot
+        UI-->>U: 信箱驗證完成
+    else 無效／重用／到期
+        S->>DB: ROLLBACK
+        A-->>UI: Problem 錯誤
+    end

@@ -1,0 +1,29 @@
+flowchart LR
+    subgraph L1["使用者"]
+        A([開始]) --> B[填寫註冊資料]
+        H[開啟信件連結並確認]
+        K[登入／繼續原 Session]
+        Z([可執行有效會員操作])
+    end
+    subgraph L2["React／HTTP Adapter"]
+        C[POST register]
+        I[POST verify]
+        L[刷新 snapshot 與會員狀態]
+        E1[顯示欄位或連結錯誤]
+    end
+    subgraph L3["FastAPI／Service／MySQL"]
+        D{欄位、18 歲、Email 唯一？}
+        E[交易：建立帳號、驗證鏈、Session、outbox]
+        J{驗證鏈合法且未到期／未使用？}
+        J2[交易：驗證帳號並消耗 token]
+    end
+    subgraph L4["內部背景 worker／外部寄信服務"]
+        F[worker 取已提交 outbox]
+        G[SMTP／Gmail 投遞]
+    end
+    B --> C --> D
+    D -->|否| E1
+    D -->|是| E --> F --> G --> H
+    H --> I --> J
+    J -->|否| E1
+    J -->|是| J2 --> L --> K --> Z

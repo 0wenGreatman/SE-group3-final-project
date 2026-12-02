@@ -1,0 +1,33 @@
+sequenceDiagram
+    autonumber
+    actor U as 有效會員
+    participant UI as EventDetail
+    participant A as HTTP Adapter／FastAPI
+    participant S as Service
+    participant D as domain.py
+    participant DB as MySQL
+    U->>UI: 確認報名／加入候補
+    UI->>A: POST /api/events/id/registrations
+    A->>S: apply(token, event_id)
+    S->>DB: BEGIN；current(verified=True)
+    S->>DB: SELECT event FOR UPDATE
+    S->>D: event_status(event)
+    D-->>S: 必須 OPEN
+    S->>S: 要求 PUBLIC；本人不是 Owner／共辦
+    S->>DB: 檢查同人同場無 ACTIVE 報名
+    alt MANUAL
+        S->>S: status=PENDING；不占名額
+    else AUTO
+        S->>DB: COUNT APPROVED ＋有效保留名額
+        alt 占用小於 capacity
+            S->>S: status=APPROVED
+        else 已滿
+            S->>S: status=WAITLISTED
+        end
+    end
+    S->>DB: INSERT registration，保留原始 registered_at
+    S->>DB: INSERT 本人及 Owner 通知；COMMIT
+    S-->>UI: id 與 status
+    UI->>A: GET state 刷新
+    UI-->>U: 顯示核准／待審／候補與最新資料
+    Note over S,DB: 重複、超時、越權或 SQL 失敗：回滾，不建立成功通知

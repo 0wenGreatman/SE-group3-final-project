@@ -1,0 +1,38 @@
+flowchart LR
+    %% 矩形＝實體；菱形＝關聯；膠囊形＝主鍵屬性
+    %% 線段上的基數沿用原圖的實體端讀法
+
+    CANCELLATION_REQUEST["CANCELLATION_REQUEST"]
+    EVENT["EVENT"]
+    INVITATION["INVITATION"]
+    REGISTRATION["REGISTRATION"]
+    USER["USER"]
+    WAITLIST_OFFER["WAITLIST_OFFER"]
+
+    %% 主鍵屬性；同一實體若有兩個主鍵欄位，兩者共同組成主鍵
+    CANCELLATION_REQUEST --- PK_CANCELLATION_REQUEST_request_id(["request_id"]):::pk
+    EVENT --- PK_EVENT_event_id(["event_id"]):::pk
+    INVITATION --- PK_INVITATION_invitation_id(["invitation_id"]):::pk
+    REGISTRATION --- PK_REGISTRATION_registration_id(["registration_id"]):::pk
+    USER --- PK_USER_user_id(["user_id"]):::pk
+    WAITLIST_OFFER --- PK_WAITLIST_OFFER_offer_id(["offer_id"]):::pk
+
+    %% 關聯與基數
+    EVENT ---|"1"| R01{"restricts_access"} ---|"0..N"| INVITATION
+    USER ---|"1"| R02{"receives"} ---|"0..N"| INVITATION
+    USER ---|"1"| R03{"issues"} ---|"0..N"| INVITATION
+    EVENT ---|"1"| R04{"receives"} ---|"0..N"| REGISTRATION
+    USER ---|"1"| R05{"applies"} ---|"0..N"| REGISTRATION
+    USER ---|"0..1"| R06{"reviews"} ---|"0..N"| REGISTRATION
+    INVITATION ---|"0..1"| R07{"authorizes"} ---|"0..N"| REGISTRATION
+    REGISTRATION ---|"1"| R08{"requests_cancellation"} ---|"0..1"| CANCELLATION_REQUEST
+    USER ---|"0..1"| R09{"resolves"} ---|"0..N"| CANCELLATION_REQUEST
+    EVENT ---|"1"| R10{"reserves_capacity"} ---|"0..N"| WAITLIST_OFFER
+    USER ---|"1"| R11{"receives"} ---|"0..N"| WAITLIST_OFFER
+    USER ---|"0..1"| R12{"manually_issues"} ---|"0..N"| WAITLIST_OFFER
+    REGISTRATION ---|"0..1"| R13{"links_application"} ---|"0..N"| WAITLIST_OFFER
+
+    classDef default fill:#ffffff,stroke:#333333,color:#111111;
+    classDef entity fill:#f3f3f3,stroke:#333333,color:#111111;
+    classDef pk fill:#ffffff,stroke:#333333,color:#111111,text-decoration:underline;
+    class CANCELLATION_REQUEST,EVENT,INVITATION,REGISTRATION,USER,WAITLIST_OFFER entity;

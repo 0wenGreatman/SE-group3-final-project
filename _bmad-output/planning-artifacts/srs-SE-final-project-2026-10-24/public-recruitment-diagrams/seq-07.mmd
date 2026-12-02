@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    actor U as 有效會員／主辦團隊
+    participant UI as EventEditor
+    participant A as HTTP Adapter／FastAPI
+    participant S as Service
+    participant D as domain.py
+    participant DB as MySQL
+    U->>UI: 發布活動
+    UI->>A: POST 新活動或 PUT 既有草稿，publish=true
+    A->>S: save_event(token, values, true, event_id)
+    S->>DB: BEGIN；驗有效會員
+    opt 已有草稿
+        S->>DB: 鎖活動列並查主辦團隊
+        S->>S: 驗管理權
+    end
+    S->>DB: 查合法分類
+    S->>D: event_values：完整必填、時間順序、分類、容量
+    D-->>S: 可發布資料
+    S->>S: 要求 registration_end_at 大於現在
+    S->>DB: 寫活動、published_at、status=SCHEDULED 與分類；COMMIT
+    S-->>UI: event_id
+    UI->>A: GET state 刷新
+    A->>S: snapshot()
+    S->>D: event_status(event, now)
+    D-->>S: 依時間推導 SCHEDULED／OPEN
+    S-->>UI: 經 API 回傳活動快照
+    UI-->>U: 顯示公開活動詳情

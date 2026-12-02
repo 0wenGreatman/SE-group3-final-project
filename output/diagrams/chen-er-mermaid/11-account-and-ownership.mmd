@@ -1,0 +1,36 @@
+flowchart LR
+    %% 矩形＝實體；菱形＝關聯；膠囊形＝主鍵屬性
+    %% 線段上的基數沿用原圖的實體端讀法
+
+    EMAIL_VERIFICATION["EMAIL_VERIFICATION"]
+    EVENT["EVENT"]
+    EVENT_ORGANIZER["EVENT_ORGANIZER"]
+    OWNERSHIP_TRANSFER["OWNERSHIP_TRANSFER"]
+    PASSWORD_RESET["PASSWORD_RESET"]
+    USER["USER"]
+
+    %% 主鍵屬性；同一實體若有兩個主鍵欄位，兩者共同組成主鍵
+    EMAIL_VERIFICATION --- PK_EMAIL_VERIFICATION_verification_id(["verification_id"]):::pk
+    EVENT --- PK_EVENT_event_id(["event_id"]):::pk
+    EVENT_ORGANIZER --- PK_EVENT_ORGANIZER_organizer_id(["organizer_id"]):::pk
+    OWNERSHIP_TRANSFER --- PK_OWNERSHIP_TRANSFER_transfer_id(["transfer_id"]):::pk
+    PASSWORD_RESET --- PK_PASSWORD_RESET_reset_id(["reset_id"]):::pk
+    USER --- PK_USER_user_id(["user_id"]):::pk
+
+    %% 關聯與基數
+    USER ---|"1"| R01{"verifies"} ---|"0..N"| EMAIL_VERIFICATION
+    USER ---|"1"| R02{"resets_password"} ---|"0..N"| PASSWORD_RESET
+    USER ---|"1"| R03{"creates"} ---|"0..N"| EVENT
+    USER ---|"1"| R04{"owns"} ---|"0..N"| EVENT
+    EVENT ---|"1"| R05{"has_coorganizers"} ---|"0..N"| EVENT_ORGANIZER
+    USER ---|"1"| R06{"is_coorganizer"} ---|"0..N"| EVENT_ORGANIZER
+    USER ---|"1"| R07{"assigns"} ---|"0..N"| EVENT_ORGANIZER
+    EVENT ---|"1"| R08{"records"} ---|"0..N"| OWNERSHIP_TRANSFER
+    USER ---|"1"| R09{"previous_owner"} ---|"0..N"| OWNERSHIP_TRANSFER
+    USER ---|"1"| R10{"next_owner"} ---|"0..N"| OWNERSHIP_TRANSFER
+    USER ---|"1"| R11{"admin_operator"} ---|"0..N"| OWNERSHIP_TRANSFER
+
+    classDef default fill:#ffffff,stroke:#333333,color:#111111;
+    classDef entity fill:#f3f3f3,stroke:#333333,color:#111111;
+    classDef pk fill:#ffffff,stroke:#333333,color:#111111,text-decoration:underline;
+    class EMAIL_VERIFICATION,EVENT,EVENT_ORGANIZER,OWNERSHIP_TRANSFER,PASSWORD_RESET,USER entity;

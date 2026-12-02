@@ -1,0 +1,17 @@
+flowchart LR
+    G["«actor» 訪客"]
+    H["«actor» 帳號持有人"]
+    M["«external actor» Email 服務"]
+    subgraph SYS["JoinPal：帳號與身分"]
+        U01(["PA-UC-01 註冊帳號"])
+        U02(["PA-UC-02 驗證 Email／重寄"])
+        U03(["PA-UC-03 登入／登出"])
+        U04(["PA-UC-04 忘記密碼與重設"])
+    end
+    G --- U01
+    H --- U02
+    H --- U03
+    H --- U04
+    M --- U01
+    M --- U02
+    M --- U04

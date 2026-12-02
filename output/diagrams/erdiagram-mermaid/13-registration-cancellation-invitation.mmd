@@ -1,0 +1,40 @@
+erDiagram
+    direction TB
+
+    CANCELLATION_REQUEST {
+        string request_id PK
+    }
+
+    EVENT {
+        string event_id PK
+    }
+
+    INVITATION {
+        string invitation_id PK
+    }
+
+    REGISTRATION {
+        string registration_id PK
+    }
+
+    USER {
+        string user_id PK
+    }
+
+    WAITLIST_OFFER {
+        string offer_id PK
+    }
+
+    EVENT ||..o{ INVITATION : restricts_access
+    USER ||..o{ INVITATION : receives
+    USER ||..o{ INVITATION : issues
+    EVENT ||..o{ REGISTRATION : receives
+    USER ||..o{ REGISTRATION : applies
+    USER |o..o{ REGISTRATION : reviews
+    INVITATION |o..o{ REGISTRATION : authorizes
+    REGISTRATION ||..o| CANCELLATION_REQUEST : requests_cancellation
+    USER |o..o{ CANCELLATION_REQUEST : resolves
+    EVENT ||..o{ WAITLIST_OFFER : reserves_capacity
+    USER ||..o{ WAITLIST_OFFER : receives
+    USER |o..o{ WAITLIST_OFFER : manually_issues
+    REGISTRATION |o..o{ WAITLIST_OFFER : links_application

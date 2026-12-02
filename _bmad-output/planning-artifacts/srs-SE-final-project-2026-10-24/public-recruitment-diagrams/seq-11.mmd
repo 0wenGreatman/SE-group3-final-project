@@ -1,0 +1,30 @@
+sequenceDiagram
+    autonumber
+    actor H as 主辦團隊
+    participant UI as ManageEvent
+    participant A as HTTP Adapter／FastAPI
+    participant S as Service
+    participant DB as MySQL
+    H->>UI: 核准或拒絕待審者
+    opt 拒絕
+        UI->>UI: 原因須 1～500 字
+    end
+    UI->>A: POST registrations/id/review
+    A->>S: review(token, id, decision, reason)
+    S->>S: 驗 decision 與拒絕原因
+    S->>DB: BEGIN；驗有效會員；找 event_id
+    S->>DB: 鎖活動列
+    S->>S: 驗主辦權與開始前 30 分鐘時窗
+    S->>DB: SELECT registration FOR UPDATE
+    S->>S: 必須仍為 PENDING
+    alt 拒絕
+        S->>S: status=REJECTED；保留原因
+    else 核准
+        S->>DB: 重查 APPROVED＋有效保留名額
+        S->>S: 有容量 APPROVED；否則 WAITLISTED
+    end
+    S->>DB: 更新狀態、原因、reviewed_by、reviewed_at
+    S->>DB: INSERT 報名者結果通知；COMMIT
+    S-->>UI: status；成功後刷新 snapshot
+    UI-->>H: 審核完成
+    Note over S,DB: 報名截止不等於審核截止；重送同筆已處理申請回 409
