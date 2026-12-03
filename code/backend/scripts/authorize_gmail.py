@@ -68,8 +68,12 @@ def save_credentials(destination, data):
             json.dump(data, stream)
             stream.flush()
             os.fsync(stream.fileno())
-        # Hard-link creation fails if another process created destination during consent.
-        os.link(temporary, destination)
+        # Both operations fail if another process published the destination first.
+        # Windows rename preserves the secured file's ACL within the same directory.
+        if os.name == "nt":
+            os.rename(temporary, destination)
+        else:
+            os.link(temporary, destination)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
