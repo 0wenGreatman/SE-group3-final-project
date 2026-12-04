@@ -270,7 +270,7 @@ def create_app(settings=None):
 
     @app.put("/api/events/{event_id}")
     def edit_event(event_id: str, values: EventWrite, request: Request):
-        return service.save_event(token(request), values.values, values.publish, event_id)
+        return service.save_event(token(request), values.values, values.publish, event_id, values.version)
 
     @app.post("/api/events/{event_id}/delete-draft")
     def delete_draft(event_id: str, values: ConfirmInput, request: Request):

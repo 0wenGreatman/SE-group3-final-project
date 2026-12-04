@@ -598,7 +598,7 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
         conn.execute(self.t("notification").insert().values(notification_id=uid(), user_id=user_id, event_id=event_id,
                      title=title, body=body, source_event_key=source, created_at=now()))
 
-    def save_event(self, token, values, publish, event_id=None):
+    def save_event(self, token, values, publish, event_id=None, version=None):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
             existing = self.event_locked(conn, event_id) if event_id else None
@@ -609,6 +609,13 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
                 require(user["user_id"] in self.host_ids(conn, existing), "你沒有此活動的管理權限", 403)
                 require(existing["status"] != "TAKEN_DOWN", "已下架活動不能編輯或發布", 409)
                 require(not existing["published_at"] or can_review(existing), "已超過可編輯時間或活動無法編輯")
+                # Optimistic lock: a host who saves a copy loaded before someone else's save must reload first,
+                # so a stale form cannot quietly put back what the other host changed.
+                # fields.version tells the editor to offer reloading the latest content.
+                if version is None:
+                    raise Problem("活動內容可能已更新，請重新整理頁面後再儲存。", 409, {"version": "missing"})
+                if version != existing["version"]:
+                    raise Problem("活動已被其他主辦成員修改，請重新確認後再儲存。", 409, {"version": "stale"})
                 # Already published, unchanged inactive categories may be retained.
                 if existing["published_at"]:
                     allowed += conn.scalars(select(links.c.category_id).where(links.c.event_id == event_id)).all()
@@ -631,7 +638,7 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
                 require(data["registration_end_at"] > now(), "報名截止已過，請更新日期後再發布")
                 data.update(published_at=now(), status="SCHEDULED")
             if existing:
-                conn.execute(table.update().where(table.c.event_id == event_id).values(**data))
+                conn.execute(table.update().where(table.c.event_id == event_id).values(**data, version=existing["version"] + 1))
                 conn.execute(links.delete().where(links.c.event_id == event_id))
             else:
                 event_id = uid()
@@ -653,7 +660,7 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
                     # sees an invitation to a public event. Invitees were never told, so nobody is notified.
                     conn.execute(invitations.update().where(invitations.c.event_id == event_id, invitations.c.status.in_(LIVE_INVITATION))
                                  .values(status="REVOKED", revoked_at=now()))
-            return dict(id=event_id, roomCodeTaken=code_taken)
+            return dict(id=event_id, roomCodeTaken=code_taken, version=existing["version"] + 1 if existing else 1)
 
     def apply(self, token, event_id):
         with self.db.engine.begin() as conn:
@@ -826,6 +833,7 @@ class Service(EngagementService, CohostService, ModerationService, GovernanceSer
                          cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "", approvedCount=counts.get(e["event_id"], 0),
                          roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in listed else None,
                          sourcePollId=e["source_poll_id"] if e["event_id"] in managed else None,
+                         version=e["version"] if e["event_id"] in managed else None,
                          categories=[c["category_id"] for c in links if c["event_id"] == e["event_id"]],
                          cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
                          art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],
