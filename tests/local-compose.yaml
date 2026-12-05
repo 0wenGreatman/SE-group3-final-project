@@ -1,0 +1,23 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Start through tests/run_local.py}
+      MYSQL_ROOT_HOST: "%"
+      MYSQL_DATABASE: joinpal
+    ports:
+      - "127.0.0.1:${JOINPAL_TEST_MYSQL_PORT}:3306"
+    tmpfs:
+      - /var/lib/mysql
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--default-time-zone=+08:00"]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysql --protocol=tcp -h 127.0.0.1 -u root -Nse 'SELECT 1'"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:${JOINPAL_TEST_SMTP_PORT}:1025"
+      - "127.0.0.1:${JOINPAL_TEST_MAILPIT_PORT}:8025"

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../playwright.js";
 
 async function fixture(page) {
   const day = 86400000;

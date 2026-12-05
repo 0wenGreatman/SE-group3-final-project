@@ -1,9 +1,10 @@
-import { defineConfig } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "./playwright.js";
 
 // A dedicated local frontend and mocked /api prevent browser regressions from
 // touching development/production databases, SMTP, or the user's browser.
 export default defineConfig({
-  testDir: "./tests/browser",
+  testDir: "./browser",
   fullyParallel: true,
   workers: 2,
   timeout: 30000,
@@ -20,6 +21,7 @@ export default defineConfig({
   },
   webServer: {
     command: "npm run dev -- --port 5184 --strictPort",
+    cwd: fileURLToPath(new URL("../../code/frontend/", import.meta.url)),
     url: "http://127.0.0.1:5184",
     reuseExistingServer: false,
   },

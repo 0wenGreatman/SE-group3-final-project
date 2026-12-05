@@ -1,0 +1,50 @@
+# JoinPal 自動化測試
+
+| 位置 | 用途 |
+| --- | --- |
+| `frontend/` | Node.js 單元測試與 Playwright 設定 |
+| `frontend/browser/` | 以模擬 API 執行的 Chromium 回歸測試 |
+| `frontend/acceptance/` | 以真實 FastAPI 和 MySQL 執行的瀏覽器驗收 |
+| `backend/` | pytest 單元、隔離測試與 MySQL／Mailpit 整合測試 |
+| `database/` | 在獨立 MySQL 容器中驗證 schema 與約束 |
+
+## 本機整合測試與報告
+
+先啟動 Docker Desktop，在 `code/frontend` 用 `npm.cmd ci` 安裝依賴，並在 `code/backend/.venv` 的 Python 3.11 環境安裝 `code/backend/requirements.lock.txt`。從 repo 根目錄執行：
+
+```powershell
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py
+```
+
+入口會執行前端單元、build、後端隔離、獨立 schema 和後端整合測試。加 `--browser` 可同時跑 Playwright 模擬 API 回歸，先在 `code/frontend` 執行 `npx.cmd playwright install chromium`。
+
+重跑特定後端整合案例可加 `--backend-k "案例名稱或 pytest -k 運算式"`，報告會標示該次使用篩選條件。
+
+整合測試會建立本次專用的 Compose 專案，使用 `127.0.0.1:13307`、`11025`、`18025` 供 MySQL、SMTP、Mailpit HTTP 使用。執行前請讓這三個埠保持空閒。runner 會產生臨時 MySQL 密碼、注入測試環境設定，並在結束時移除該 Compose 專案。第一次執行時 Docker 會下載所需映像。
+
+每次透過 runner 執行都會新增一份 [測試報告](../output/documents/)，並在 `output/test-runs/<run_id>/` 留下本機執行紀錄。失敗、阻塞或中斷的執行也會寫報告。
+
+## 瀏覽器回歸與 AT-01
+
+在 `code/frontend` 安裝 Chromium headless shell 後，從 repo 根目錄執行需要的套件。兩個指令各自產出一份報告。
+
+```powershell
+# 在 code/frontend 安裝
+npx.cmd playwright install chromium --only-shell
+
+# 回到 repo 根目錄後，先選擇要跑的套件
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --browser-only
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance
+```
+
+`--browser-only` 跑既有的模擬 API 回歸。`--acceptance` 將前端 build 與真實 FastAPI 同源部署在 `127.0.0.1:5185`，建立並清理本輪專用 MySQL／Mailpit。驗收帳號和活動來自既有的示範資料，兩場待驗收活動由主辦從 UI 建立與發布。
+
+## 逐套執行
+
+| 工作目錄 | 指令 |
+| --- | --- |
+| `code/frontend` | `npm.cmd test`、`npm.cmd run build`、`npm.cmd run test:browser` |
+| `code/backend` | `./.venv/Scripts/python.exe -m pytest -q ../../tests/backend/test_client_ip.py ../../tests/backend/test_gmail.py` |
+| `code/backend` | `./.venv/Scripts/python.exe -m pytest -q`。需本機 MySQL、Mailpit 及開發設定。 |
+| repo 根目錄 | `./code/backend/.venv/Scripts/python.exe -m pytest -q tests/backend/test_client_ip.py tests/backend/test_gmail.py` |
+| repo 根目錄 | `python tests/database/test_constraints.py` |

@@ -24,13 +24,13 @@ mysql -u root -p < code/database/schema.sql
 安裝 Python 3 並啟動 Docker 後，在專案根目錄執行：
 
 ```bash
-python code/database/test_constraints.py
+python tests/database/test_constraints.py
 ```
 
 測試會使用獨立的 MySQL 26.10.0 容器，不開放主機連接埠、不連接既有資料庫，
 結束後刪除測試容器與資料。首次執行會下載 MySQL 映像。
 驗證涵蓋建表、初始選項、必填文字的空值／空白與 Unicode 長度邊界，以及報名截止前 90 分鐘的限制。
-修改資料庫檔案的 PR 也會透過 GitHub Actions 執行此測試。
+修改資料庫或 schema 測試檔案的 PR 也會透過 GitHub Actions 執行此測試。完整本機測試與報告入口見 [tests/README.md](../../tests/README.md)。
 
 ## 設計說明
 

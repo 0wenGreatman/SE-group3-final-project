@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../playwright.js";
 
 const users = {
   creator: { id: "creator", nickname: "主辦甲", name: "甲的私人姓名", email: "creator@example.test", bio: "甲的介紹", city: "臺北市", birthday: "1990-01-01", gender: "OTHER", verified: true, role: "USER" },
