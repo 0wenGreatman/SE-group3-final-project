@@ -112,7 +112,7 @@ address. Do not set `GMAIL_CREDENTIALS_FILE` or copy local credential files.
 ## Package, build and deploy
 
 1. Run focused tests from `code/backend`:
-   `.venv/Scripts/python -m pytest tests/test_client_ip.py -q`.
+   `.venv/Scripts/python -m pytest ../../tests/backend/test_client_ip.py -q`.
    Run MySQL regression tests only against disposable local databases.
 2. From the repository root run `node deploy/app/package.mjs`. Inspect its printed
    output directory and allowlisted manifest. Upload **only that directory**;

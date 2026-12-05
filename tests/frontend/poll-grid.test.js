@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { paintSlots, continuousSelection, halfHourTimes, slotTime } from "../src/poll-grid.js";
+import { paintSlots, continuousSelection, halfHourTimes, slotTime } from "../../code/frontend/src/poll-grid.js";
 
 test("半小時終點與台灣時區不受裝置時區影響", () => {
   assert.equal(halfHourTimes.length, 49);

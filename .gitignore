@@ -78,6 +78,7 @@ $RECYCLE.BIN/
 /.playwright-cli/
 /.taste-skill/
 /output/playwright/
+/output/test-runs/
 /output/joinpal-public-*/
 /output/joinpal-app-*/
 # Local GCP provisioning helpers, rendered manifests and acceptance artifacts

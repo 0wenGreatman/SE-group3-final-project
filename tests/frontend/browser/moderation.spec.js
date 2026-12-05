@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../playwright.js";
 
 async function setup(page, path = "/admin/reports", role = "ADMIN") {
   const calls = [];

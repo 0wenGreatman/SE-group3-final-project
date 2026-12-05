@@ -5,7 +5,9 @@ no existing database is used. Docker downloads the image if needed.
 """
 
 import itertools
+import os
 from pathlib import Path
+import re
 import subprocess
 import time
 import unittest
@@ -13,22 +15,27 @@ import uuid
 
 
 IMAGE = "mysql:26.10.0"
-SCHEMA = Path(__file__).with_name("schema.sql")
+SCHEMA = Path(__file__).resolve().parents[2] / "code" / "database" / "schema.sql"
+ENVIRONMENT_ERROR = "Schema test environment unavailable"
 
 
 class SchemaConstraints(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.container = "pr5-schema-test-" + uuid.uuid4().hex
+        cls.container = os.getenv("JOINPAL_SCHEMA_CONTAINER", "joinpal-schema-test-" + uuid.uuid4().hex)
+        if not re.fullmatch(r"joinpal-schema-test-[a-f0-9]{32}", cls.container):
+            raise ValueError("Invalid schema test container name")
         cls.ids = itertools.count()
         # A failed start can still leave a created container behind.
         cls.addClassCleanup(cls.remove_container)
-        subprocess.run(
+        start = subprocess.run(
             ["docker", "run", "--detach", "--name", cls.container,
              "--network", "none", "--tmpfs", "/var/lib/mysql",
              "--env", "MYSQL_ALLOW_EMPTY_PASSWORD=yes", IMAGE],
-            check=True, capture_output=True, text=True,
+            capture_output=True, text=True,
         )
+        if start.returncode:
+            raise RuntimeError(f"{ENVIRONMENT_ERROR}: {start.stderr}")
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             # TCP waits for the final server, not the temporary initialization server.
@@ -39,7 +46,7 @@ class SchemaConstraints(unittest.TestCase):
             logs = subprocess.run(
                 ["docker", "logs", cls.container], capture_output=True, text=True,
             )
-            raise RuntimeError("MySQL did not start:\n" + logs.stdout + logs.stderr)
+            raise RuntimeError(f"{ENVIRONMENT_ERROR}: MySQL did not start\n{logs.stdout}{logs.stderr}")
         cls.require_success(cls.sql(SCHEMA.read_text(encoding="utf-8"), database=False))
         cls.require_success(cls.sql("""
             INSERT INTO `user`

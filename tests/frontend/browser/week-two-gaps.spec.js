@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../playwright.js";
 
 async function fixture(page, role = "USER") {
   let identity = "one", notes = [], snapshots = 0, polls = 0, failure = false;

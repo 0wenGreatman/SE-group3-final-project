@@ -187,6 +187,6 @@ UC-01 的房間碼衝突 E2 尚無對應程式分支，因此沒有畫入實作�
 
 ## 6. 現有驗證證據
 
-[test_api.py](../../../code/backend/tests/test_api.py) 的 `test_drafts_edit_constraints_and_location_notification`（194 行）涵蓋草稿建立、訪客不可見、草稿發布、地點更新通知與發布後拒絕修改審核方式。
+[test_api.py](../../../tests/backend/test_api.py) 的 `test_drafts_edit_constraints_and_location_notification` 涵蓋草稿建立、訪客不可見、草稿發布、地點更新通知與發布後拒絕修改審核方式。
 
 [第一週驗收紀錄](../../../deploy/app/WEEK-ONE-ACCEPTANCE.md) 記錄 2026-11-02 操作草稿後發布、公開活動及多分類等結果，也明列 Private Room／Invitation-only 與房間碼未完成。這是既有紀錄，本次靜態分析未重新執行或擴張其驗收結論。

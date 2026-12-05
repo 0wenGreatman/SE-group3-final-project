@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRepository, STORAGE_KEY } from "../src/mock-repository.js";
+import { createRepository, STORAGE_KEY } from "../../code/frontend/src/mock-repository.js";
 import {
   DEMO_PASSWORD,
   MINUTE,
@@ -27,7 +27,7 @@ import {
   validateRegistration,
   waitlistRank,
   sortRegistrations,
-} from "../src/domain.js";
+} from "../../code/frontend/src/domain.js";
 
 function memory() {
   const data = new Map();

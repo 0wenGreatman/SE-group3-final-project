@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createReadTracker } from "../src/notification-state.js";
+import { createReadTracker } from "../../code/frontend/src/notification-state.js";
 const notes = [{ id: "a", userId: "one", readAt: null }, { id: "b", userId: "one", readAt: null }];
 
 test("failed read reverts only its own pending changes across refreshes", () => {

@@ -7,8 +7,9 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test tests/*.test.js",
-    "test:browser": "playwright test",
+    "test": "node --test ../../tests/frontend/*.test.js",
+    "test:browser": "playwright test --config ../../tests/frontend/playwright.config.js",
+    "test:acceptance": "playwright test --config ../../tests/frontend/playwright.acceptance.config.js",
     "package:public": "node scripts/package-public-site.mjs"
   },
   "dependencies": {
