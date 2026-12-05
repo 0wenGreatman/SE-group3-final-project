@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../playwright.js";
 
 export async function accountFixture(page) {
   let identity = "one", failure = null, held = null;

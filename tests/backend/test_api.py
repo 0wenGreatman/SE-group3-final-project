@@ -11,7 +11,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text, select
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from app.config import Settings
 from app.main import create_app
 from app.domain import now
@@ -25,25 +25,32 @@ HEADERS = {"X-JoinPal-Request": "1"}
 @pytest.fixture(scope="module")
 def app():
     settings = Settings()
-    # Never inherit a real provider or SMTP credentials from the developer's .env.
-    settings = replace(settings, mail_transport="smtp", smtp_host="127.0.0.1", smtp_port=1025,
-                       smtp_starttls=False, smtp_username="", smtp_password="",
-                       smtp_from="JoinPal <noreply@joinpal.test>")
     assert settings.environment == "development", "Run tests only with local development configuration"
+    database = make_url(settings.database_url)
+    assert database.host in {"127.0.0.1", "localhost", "::1"}, "Integration tests require local MySQL"
+    assert not database.query, "Integration tests require a direct local MySQL URL"
+    root_url = URL.create(database.drivername, username="root", password=os.environ["MYSQL_ROOT_PASSWORD"],
+                          host=database.host, port=database.port)
     name = "joinpal_test_" + uuid.uuid4().hex
-    root = create_engine(make_url(settings.database_url).set(username="root", password=os.environ["MYSQL_ROOT_PASSWORD"], database=None))
-    with root.begin() as conn:
-        conn.execute(text(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
-    test_settings = replace(settings, database_url=make_url(settings.database_url).set(username="root", password=os.environ["MYSQL_ROOT_PASSWORD"], database=name).render_as_string(hide_password=False))
-    instance = create_app(test_settings)
-    instance.state.db.migrate()
-    seed(instance.state.db, test_settings)
-    yield instance
-    instance.state.db.engine.dispose()
     assert re.fullmatch(r"joinpal_test_[a-f0-9]{32}", name)
-    with root.begin() as conn:
-        conn.execute(text(f"DROP DATABASE `{name}`"))
-    root.dispose()
+    root = create_engine(root_url)
+    try:
+        with root.begin() as conn:
+            conn.execute(text(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
+        try:
+            test_settings = replace(settings, database_url=root_url.set(database=name).render_as_string(hide_password=False))
+            instance = create_app(test_settings)
+            try:
+                instance.state.db.migrate()
+                seed(instance.state.db, test_settings)
+                yield instance
+            finally:
+                instance.state.db.engine.dispose()
+        finally:
+            with root.begin() as conn:
+                conn.execute(text(f"DROP DATABASE `{name}`"))
+    finally:
+        root.dispose()
 
 
 @pytest.fixture(autouse=True)
@@ -91,11 +98,13 @@ def registration():
 
 def email_token(app, address, route):
     deliver_pending(app.state.db, app.state.settings)
+    messages_url = f"{app.state.settings.mailpit_url}/api/v1/messages"
     for _ in range(30):
-        messages = httpx.get("http://127.0.0.1:8025/api/v1/messages", params={"limit": 200}).json()["messages"]
+        messages = httpx.get(messages_url, params={"limit": 200}, trust_env=False).json()["messages"]
         for message in messages:
             if any(to["Address"] == address for to in message["To"]):
-                content = httpx.get(f"http://127.0.0.1:8025/api/v1/message/{message['ID']}").json()["Text"]
+                content = httpx.get(f"{app.state.settings.mailpit_url}/api/v1/message/{message['ID']}",
+                                    trust_env=False).json()["Text"]
                 match = re.search(r"/#/" + route + r"/([\w-]+)", content)
                 if match:
                     return match[1]

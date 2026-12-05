@@ -20,7 +20,7 @@ jobs:
     env:
       MYSQL_ROOT_PASSWORD: joinpal-ci-root
       MYSQL_PASSWORD: joinpal-ci-app
-      DATABASE_URL: mysql+pymysql://joinpal:joinpal-ci-app@127.0.0.1:3307/joinpal?charset=utf8mb4
+      DATABASE_URL: mysql+pymysql://joinpal:joinpal-ci-app@127.0.0.1:3307/joinpal
       APP_ENV: development
       DEV_TOOLS: 'true'
       COOKIE_SECURE: 'false'

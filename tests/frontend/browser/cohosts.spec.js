@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../playwright.js";
 
 async function setup(page, {owner="successor", current="successor", status="OPEN", full=false, refreshFailure=false}={}) {
   const calls=[];

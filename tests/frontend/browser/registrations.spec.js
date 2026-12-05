@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../playwright.js";
 
 // 「我的報名」每一列先顯示活動狀態，再顯示自己的報名狀態。
 test("my registrations show the event status before the registration status", async ({ page }) => {
@@ -10,8 +10,8 @@ test("my registrations show the event status before the registration status", as
     { ...base, id: "cancelled", title: "被取消的活動", status: "CANCELLED", cancelledAt: at - hour, publishedAt: at - day, regStartAt: at - day, regEndAt: at + day, startAt: at + 3 * day, endAt: at + 3 * day + hour },
   ];
   const registrations = [
-    { id: "r1", userId: "member", eventId: "open", status: "PENDING", appliedAt: at - 3 * hour },
-    { id: "r2", userId: "member", eventId: "ended", status: "APPROVED", appliedAt: at - 8 * day },
+    { id: "r1", userId: "member", eventId: "open", status: "PENDING", closedAt: null, appliedAt: at - 3 * hour },
+    { id: "r2", userId: "member", eventId: "ended", status: "APPROVED", closedAt: null, appliedAt: at - 8 * day },
     { id: "r3", userId: "member", eventId: "cancelled", status: "CANCELLED", closedResult: "EVENT_CANCELLED", closedAt: at - hour, appliedAt: at - 2 * hour },
   ];
   await page.route("**/api/**", (route) => {

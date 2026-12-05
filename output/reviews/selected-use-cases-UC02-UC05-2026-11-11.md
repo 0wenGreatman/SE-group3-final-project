@@ -163,4 +163,4 @@ UC-05首次成功不需額外寄Email或建立站內成功通知；主辦名單�
 - 此次對照SRS UC-05、正式簽到API、前端登入接續與結果畫面、資料約束及既有測試名稱；未變更程式、原需求PDF或原SRS。
 - 本檔的兩份詳細案例、兩張泳道及兩張循序圖規格是後續DOCX的製作依據；新圖仍需另行繪製及渲染檢查。
 
-來源：[原SRS](../../_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md)、[Service](../../code/backend/app/service.py)、[前端簽到頁](../../code/frontend/src/pages/Explore.jsx)、[schema](../../code/database/schema.sql)、[既有API測試](../../code/backend/tests/test_api.py)。
+來源：[原SRS](../../_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md)、[Service](../../code/backend/app/service.py)、[前端簽到頁](../../code/frontend/src/pages/Explore.jsx)、[schema](../../code/database/schema.sql)、[既有API測試](../../tests/backend/test_api.py)。
