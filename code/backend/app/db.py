@@ -93,6 +93,9 @@ class Database:
                         conn.exec_driver_sql(f"ALTER TABLE cancellation_request ADD COLUMN {column} VARCHAR(500) NULL")
                 if "handling_note" not in {c["name"] for c in inspector.get_columns("report")}:
                     conn.exec_driver_sql("ALTER TABLE report ADD COLUMN handling_note VARCHAR(1000) NULL")
+                # Additive upgrade: edit version, so hosts editing at once cannot overwrite each other.
+                if "version" not in {c["name"] for c in inspector.get_columns("event")}:
+                    conn.exec_driver_sql("ALTER TABLE event ADD COLUMN version INT NOT NULL DEFAULT 1")
                 conn.execute(text("INSERT IGNORE INTO api_schema_migration VALUES ('001_week_one_api', NOW())"))
                 conn.commit()
             finally:

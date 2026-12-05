@@ -137,6 +137,8 @@ class RoomCheckInput(Input):
 class EventWrite(Input):
     values: EventInput
     publish: StrictBool = False
+    # The event version the editor loaded; editing an existing event needs it (stale copies are refused).
+    version: StrictInt | None = None
 
 
 class ReviewInput(Input):

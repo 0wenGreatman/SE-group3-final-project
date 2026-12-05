@@ -62,9 +62,23 @@ def fresh_rate_limits(app):
         conn.execute(text("DELETE FROM api_rolling_gate"))
 
 
+class EditorClient(TestClient):
+    """Edits an event as a host who has just loaded it: a PUT without "version" sends the current one.
+
+    Tests about stale or missing versions pass "version" themselves (None means the key is sent empty)."""
+
+    def put(self, url, *args, json=None, **kwargs):
+        match = re.fullmatch(r"/api/events/([^/]+)", str(url))
+        if match and isinstance(json, dict) and "version" not in json:
+            with self.app.state.db.engine.connect() as conn:
+                current = conn.scalar(text("SELECT version FROM event WHERE event_id=:id"), {"id": match[1]})
+            json = {**json, "version": current}
+        return super().put(url, *args, json=json, **kwargs)
+
+
 @pytest.fixture
 def client(app):
-    with TestClient(app, headers=HEADERS) as client:
+    with EditorClient(app, headers=HEADERS) as client:
         yield client
 
 
@@ -959,7 +973,8 @@ def test_taken_room_code_lets_a_draft_save_and_is_checked_before_publishing(app,
     assert client.put(f"/api/events/{saved['id']}", json={"values": private_form(taken), "publish": True}).status_code == 409
     # A draft keeps its own reserved code: re-checking it is fine and an unchanged save does not report it as taken.
     response = client.put(f"/api/events/{saved['id']}", json={"values": private_form(free), "publish": False})
-    assert response.json() == {"id": saved["id"], "roomCodeTaken": False}
+    # The refused publish above did not count as a save, so this is the draft's second version.
+    assert response.json() == {"id": saved["id"], "roomCodeTaken": False, "version": 2}
     assert post(client, "/room-codes/check", {"code": free, "eventId": saved["id"]}) == {"available": True}
     # Another draft trying a reserved code keeps its previous code instead of losing it.
     replaced = client.put(f"/api/events/{saved['id']}", json={"values": private_form(taken), "publish": False}).json()

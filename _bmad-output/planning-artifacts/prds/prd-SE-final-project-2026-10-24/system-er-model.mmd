@@ -117,6 +117,7 @@ erDiagram
         datetime published_at "nullable before publication"
         datetime registration_closed_early_at "nullable"
         string takedown_reason "nullable"
+        int version "edit version, +1 per save"
     }
     EVENT_ORGANIZER {
         string organizer_id PK
