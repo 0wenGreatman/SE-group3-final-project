@@ -1,0 +1,20 @@
+sequenceDiagram
+    autonumber
+    actor U as 有效會員
+    participant UI as Notifications
+    participant A as App／Adapter／FastAPI
+    participant S as Service
+    participant DB as MySQL
+    A->>S: snapshot(cookieToken)
+    S->>DB: SELECT notification WHERE user_id=本人，依建立時間排序
+    S-->>UI: 經 Context 提供本人通知與 readAt
+    U->>UI: 單筆或全部標已讀
+    UI->>A: POST notifications/id/read 或 read-all
+    A->>S: mark_read(token, notification_id)
+    S->>DB: BEGIN；current(verified=True)
+    S->>DB: UPDATE WHERE user_id=本人 AND read_at IS NULL，選擇性限制 id
+    S->>DB: COMMIT
+    S-->>UI: 經 API 回 ok
+    UI->>A: GET state 刷新
+    UI-->>U: 更新未讀數與已讀狀態
+    Note over S,DB: 別人的通知 id 更新 0 筆；重複標記不覆寫首次 read_at

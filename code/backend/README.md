@@ -116,7 +116,7 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 
 `POST /api/rooms/verify` 保留活動回應 `{eventId}`，並支援調查回應 `{pollId}`。所有調查 API 要求有效已驗證會員，沿用 CSRF／Cookie 防護；邀請查詢及換信箱使用速率限制。建立調查每帳號 5 分鐘最多 10 次；提交名單只接受已查詢確認的會員 ID，不能直接批量提交 Email 繞過查詢限制。既有 64 KiB 請求限制約束傳輸大小，不新增 FORM-1.0 未定義的名單總人數上限。
 
-驗證命令：後端 `.venv/Scripts/python -m pytest -q`、前端 `npm test` 與 `npm run build`。新增 `tests/test_profile_polls.py` 以獨立瀏覽器 Cookie、隨機 disposable MySQL 資料庫與本機 SMTP Mailpit 檢查身分、欄位權限、Email 憑證、三種存取、回覆隱私、截止／轉換、並行回覆與 Email／房間碼競爭。測試不使用正式資料或真實 Gmail。
+驗證命令：後端 `.venv/Scripts/python -m pytest -q`、前端 `npm test` 與 `npm run build`。[test_profile_polls.py](../../tests/backend/test_profile_polls.py) 以獨立瀏覽器 Cookie、隨機 disposable MySQL 資料庫與本機 SMTP Mailpit 檢查身分、欄位權限、Email 憑證、三種存取、回覆隱私、截止／轉換、並行回覆與 Email／房間碼競爭。測試不使用正式資料或真實 Gmail。
 
 ### 既有 API
 
@@ -179,8 +179,11 @@ flowchart LR
 
 ## 測試
 
+從 repo 根目錄執行 [tests/run_local.py](../../tests/run_local.py) 可啟動隔離 MySQL／Mailpit，並為本次執行產生報告。環境與參數見 [tests/README.md](../../tests/README.md)。
+
+若已啟動本機開發用 MySQL 與 Mailpit，可在 `code/backend` 直接執行 pytest，測試會從根目錄的 `tests/backend` 收集。
+
 ```powershell
-cd C:\Code\SE-group3-final-project\code\backend
 .\.venv\Scripts\python -m pytest -q
 ```
 

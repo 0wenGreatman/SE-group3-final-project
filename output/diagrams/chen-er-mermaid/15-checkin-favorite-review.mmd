@@ -1,0 +1,36 @@
+flowchart LR
+    %% 矩形＝實體；菱形＝關聯；膠囊形＝主鍵屬性
+    %% 線段上的基數沿用原圖的實體端讀法
+
+    CHECK_IN["CHECK_IN"]
+    EVENT["EVENT"]
+    FAVORITE["FAVORITE"]
+    REGISTRATION["REGISTRATION"]
+    REVIEW["REVIEW"]
+    USER["USER"]
+
+    %% 主鍵屬性；同一實體若有兩個主鍵欄位，兩者共同組成主鍵
+    CHECK_IN --- PK_CHECK_IN_checkin_id(["checkin_id"]):::pk
+    EVENT --- PK_EVENT_event_id(["event_id"]):::pk
+    FAVORITE --- PK_FAVORITE_user_id(["user_id"]):::pk
+    FAVORITE --- PK_FAVORITE_event_id(["event_id"]):::pk
+    REGISTRATION --- PK_REGISTRATION_registration_id(["registration_id"]):::pk
+    REVIEW --- PK_REVIEW_review_id(["review_id"]):::pk
+    USER --- PK_USER_user_id(["user_id"]):::pk
+
+    %% 關聯與基數
+    EVENT ---|"1"| R01{"receives"} ---|"0..N"| REGISTRATION
+    USER ---|"1"| R02{"applies"} ---|"0..N"| REGISTRATION
+    REGISTRATION ---|"1"| R03{"checked_in"} ---|"0..1"| CHECK_IN
+    USER ---|"1"| R04{"operates"} ---|"0..N"| CHECK_IN
+    EVENT ---|"1"| R05{"saved_as"} ---|"0..N"| FAVORITE
+    USER ---|"1"| R06{"saves"} ---|"0..N"| FAVORITE
+    EVENT ---|"1"| R07{"reviewed"} ---|"0..N"| REVIEW
+    USER ---|"1"| R08{"authors"} ---|"0..N"| REVIEW
+    CHECK_IN ---|"1"| R09{"qualifies"} ---|"0..N"| REVIEW
+    USER ---|"0..1"| R10{"deletes"} ---|"0..N"| REVIEW
+
+    classDef default fill:#ffffff,stroke:#333333,color:#111111;
+    classDef entity fill:#f3f3f3,stroke:#333333,color:#111111;
+    classDef pk fill:#ffffff,stroke:#333333,color:#111111,text-decoration:underline;
+    class CHECK_IN,EVENT,FAVORITE,REGISTRATION,REVIEW,USER entity;

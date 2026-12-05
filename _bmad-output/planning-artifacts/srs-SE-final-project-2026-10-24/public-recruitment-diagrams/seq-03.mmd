@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    actor U as 帳號持有人
+    participant UI as AuthPage／Shell
+    participant A as HTTP Adapter／FastAPI
+    participant S as Service
+    participant DB as MySQL
+    alt 登入
+        U->>UI: Email 與密碼
+        UI->>A: POST login
+        A->>A: guard、LoginInput、IP 限流
+        A->>S: login(values)
+        S->>DB: BEGIN；SELECT user FOR UPDATE
+        S->>S: Argon2 驗證；帳號不存在也驗 DUMMY_HASH
+        S->>S: 要求帳號 ACTIVE
+        S->>DB: 建立 7 日 Session 雜湊；COMMIT
+        S-->>A: 新 Session token
+        A->>S: logout(原 Cookie token)
+        A-->>UI: HttpOnly Cookie；UI 刷新 snapshot
+    else 登出
+        U->>UI: 按登出
+        UI->>A: POST logout
+        A->>S: logout(token)
+        S->>DB: 交易刪除該 Session
+        A-->>UI: 清除 Cookie；UI 刷新 snapshot
+    end
+    Note over S,DB: 登入可為未驗證帳號；受限 mutation 另外用 current(verified=True) 檢查

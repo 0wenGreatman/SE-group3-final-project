@@ -1,0 +1,149 @@
+[
+  {
+    "lens": "adversarial",
+    "location": "PDF實體33頁圖3-5-1；_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1593；code/database/schema.sql:178、234",
+    "trigger_condition": "原PDF把Owner放在EVENT_ORGANIZER的1～5人團隊，與現行owner_id獨立設計不同。",
+    "guard_snippet": "重畫Owner／created_by及共辦歷史關聯；在任共辦最多4位另註條件。",
+    "potential_consequence": "讀者可能誤以為Owner必須另有organizer紀錄。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1602、1916；code/backend/app/domain.py:198",
+    "trigger_condition": "分類ER最小基數為1，與只名稱草稿可零分類矛盾。",
+    "guard_snippet": "基礎關聯改0..*，發布時1～3分類另列條件。",
+    "potential_consequence": "照圖強制實作將阻擋合法草稿。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1064-1086、1226；code/backend/app/service.py:555",
+    "trigger_condition": "活動UC圖只連Owner建立發布，漏有效會員建立及有權共辦操作。",
+    "guard_snippet": "補有效會員建立與有權主辦發布關聯；不要求先成為某場Owner。",
+    "potential_consequence": "產生建立首場活動前必須已是Owner的循環資格。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1029、1034-1040、1053",
+    "trigger_condition": "Email外部actor只關聯忘記密碼，漏其他帳號寄信協作。",
+    "guard_snippet": "補註冊驗證／重寄／換Email的外部寄信關聯。",
+    "potential_consequence": "無法完整辨識外部系統依賴。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1039、1049、1135、1169、1178",
+    "trigger_condition": "內部身分／時窗／唯一性檢查被畫成actor直接發動的業務目標。",
+    "guard_snippet": "移為各案例前置、系統步驟或約束；共用included case需有正確語意。",
+    "potential_consequence": "難以辨認每次受限操作均必須驗證。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1492-1518；PDF實體31頁",
+    "trigger_condition": "泳道單一路徑依序通過Auto／Manual、人工審核及遞補。",
+    "guard_snippet": "保留責任泳道，拆模式與結果分支；APPROVED直達簽到資格，WAITLISTED才待遞補。",
+    "potential_consequence": "誤導所有報名者都須人工審核並接受遞補。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1540-1541、1556、1443",
+    "trigger_condition": "狀態圖只畫OPEN下架及復開OPEN，漏其他合法時間階段。",
+    "guard_snippet": "展開治理入口及按原時間恢復的守衛，禁止結束後復開或提前截止重開。",
+    "potential_consequence": "復開可能被理解為重新開放一般報名。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/uc-01-implementation-sequence.md:9、67、150；_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/public-recruitment-diagrams/seq-07.mmd:23；code/backend/app/service.py:592",
+    "trigger_condition": "舊UC01實作圖固定PUBLIC，漏已實作私人碼與指定邀請首次發布通知。",
+    "guard_snippet": "依現行save_event重畫三模式及交易回滾；舊Public圖標歷史日期。",
+    "potential_consequence": "將已完成分支錯寫成尚未實作。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/public-recruitment-diagrams/seq-10.mmd:17；code/backend/app/service.py:604、611",
+    "trigger_condition": "舊報名圖虛構現行後端要求PUBLIC，漏指定邀請及無容量分支。",
+    "guard_snippet": "公開情境標前置條件，完整UC02則畫has_access及三模式規則。",
+    "potential_consequence": "完整報名授權與候補例外無法追溯。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/public-recruitment-diagrams/seq-04.mmd:30；_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/public-recruitment-use-cases-and-design-analysis.md:806；code/backend/app/service.py:178",
+    "trigger_condition": "舊重設圖稱未撤銷Email變更鏈，但現行consume已使其失效。",
+    "guard_snippet": "若保留該圖，補同交易使EMAIL_CHANGE憑證過期並更新缺口敘述。",
+    "potential_consequence": "把已修正的一致性行為誤列未完成。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/public-recruitment-diagrams/seq-13.mmd:9-21；code/frontend/src/App.jsx:303-336",
+    "trigger_condition": "舊通知圖僅snapshot及刷新，漏現行兩秒專用輪詢與已讀投影競態保護。",
+    "guard_snippet": "若沿用，補GET notifications、樂觀已讀及失敗恢復／順序保護。",
+    "potential_consequence": "圖文遺漏現行即時回饋與競態處理。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:2227-2232；code/backend/app/service.py:601-623",
+    "trigger_condition": "需求報名循序未明示報名寫入與通知的共同交易。",
+    "guard_snippet": "畫BEGIN、活動鎖、報名及通知INSERT、COMMIT／ROLLBACK，成功在commit後。",
+    "potential_consequence": "可能被讀成先提交報名再另寫通知。"
+  },
+  {
+    "lens": "adversarial",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1580、2173、2206；code/backend/app/db.py:5-50",
+    "trigger_condition": "需求邏輯圖未標明與現行MySQL鎖及技術資料表的層次差異。",
+    "guard_snippet": "保留邏輯ER，另附schema映射／技術表與實作交易責任。",
+    "potential_consequence": "把邏輯類別誤當既有程式類別或漏掉技術依賴。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/uc-01-implementation-sequence.md:9、61、105、150；code/backend/app/service.py:592-597",
+    "trigger_condition": "舊實作只畫Public，忽略受限模式。",
+    "guard_snippet": "補三模式、房碼競爭與首次發布邀請通知。",
+    "potential_consequence": "漏掉必須一起提交的寫入。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1237-1249；code/backend/app/main.py:176-182；code/backend/app/service.py:581-589",
+    "trigger_condition": "UC01只描述先持久化完整草稿，漏直接發布及最低暫存。",
+    "guard_snippet": "補名稱草稿及直接發布；首次失敗只保留表單，既有草稿才留資料庫原值。",
+    "potential_consequence": "將暫存誤作發布必經步驟且錯述失敗保證。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1253；code/backend/app/service.py:569-575",
+    "trigger_condition": "已先發布的舊提交需求要拒絕，現行API卻進受限編輯。",
+    "guard_snippet": "保留需求差異註記，明示需重讀；不得虛構已有版本衝突保護。",
+    "potential_consequence": "共同主辦先發布後仍可能被另一舊提交覆寫允許欄位。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1271、1293；code/backend/app/service.py:605、637",
+    "trigger_condition": "UC02混寫報名截止與人工審核截止。",
+    "guard_snippet": "申請驗OPEN；審核可延續至開始前30分鐘。",
+    "potential_consequence": "提前關閉合法人工審核。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1496-1516",
+    "trigger_condition": "Auto及核准／拒絕均被導向人工審核或遞補。",
+    "guard_snippet": "拆模式與結果節點，核准／候補／拒絕分開。",
+    "potential_consequence": "正式資格路徑失真。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/public-recruitment-diagrams/seq-10.mmd:16-25；seq-11.mmd:22-24；code/backend/app/service.py:611-617",
+    "trigger_condition": "公開子案例直接代替UC02會漏受限存取及邀請制無容量。",
+    "guard_snippet": "保留子案例標籤或補三模式授權與容量例外。",
+    "potential_consequence": "指定名單被誤畫成額滿候補。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:1283、1293；code/backend/app/service.py:535-539、640、735-738",
+    "trigger_condition": "需求圖的候補公平及截止結案容易被誤示已實作。",
+    "guard_snippet": "明標FIFO優先及FR076持久化結案為需求待補，現況只畫存在程序。",
+    "potential_consequence": "掩蓋候補插隊與關閉結果缺漏。"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "_bmad-output/planning-artifacts/srs-SE-final-project-2026-10-24/軟體需求分析文件-活動報名與社交揪團平台.md:2226-2228；code/backend/app/service.py:619-644",
+    "trigger_condition": "需求圖先提交結果再建通知，未畫共同交易。",
+    "guard_snippet": "結果更新與通知INSERT同交易，成功後commit及回應。",
+    "potential_consequence": "設計可能分兩次提交而遺失結果通知。"
+  }
+]

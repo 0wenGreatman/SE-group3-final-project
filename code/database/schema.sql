@@ -201,6 +201,7 @@ CREATE TABLE event (
   cancel_reason                VARCHAR(500) NULL,         -- 實體表補充；取消原因
   cancelled_at                 DATETIME     NULL,         -- 實體表補充；取消時間
   deleted_at                   DATETIME     NULL,         -- 實體表補充；刪除標記（軟刪除，有值表示已刪）
+  version                      INT          NOT NULL DEFAULT 1, -- 編輯版本；每次儲存活動 +1，避免主辦團隊同時編輯互相覆蓋
   PRIMARY KEY (event_id),
   KEY idx_event_created_by (created_by),
   KEY idx_event_owner (owner_id),

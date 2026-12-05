@@ -1,0 +1,19 @@
+sequenceDiagram
+    autonumber
+    actor U as 報名會員
+    participant UI as Registrations
+    participant A as App／Adapter／FastAPI
+    participant S as Service
+    participant DB as MySQL
+    A->>S: snapshot(cookieToken)
+    S->>DB: REPEATABLE READ；確認目前帳號
+    S->>DB: 查可見 event_ids
+    S->>DB: 查本人或 managed 場次報名
+    S->>DB: 查可見活動 WAITLISTED，依 registered_at、registration_id 排序
+    S->>S: 依活動計算 rank，只組裝授權報名資料
+    S-->>A: registrations snapshot
+    A-->>UI: Context 更新
+    U->>UI: 開啟我的報名並選狀態
+    UI->>UI: 僅篩 userId=本人；使用後端 rank
+    UI-->>U: 核准／待審／候補／拒絕及原因
+    Note over UI,DB: 目前 event_ids 先受可見性限制，下架活動的本人報名歷史會被排除

@@ -1,0 +1,42 @@
+flowchart LR
+    %% 矩形＝實體；菱形＝關聯；膠囊形＝主鍵屬性
+    %% 線段上的基數沿用原圖的實體端讀法
+
+    ANNOUNCEMENT["ANNOUNCEMENT"]
+    AUDIT_LOG["AUDIT_LOG"]
+    EVENT["EVENT"]
+    NOTIFICATION["NOTIFICATION"]
+    REPORT["REPORT"]
+    REPORT_REASON["REPORT_REASON"]
+    REVIEW["REVIEW"]
+    USER["USER"]
+
+    %% 主鍵屬性；同一實體若有兩個主鍵欄位，兩者共同組成主鍵
+    ANNOUNCEMENT --- PK_ANNOUNCEMENT_announcement_id(["announcement_id"]):::pk
+    AUDIT_LOG --- PK_AUDIT_LOG_log_id(["log_id"]):::pk
+    EVENT --- PK_EVENT_event_id(["event_id"]):::pk
+    NOTIFICATION --- PK_NOTIFICATION_notification_id(["notification_id"]):::pk
+    REPORT --- PK_REPORT_report_id(["report_id"]):::pk
+    REPORT_REASON --- PK_REPORT_REASON_reason_id(["reason_id"]):::pk
+    REVIEW --- PK_REVIEW_review_id(["review_id"]):::pk
+    USER --- PK_USER_user_id(["user_id"]):::pk
+
+    %% 關聯與基數
+    EVENT ---|"1"| R01{"reviewed"} ---|"0..N"| REVIEW
+    USER ---|"1"| R02{"authors"} ---|"0..N"| REVIEW
+    EVENT ---|"1"| R03{"publishes"} ---|"0..N"| ANNOUNCEMENT
+    USER ---|"1"| R04{"sends"} ---|"0..N"| ANNOUNCEMENT
+    USER ---|"1"| R05{"receives"} ---|"0..N"| NOTIFICATION
+    EVENT ---|"0..1"| R06{"relates_to"} ---|"0..N"| NOTIFICATION
+    ANNOUNCEMENT ---|"0..1"| R07{"dispatches"} ---|"0..N"| NOTIFICATION
+    USER ---|"1"| R08{"reports"} ---|"0..N"| REPORT
+    REPORT_REASON ---|"1"| R09{"categorizes"} ---|"0..N"| REPORT
+    EVENT ---|"0..1"| R10{"event_target"} ---|"0..N"| REPORT
+    REVIEW ---|"0..1"| R11{"review_target"} ---|"0..N"| REPORT
+    USER ---|"0..1"| R12{"handles"} ---|"0..N"| REPORT
+    USER ---|"0..1"| R13{"actor"} ---|"0..N"| AUDIT_LOG
+
+    classDef default fill:#ffffff,stroke:#333333,color:#111111;
+    classDef entity fill:#f3f3f3,stroke:#333333,color:#111111;
+    classDef pk fill:#ffffff,stroke:#333333,color:#111111,text-decoration:underline;
+    class ANNOUNCEMENT,AUDIT_LOG,EVENT,NOTIFICATION,REPORT,REPORT_REASON,REVIEW,USER entity;

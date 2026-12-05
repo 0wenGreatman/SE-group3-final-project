@@ -87,6 +87,7 @@ class SnapshotWorkflows:
                          cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "", approvedCount=counts.get(e["event_id"], 0),
                          roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in listed else None,
                          sourcePollId=e["source_poll_id"] if e["event_id"] in managed else None,
+                         version=e["version"] if e["event_id"] in managed else None,
                          categories=[c["category_id"] for c in links if c["event_id"] == e["event_id"]],
                          cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
                          art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],

@@ -1,0 +1,48 @@
+erDiagram
+    direction TB
+
+    ANNOUNCEMENT {
+        string announcement_id PK
+    }
+
+    AUDIT_LOG {
+        string log_id PK
+    }
+
+    EVENT {
+        string event_id PK
+    }
+
+    NOTIFICATION {
+        string notification_id PK
+    }
+
+    REPORT {
+        string report_id PK
+    }
+
+    REPORT_REASON {
+        string reason_id PK
+    }
+
+    REVIEW {
+        string review_id PK
+    }
+
+    USER {
+        string user_id PK
+    }
+
+    EVENT ||..o{ REVIEW : reviewed
+    USER ||..o{ REVIEW : authors
+    EVENT ||..o{ ANNOUNCEMENT : publishes
+    USER ||..o{ ANNOUNCEMENT : sends
+    USER ||..o{ NOTIFICATION : receives
+    EVENT |o..o{ NOTIFICATION : relates_to
+    ANNOUNCEMENT |o..o{ NOTIFICATION : dispatches
+    USER ||..o{ REPORT : reports
+    REPORT_REASON ||..o{ REPORT : categorizes
+    EVENT |o..o{ REPORT : event_target
+    REVIEW |o..o{ REPORT : review_target
+    USER |o..o{ REPORT : handles
+    USER |o..o{ AUDIT_LOG : actor

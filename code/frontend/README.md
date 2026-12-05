@@ -62,7 +62,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-`npm test` 執行 21 項前端規則／選取與舊 mock 回歸測試。`npm run test:browser` 執行 7 項可重現的 Chromium 瀏覽器回歸測試，啟動獨立 `127.0.0.1:5184` Vite，攔截所有 `/api` 請求，不連資料庫、不寄信、不操作使用者的瀏覽器。涵蓋真實滑鼠矩形拖曳／縮選、Space、pointercancel／失焦、空回覆取消／確認與重載、統計刷新保留未存選擇、Modal 錯誤、延遲回應下的身分切換、密碼重設成功及發布預覽焦點。失敗 trace 存於根目錄 `output/playwright/profile-polls/`，不納入 git。
+`npm test` 執行 32 項前端規則／選取與舊 mock 回歸測試。`npm run test:browser` 從 [tests/frontend/browser](../../tests/frontend/browser) 收集 68 項 Chromium 瀏覽器回歸測試，啟動獨立 `127.0.0.1:5184` Vite 並模擬 `/api` 回應。失敗 trace 存於根目錄 `output/playwright/profile-polls/`。本機整合測試與報告入口見 [tests/README.md](../../tests/README.md)。
 
 這些 mocked API 瀏覽器測試不取代真實 HTTP／MySQL／SMTP 證據；後端整合測試與本次實際瀏覽器驗收另記於 [_bmad-output 驗證報告](../../_bmad-output/implementation-artifacts/verification-14-profile-time-polls.md)。
 

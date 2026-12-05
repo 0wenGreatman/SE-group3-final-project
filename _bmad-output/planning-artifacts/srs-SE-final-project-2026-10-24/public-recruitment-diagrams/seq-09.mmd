@@ -1,0 +1,18 @@
+sequenceDiagram
+    autonumber
+    actor H as 主辦團隊
+    participant UI as Hosting／ManageEvent
+    participant A as App／Adapter／FastAPI
+    participant S as Service
+    participant DB as MySQL
+    A->>S: snapshot(cookieToken)
+    S->>DB: REPEATABLE READ；查 user
+    S->>DB: 查 owner_id=本人及未移除共辦的 managed event IDs
+    S->>DB: 查可見活動、managed 場次報名、人數及必要使用者
+    S->>S: public_user：報名者可授權三欄；生日只給本人
+    S-->>A: users／events／registrations snapshot
+    A-->>UI: Context 更新
+    H->>UI: 開啟主辦工作台，選一場活動
+    UI->>UI: 再比對 ownerId／cohostIds，篩選該場名單
+    UI-->>H: 活動狀態、數量、申請者與操作入口
+    Note over UI,S: 前端路由擋板不取代後端；讀取使用 managed 集合裁切

@@ -126,6 +126,9 @@ class ParticipationWorkflows:
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
             event = self.event_locked(conn, event_id)
+            # Settle passed deadlines first: an offer that just expired must go to the next waitlisted
+            # registration, not to a newcomer who arrives before the background sweep (BR-020 to BR-022).
+            self.settle_event(conn, event)
             require(self.has_access(conn, user, event), "找不到活動", 404)
             require(event_status(event) == "OPEN", "目前不在報名期間")
             require(user["user_id"] not in self.host_ids(conn, event), "主辦團隊不能報名自己管理的活動", 403)
@@ -154,6 +157,7 @@ class ParticipationWorkflows:
             event_id = self.participation.registration_event_id(conn, registration_id)
             require(event_id, "找不到報名紀錄", 404)
             event = self.event_locked(conn, event_id)
+            self.settle_event(conn, event)  # Same as apply(): expired offers pass to the waitlist before this review takes a seat.
             require(self.has_access(conn, user, event), "找不到報名紀錄", 404)
             require(user["user_id"] in self.host_ids(conn, event), "你沒有此活動的管理權限", 403)
             require(can_review(event), "簽到已開啟或活動無法審核")

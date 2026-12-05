@@ -1,0 +1,38 @@
+erDiagram
+    direction TB
+
+    CHECK_IN {
+        string checkin_id PK
+    }
+
+    EVENT {
+        string event_id PK
+    }
+
+    FAVORITE {
+        string user_id PK, FK "複合主鍵的一部分"
+        string event_id PK, FK "複合主鍵的一部分"
+    }
+
+    REGISTRATION {
+        string registration_id PK
+    }
+
+    REVIEW {
+        string review_id PK
+    }
+
+    USER {
+        string user_id PK
+    }
+
+    EVENT ||..o{ REGISTRATION : receives
+    USER ||..o{ REGISTRATION : applies
+    REGISTRATION ||..o| CHECK_IN : checked_in
+    USER ||..o{ CHECK_IN : operates
+    EVENT ||--o{ FAVORITE : saved_as
+    USER ||--o{ FAVORITE : saves
+    EVENT ||..o{ REVIEW : reviewed
+    USER ||..o{ REVIEW : authors
+    CHECK_IN ||..o{ REVIEW : qualifies
+    USER |o..o{ REVIEW : deletes

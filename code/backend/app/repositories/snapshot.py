@@ -82,7 +82,8 @@ class SnapshotRepository:
         events = self.table("event")
         return conn.execute(select(invitations).join(events, events.c.event_id == invitations.c.event_id).where(or_(
             invitations.c.event_id.in_(managed), and_(invitations.c.invitee_id == user_id, events.c.published_at.is_not(None),
-                                                       events.c.visibility == "INVITATION_ONLY")))).mappings().all()
+                                                       events.c.visibility == "INVITATION_ONLY"))).order_by(
+            invitations.c.issued_at, invitations.c.invitation_id)).mappings().all()
 
     def used_invitation_ids(self, conn, invitation_ids):
         regs = self.table("registration")

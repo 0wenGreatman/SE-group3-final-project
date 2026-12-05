@@ -1,0 +1,39 @@
+sequenceDiagram
+    autonumber
+    actor U as 帳號持有人
+    participant UI as AuthPage
+    participant A as HTTP Adapter／FastAPI
+    participant S as Service
+    participant DB as MySQL
+    participant W as 內部 Mail Worker
+    participant M as 外部 Email 服務
+    U->>UI: 提交 Email
+    UI->>A: POST password-email
+    A->>S: request_mail(email, RESET)
+    S->>DB: 限流；BEGIN；鎖定該 Email 帳號
+    opt 存在且目前 Email 已驗證
+        S->>DB: 撤銷舊重設鏈；建立 30 分鐘 token 雜湊及 outbox
+    end
+    S->>DB: COMMIT
+    A-->>UI: 一致申請訊息
+    W->>DB: 取已提交 outbox
+    W->>M: 寄重設連結；失敗則保留重試
+    M-->>U: 重設 Email
+    U->>UI: 開啟連結，輸入新密碼與確認
+    UI->>A: POST reset-password
+    A->>S: consume(token, reset)
+    S->>S: 密碼政策／兩次一致
+    S->>DB: BEGIN；鎖帳號，再鎖重設鏈
+    S->>S: 驗期限／未用／未撤銷／目前已驗證 Email／不同舊密碼
+    alt 合法
+        S->>DB: 更新 Argon2 密碼；刪全部 Session
+        S->>DB: 撤銷該帳號重設鏈；標記 used_at；寫完成通知 outbox
+        S->>DB: COMMIT
+        A-->>UI: 清除 Cookie；成功
+        UI-->>U: 要求重新登入
+        W->>DB: 之後取出已提交的完成通知 outbox
+        W->>M: 投遞完成通知；失敗不回復已重設密碼
+    else 密碼或憑證無效
+        S->>DB: 交易已開始者 ROLLBACK
+        A-->>UI: 錯誤；不消耗仍有效 token
+    end

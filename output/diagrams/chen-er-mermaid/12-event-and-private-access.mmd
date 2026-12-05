@@ -1,0 +1,38 @@
+flowchart LR
+    %% 矩形＝實體；菱形＝關聯；膠囊形＝主鍵屬性
+    %% 線段上的基數沿用原圖的實體端讀法
+
+    CATEGORY["CATEGORY"]
+    EVENT["EVENT"]
+    EVENT_CATEGORY["EVENT_CATEGORY"]
+    ROOM_ACCESS["ROOM_ACCESS"]
+    ROOM_CODE["ROOM_CODE"]
+    TIME_POLL["TIME_POLL"]
+    USER["USER"]
+
+    %% 主鍵屬性；同一實體若有兩個主鍵欄位，兩者共同組成主鍵
+    CATEGORY --- PK_CATEGORY_category_id(["category_id"]):::pk
+    EVENT --- PK_EVENT_event_id(["event_id"]):::pk
+    EVENT_CATEGORY --- PK_EVENT_CATEGORY_event_id(["event_id"]):::pk
+    EVENT_CATEGORY --- PK_EVENT_CATEGORY_category_id(["category_id"]):::pk
+    ROOM_ACCESS --- PK_ROOM_ACCESS_access_id(["access_id"]):::pk
+    ROOM_CODE --- PK_ROOM_CODE_code(["code"]):::pk
+    TIME_POLL --- PK_TIME_POLL_poll_id(["poll_id"]):::pk
+    USER --- PK_USER_user_id(["user_id"]):::pk
+
+    %% 關聯與基數
+    USER ---|"1"| R01{"creates"} ---|"0..N"| EVENT
+    USER ---|"1"| R02{"owns"} ---|"0..N"| EVENT
+    EVENT ---|"原活動 0..1"| R03{"repeats_from"} ---|"重辦活動 0..N"| EVENT
+    TIME_POLL ---|"0..1"| R04{"sources_drafts"} ---|"0..N"| EVENT
+    EVENT ---|"1"| R05{"classified_by"} ---|"0..N"| EVENT_CATEGORY
+    CATEGORY ---|"1"| R06{"labels"} ---|"0..N"| EVENT_CATEGORY
+    EVENT ---|"0..1"| R07{"event_target"} ---|"0..N"| ROOM_CODE
+    TIME_POLL ---|"0..1"| R08{"poll_target"} ---|"0..N"| ROOM_CODE
+    ROOM_CODE ---|"1"| R09{"validated_as"} ---|"0..N"| ROOM_ACCESS
+    USER ---|"1"| R10{"validates"} ---|"0..N"| ROOM_ACCESS
+
+    classDef default fill:#ffffff,stroke:#333333,color:#111111;
+    classDef entity fill:#f3f3f3,stroke:#333333,color:#111111;
+    classDef pk fill:#ffffff,stroke:#333333,color:#111111,text-decoration:underline;
+    class CATEGORY,EVENT,EVENT_CATEGORY,ROOM_ACCESS,ROOM_CODE,TIME_POLL,USER entity;

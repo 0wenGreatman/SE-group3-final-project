@@ -101,6 +101,23 @@ export function eventStatus(event, now = Date.now()) {
   if (now < event.regStartAt) return "SCHEDULED";
   return "OPEN";
 }
+// My Registrations order: events still to come (soonest first), then ended,
+// cancelled or taken-down events (most recent first). Ties: newest application.
+export function sortRegistrations(rows, events, now = Date.now()) {
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const rank = (row) => {
+    const event = byId.get(row.eventId);
+    if (!event) return [2, 0];
+    const over = ["ENDED", "CANCELLED", "TAKEN_DOWN"].includes(
+      eventStatus(event, now),
+    );
+    return over ? [1, -event.startAt] : [0, event.startAt];
+  };
+  return [...rows].sort((a, b) => {
+    const [ga, ta] = rank(a), [gb, tb] = rank(b);
+    return ga - gb || ta - tb || b.appliedAt - a.appliedAt;
+  });
+}
 export const canReview = (event, now = Date.now()) =>
   Boolean(event.publishedAt) &&
   !["CANCELLED", "TAKEN_DOWN"].includes(event.status) &&
@@ -245,6 +262,17 @@ export const invitationStatus = (invitation, event, now = Date.now()) =>
       ? "CANCELLED"
       : "EXPIRED"
     : invitation.status;
+// One row per invitee: re-invites add records (BR-008) but the host sees the
+// latest one, newest first, with earlier records kept as history.
+export function inviteeRows(invitations, eventId) {
+  const newer = (a, b) => b.issuedAt - a.issuedAt || (b.id < a.id ? -1 : b.id > a.id ? 1 : 0);
+  const groups = new Map();
+  for (const row of invitations.filter((i) => i.eventId === eventId).sort(newer)) {
+    if (!groups.has(row.inviteeId)) groups.set(row.inviteeId, []);
+    groups.get(row.inviteeId).push(row);
+  }
+  return [...groups.values()].map(([latest, ...history]) => ({ latest, history }));
+}
 export const canCheckIn = (event, now = Date.now()) =>
   ["CHECKIN_OPEN", "ONGOING"].includes(eventStatus(event, now));
 export const isFull = (event, count) =>

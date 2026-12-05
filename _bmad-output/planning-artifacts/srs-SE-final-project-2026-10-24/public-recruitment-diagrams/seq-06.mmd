@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    actor U as 有效會員／主辦團隊
+    participant UI as EventEditor
+    participant A as HTTP Adapter／FastAPI
+    participant S as Service
+    participant D as domain.py
+    participant DB as MySQL
+    U->>UI: 儲存草稿
+    UI->>A: POST 或 PUT events，publish=false
+    A->>S: save_event(token, values, false, event_id)
+    S->>DB: BEGIN；current(verified=True)
+    opt 編輯既有草稿
+        S->>DB: SELECT event FOR UPDATE
+        S->>S: 驗主辦團隊權限
+    end
+    S->>DB: 查啟用分類 ID
+    S->>D: event_values(values, false, allowed)
+    D-->>S: 名稱必填、已填值合法；visibility=PUBLIC
+    alt 新草稿
+        S->>DB: INSERT event；owner_id=created_by=本人
+    else 既有草稿
+        S->>DB: UPDATE event；刪舊分類關聯
+    end
+    S->>DB: 寫分類關聯；COMMIT
+    S-->>UI: 經 API 回傳 event_id
+    UI->>A: GET state 刷新
+    UI-->>U: 草稿已儲存；前往主辦工作台

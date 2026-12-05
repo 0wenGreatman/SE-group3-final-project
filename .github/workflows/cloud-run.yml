@@ -1,0 +1,145 @@
+name: JoinPal CI and Cloud Run
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: code/backend
+    env:
+      MYSQL_ROOT_PASSWORD: joinpal-ci-root
+      MYSQL_PASSWORD: joinpal-ci-app
+      DATABASE_URL: mysql+pymysql://joinpal:joinpal-ci-app@127.0.0.1:3307/joinpal
+      APP_ENV: development
+      DEV_TOOLS: 'true'
+      COOKIE_SECURE: 'false'
+      CLIENT_IP_SOURCE: direct
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: code/backend/requirements.lock.txt
+      - run: python -m pip install -r requirements.lock.txt
+      - name: Start disposable MySQL and Mailpit
+        run: |
+          docker compose up -d --wait --wait-timeout 120 mysql mailpit
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8025/api/v1/info > /dev/null
+      - run: python -m pytest -q
+
+  frontend:
+    name: Frontend tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: code/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: code/frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  deploy:
+    name: Deploy to Cloud Run
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: joinpal-cloud-run-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: project-663e79c1-6672-4984-baf
+      REGION: asia-east1
+      SERVICE: joinpal-public
+      IMAGE_REPOSITORY: ${{ vars.JOINPAL_IMAGE_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check whether this commit is still on top of main
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping superseded commit $GITHUB_SHA (main is $tip)."
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.current.outputs.deploy == 'true'
+        with:
+          node-version: '22'
+      - name: Build allowlisted application image
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          PROVIDER: ${{ vars.JOINPAL_WIF_PROVIDER }}
+          DEPLOY_ACCOUNT: ${{ vars.JOINPAL_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          if [[ -z "$PROVIDER" || -z "$DEPLOY_ACCOUNT" || ! "$IMAGE_REPOSITORY" =~ ^asia-east1-docker\.pkg\.dev/project-663e79c1-6672-4984-baf/[a-z0-9_-]+/[a-z0-9_/-]+$ ]]; then
+            echo "::error::Run deploy/gcp/setup-github-deploy.ps1 to configure the production target."
+            exit 1
+          fi
+          package=$(node deploy/app/package.mjs)
+          echo "$package"
+          docker build --tag "${IMAGE_REPOSITORY}:${GITHUB_SHA}" "${package#*allowlisted files: }"
+      - uses: google-github-actions/auth@v3
+        if: steps.current.outputs.deploy == 'true'
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ vars.JOINPAL_WIF_PROVIDER }}
+          service_account: ${{ vars.JOINPAL_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+        if: steps.current.outputs.deploy == 'true'
+      - name: Publish and deploy the image digest
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          tag="${IMAGE_REPOSITORY}:${GITHUB_SHA}"
+          docker push "$tag" | tee "$RUNNER_TEMP/joinpal-push.log"
+          digest=$(awk '$2 == "digest:" { print $3 }' "$RUNNER_TEMP/joinpal-push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "Skipping superseded commit $GITHUB_SHA (main is $tip)."
+            exit 0
+          fi
+          suffix="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          revision="$SERVICE-$suffix"
+          gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" \
+            --image "${IMAGE_REPOSITORY}@${digest}" --revision-suffix "$suffix" --no-traffic --quiet
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "Leaving superseded revision $GITHUB_SHA without traffic."
+            exit 0
+          fi
+          gcloud run services update-traffic "$SERVICE" "--to-revisions=$revision=100" \
+            --project "$PROJECT" --region "$REGION" --quiet
+          url=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.url)')
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 "$url/api/health" \
+            | jq -e '.database == "mysql"'
+          echo "Deployed $revision from ${IMAGE_REPOSITORY}@${digest} to $url" >> "$GITHUB_STEP_SUMMARY"

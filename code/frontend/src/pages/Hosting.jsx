@@ -37,6 +37,7 @@ import {
   freeSeats,
   hostTab,
   handedOverDraft,
+  inviteeRows,
   isFull,
   isRoomCode,
   length,
@@ -499,7 +500,7 @@ function InvitationPanel({ event }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revoking, setRevoking] = useState(null);
-  const rows = state.invitations.filter((i) => i.eventId === event.id);
+  const rows = inviteeRows(state.invitations, event.id);
   const canManage =
     event.ownerId === state.user.id &&
     event.createdBy === state.user.id &&
@@ -583,10 +584,10 @@ function InvitationPanel({ event }) {
       )}
       {rows.length ? (
         <ul>
-          {rows.map((row) => {
+          {rows.map(({ latest: row, history }) => {
             const user = state.users.find((u) => u.id === row.inviteeId);
             return (
-              <li key={row.id}>
+              <li key={row.inviteeId}>
                 <span className="person-cell">
                   <Avatar user={user} small />
                   {user?.nickname}
@@ -603,6 +604,19 @@ function InvitationPanel({ event }) {
                     </Button>
                   )}
                 </span>
+                {history.length > 0 && (
+                  <details className="invitation-history">
+                    <summary>邀請紀錄（共 {history.length + 1} 次）</summary>
+                    <ol>
+                      {[row, ...history].map((item) => (
+                        <li key={item.id}>
+                          <span className="muted">{formatTime(item.issuedAt)} 邀請</span>
+                          <Status value={item.status} />
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
               </li>
             );
           })}
@@ -1338,20 +1352,22 @@ export function EventEditor({ id }) {
   const original = state.events.find((e) => e.id === id);
   const categoryOptions = state.options?.categories ?? CATEGORIES;
   const selectableCategories = categoryOptions.filter(c => c.active !== false || (original?.publishedAt && original.categories.includes(c.id)));
+  // The form keeps the version it was loaded from; saving sends it back (optimistic lock).
+  const fromEvent = (event) => ({
+    ...event,
+    type: event.type || "SOCIAL",
+    approvalMode: event.approvalMode || "AUTO",
+    capacity: event.capacity ?? "",
+    ...Object.fromEntries(
+      ["startAt", "endAt", "regStartAt", "regEndAt"].map((k) => [
+        k,
+        event[k] ? taipeiInput(event[k]) : "",
+      ]),
+    ),
+  });
   const [values, setValues] = useState(() =>
     original
-      ? {
-          ...original,
-          type: original.type || "SOCIAL",
-          approvalMode: original.approvalMode || "AUTO",
-          capacity: original.capacity ?? "",
-          ...Object.fromEntries(
-            ["startAt", "endAt", "regStartAt", "regEndAt"].map((k) => [
-              k,
-              original[k] ? taipeiInput(original[k]) : "",
-            ]),
-          ),
-        }
+      ? fromEvent(original)
       : {
           title: "",
           description: "",
@@ -1373,6 +1389,27 @@ export function EventEditor({ id }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  // Another host saved first: offer to load their version instead of overwriting it.
+  const [stale, setStale] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  useEffect(() => {
+    if (!reloading || !original || original.version === values.version) return;
+    setValues(fromEvent(original));
+    setErrors({});
+    setError("");
+    setStale(false);
+    setReloading(false);
+    toast("已載入最新的活動內容，請重新確認後再儲存");
+  }, [reloading, original]);
+  const reload = async () => {
+    setReloading(true);
+    try {
+      await refresh();
+    } catch (e) {
+      setReloading(false);
+      setError(e.message);
+    }
+  };
   const previewHeading = useRef(null);
   const publishButton = useRef(null);
   const previousReviewing = useRef(false);
@@ -1405,6 +1442,7 @@ export function EventEditor({ id }) {
       go(publish || original?.publishedAt ? `/events/${eventId}` : "/hosting");
     } catch (e) {
       setReviewing(false);
+      setStale(e.status === 409 && !!e.fields?.version);
       setErrors(e.fields || {});
       setError(e.message);
       requestAnimationFrame(() =>
@@ -1498,7 +1536,17 @@ export function EventEditor({ id }) {
         >
           {error && (
             <div className="editor-error" tabIndex={-1}>
-              <Notice error>{error}</Notice>
+              <Notice error>
+                {error}
+                {stale && (
+                  <>
+                    <p>載入後，這頁尚未儲存的修改會被最新內容取代，請記下需要的內容再重新填寫。</p>
+                    <Button type="button" secondary disabled={reloading} onClick={reload}>
+                      {reloading ? "載入中…" : "載入最新內容"}
+                    </Button>
+                  </>
+                )}
+              </Notice>
             </div>
           )}
           {disabled && <Notice>活動已鎖定，無法繼續編輯。</Notice>}

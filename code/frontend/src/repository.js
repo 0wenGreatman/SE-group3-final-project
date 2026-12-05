@@ -99,9 +99,10 @@ export function createRepository() {
         values.visibility === "PRIVATE_ROOM" ? values.roomCode : "";
       if (values.visibility === "INVITATION_ONLY") payload.capacity = "";
       // { id, roomCodeTaken }: a draft still saves when its room code is taken.
+      // An edit carries the version the editor loaded, so a stale copy cannot overwrite another host's save.
       return request(
         id ? `/events/${encodeURIComponent(id)}` : "/events",
-        { values: payload, publish },
+        id ? { values: payload, publish, version: values.version ?? null } : { values: payload, publish },
         id ? "PUT" : "POST",
       );
     },

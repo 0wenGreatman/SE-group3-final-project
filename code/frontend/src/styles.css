@@ -1261,6 +1261,11 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+  /* Event status is outlined so it reads apart from the registration status. */
+  .registration-tags .event-phase {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
   .registration-info h2 {
     font-size: 1.25rem;
     margin: 7px 0;
@@ -2477,6 +2482,29 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.invitation-history {
+  flex-basis: 100%;
+  padding-left: 38px;
+  font-size: 0.9rem;
+}
+
+.invitation-history summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.invitation-panel .invitation-history ol {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invitation-panel .invitation-history li {
+  justify-content: flex-start;
 }
 
 .invitation-actions {

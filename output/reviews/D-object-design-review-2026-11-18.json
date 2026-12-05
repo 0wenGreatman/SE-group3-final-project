@@ -1,0 +1,170 @@
+[
+  {
+    "lens": "adversarial",
+    "location": "壹二 API／參一 Boundary",
+    "trigger_condition": "Controller 絕不查資料庫與健康檢查實作不符",
+    "guard_snippet": "改為業務端點原則上委派 Service，健康檢查可直接探測資料庫",
+    "potential_consequence": "把原則當成完全遵守的實作事實",
+    "evidence": "code/backend/app/main.py:194–198"
+  },
+  {
+    "lens": "adversarial",
+    "location": "壹二 Presentation／參一 Boundary",
+    "trigger_condition": "前端只呈現且嚴禁計算狀態名額與實作不符",
+    "guard_snippet": "允許顯示用推導與預檢；後端交易內重驗並決定權威結果",
+    "potential_consequence": "無法解釋前後端規則分工",
+    "evidence": "code/frontend/src/domain.js:94、180；code/frontend/src/pages/Hosting.jsx:371"
+  },
+  {
+    "lens": "adversarial",
+    "location": "參一 Entity",
+    "trigger_condition": "將 Database、Table、資料表一併等同領域 Entity",
+    "guard_snippet": "以 User、Event、Registration 等領域資料概念說明；註明 Core／RowMapping 實作，Database 為基礎設施",
+    "potential_consequence": "混淆領域、映射與連線管理責任",
+    "evidence": "code/backend/app/db.py:48–63；code/backend/app/service.py:60–62"
+  },
+  {
+    "lens": "adversarial",
+    "location": "參一 Control",
+    "trigger_condition": "外部郵件傳輸與用例協調全部列為 Control",
+    "guard_snippet": "Service 為用例控制，worker 為工作協調，mail/gmail 為郵件基礎設施與外部介接",
+    "potential_consequence": "ECB 分類失去責任區別",
+    "evidence": "code/backend/app/mail.py:21–34；code/backend/app/main.py:39–47"
+  },
+  {
+    "lens": "adversarial",
+    "location": "參二 Bridge",
+    "trigger_condition": "App 並未提供 HTTP／mock 集中切換點",
+    "guard_snippet": "描述為 HTTP API Facade 與獨立測試替身，移除已實作 Bridge 的主張",
+    "potential_consequence": "讀者誤認已有可替換抽象與實作結構",
+    "evidence": "code/frontend/src/App.jsx:20、209；code/frontend/tests/flow-a.test.js:3"
+  },
+  {
+    "lens": "adversarial",
+    "location": "參二 Bridge／Repository",
+    "trigger_condition": "舊 mock 不具現行 HTTP adapter 的完整功能契約",
+    "guard_snippet": "註明 mock 支援早期部分流程，不能當完整替代品",
+    "potential_consequence": "維護者可能錯估替換後的功能相容性",
+    "evidence": "code/frontend/src/repository.js:111–118；code/frontend/src/mock-repository.js:145"
+  },
+  {
+    "lens": "adversarial",
+    "location": "壹一 稽核",
+    "trigger_condition": "audit_log 未受資料庫不可變更機制保護",
+    "guard_snippet": "改為應用程式以追加方式保存且未提供修改刪除 API",
+    "potential_consequence": "把應用層慣例誤當不可竄改保證",
+    "evidence": "code/database/schema.sql:554–570；code/backend/app/governance.py:39–44"
+  },
+  {
+    "lens": "adversarial",
+    "location": "壹二 共用支援",
+    "trigger_condition": "cleanup_gates 不由 sweep 背景觸發",
+    "guard_snippet": "分開描述活動期限結算與房碼／寄信入口的有界清理",
+    "potential_consequence": "誤認無請求時仍會定期清理限流資料",
+    "evidence": "code/backend/app/registrations.py:383–392；code/backend/app/gaps.py:85；code/backend/app/service.py:285"
+  },
+  {
+    "lens": "adversarial",
+    "location": "壹二 背景工作",
+    "trigger_condition": "五秒與同時執行的敘述不精確",
+    "guard_snippet": "依序完成寄信與 sweep 後等待五秒；處理時間另計",
+    "potential_consequence": "錯估結算延遲與吞吐量",
+    "evidence": "code/backend/app/main.py:39–47"
+  },
+  {
+    "lens": "adversarial",
+    "location": "參二 Outbox",
+    "trigger_condition": "零 I/O 阻塞且未說明寄送限制",
+    "guard_snippet": "改為不等待外部寄信，仍須資料庫提交；補可能重複與嘗試上限",
+    "potential_consequence": "把寄信解耦當成無 I/O 或保證送達",
+    "evidence": "code/backend/app/service.py:93–95；code/backend/app/mail.py:17–39"
+  },
+  {
+    "lens": "adversarial",
+    "location": "參二 鎖定",
+    "trigger_condition": "有限重試不能徹底避免死鎖失敗",
+    "guard_snippet": "改為降低風險，耗盡重試仍可能回傳暫時性錯誤",
+    "potential_consequence": "無法解釋現行 409／503 失敗路徑",
+    "evidence": "code/backend/app/governance.py:15–24；code/backend/app/engagement.py:57–64"
+  },
+  {
+    "lens": "adversarial",
+    "location": "壹二 Persistence",
+    "trigger_condition": "無 ON DELETE CASCADE 不能推出完整保留所有歷史",
+    "guard_snippet": "限定為關鍵業務歷史依流程保留；技術與暫存資料依用途刪除",
+    "potential_consequence": "誤認可還原每次收藏與調查選擇",
+    "evidence": "code/backend/app/engagement.py:31–43；code/backend/app/polls.py:247–255"
+  },
+  {
+    "lens": "adversarial",
+    "location": "參二 六項設計樣式",
+    "trigger_condition": "設計樣式、架構模式與實作策略混列",
+    "guard_snippet": "分清 Facade、Service Layer／Mixin、Outbox、併發策略及 Derived State 的定位",
+    "potential_consequence": "課程評閱者可能質疑樣式命名與實作不相符",
+    "evidence": "code/backend/app/service.py:52；code/backend/app/domain.py:249–262"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "壹二 背景工作／參二 Outbox",
+    "trigger_condition": "寄信緩慢或資料庫失敗時不能維持固定五秒結算",
+    "guard_snippet": "寫明依序處理後等待五秒，寄信資料庫異常可略過該輪 sweep",
+    "potential_consequence": "將等待間隔誤當結算延遲上限",
+    "evidence": "code/backend/app/main.py:39–47；code/backend/app/mail.py:15–39"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "壹二 期限與待辦結算",
+    "trigger_condition": "沒有新限流請求時不會觸發 cleanup_gates",
+    "guard_snippet": "改為寄信及房碼入口觸發有界清理",
+    "potential_consequence": "把請求觸發工作誤作背景排程",
+    "evidence": "code/backend/app/gaps.py:85；code/backend/app/service.py:285"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "壹一／參二 鎖定",
+    "trigger_condition": "死鎖或收件人競爭超過有限重試次數",
+    "guard_snippet": "說明有限重試與耗盡後 409／503",
+    "potential_consequence": "對請求永不失敗產生錯誤預期",
+    "evidence": "code/backend/app/governance.py:15–24；code/backend/app/engagement.py:57–64；code/backend/app/main.py:77–80"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "壹一 稽核",
+    "trigger_condition": "持資料庫寫入權限者可修改刪除稽核表",
+    "guard_snippet": "限定為應用程式追加保存，沒有資料庫強制不可變更保證",
+    "potential_consequence": "將追加慣例誤認為防竄改機制",
+    "evidence": "code/database/schema.sql:554–570；deploy/gcp/README.md:63–66"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "參二 Outbox",
+    "trigger_condition": "郵件已被供應商接受但狀態未成功提交",
+    "guard_snippet": "補充同交易保證止於待寄紀錄；寄送可能重複且不保證最終成功",
+    "potential_consequence": "忽略外部寄送與資料庫提交的失敗窗口",
+    "evidence": "code/backend/app/mail.py:25–39"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "壹二／參二 Outbox",
+    "trigger_condition": "嘗試達二十次後郵件停止自動領取",
+    "guard_snippet": "改為最多嘗試二十次含首次，達上限仍保留紀錄",
+    "potential_consequence": "重試次數與耗盡後行為不明",
+    "evidence": "code/backend/app/mail.py:17、36、39"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "參二 冪等掃描",
+    "trigger_condition": "掃描時間跨過自動遞補截止或活動結束",
+    "guard_snippet": "改為同一到期事項不重複套用；時間與其他交易仍影響後續結果",
+    "potential_consequence": "把冪等誤當不同時間與順序結果必然等價",
+    "evidence": "code/backend/app/registrations.py:192–210、318–347、363–366"
+  },
+  {
+    "lens": "edge-case-hunter",
+    "location": "參二 Outbox",
+    "trigger_condition": "主請求仍等待資料庫讀寫與提交",
+    "guard_snippet": "改為主請求不等待外部寄信 I/O",
+    "potential_consequence": "把移出寄信誤當完全無 I/O 等待",
+    "evidence": "code/backend/app/service.py:93–95；code/backend/app/mail.py:11–39"
+  }
+]

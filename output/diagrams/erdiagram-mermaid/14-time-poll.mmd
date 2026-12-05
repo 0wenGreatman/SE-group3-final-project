@@ -1,0 +1,47 @@
+erDiagram
+    direction TB
+
+    AVAILABILITY {
+        string response_id PK, FK "複合主鍵的一部分"
+        string slot_id PK, FK "複合主鍵的一部分"
+    }
+
+    EVENT {
+        string event_id PK
+    }
+
+    POLL_DATE {
+        string poll_date_id PK
+    }
+
+    POLL_INVITATION {
+        string invitation_id PK
+    }
+
+    POLL_RESPONSE {
+        string response_id PK
+    }
+
+    POLL_SLOT {
+        string slot_id PK
+    }
+
+    TIME_POLL {
+        string poll_id PK
+    }
+
+    USER {
+        string user_id PK
+    }
+
+    TIME_POLL |o..o{ EVENT : sources_drafts
+    USER ||..o{ TIME_POLL : creates_poll
+    TIME_POLL ||..|{ POLL_DATE : proposes
+    POLL_DATE ||..|{ POLL_SLOT : divides_into
+    TIME_POLL ||..o{ POLL_RESPONSE : receives
+    USER ||..o{ POLL_RESPONSE : submits
+    POLL_RESPONSE ||--o{ AVAILABILITY : selects
+    POLL_SLOT ||--o{ AVAILABILITY : selected_in
+    TIME_POLL ||..o{ POLL_INVITATION : restricts_access
+    USER ||..o{ POLL_INVITATION : receives
+    USER ||..o{ POLL_INVITATION : issues
