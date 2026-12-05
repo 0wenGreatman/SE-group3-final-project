@@ -16,7 +16,7 @@ export default defineConfig({
   expect: { timeout: 8_000 },
   outputDir: process.env.JOINPAL_ACCEPTANCE_ARTIFACTS || "../../output/playwright/acceptance",
   reporter: [["list", { printSteps: true }]],
-  use: { baseURL, browserName: "chromium", headless: true },
+  use: { baseURL, browserName: "chromium", headless: true, trace: "on" },
   webServer: {
     command: `"${python}" -m uvicorn app.main:app --host 127.0.0.1 --port 5185`,
     cwd: fileURLToPath(new URL("../../code/backend/", import.meta.url)),
