@@ -26,7 +26,8 @@ from .domain import ACTIVE, Input, Problem, StrictBool, StrictStr, require, now,
 REQUEST_OPEN = "PENDING"
 OFFER_OPEN = "OFFERED"
 # FR-038: the participant keeps seeing these closed registrations (read-only history).
-# INVITATION_REVOKED is excluded: revoking an invitation removes access (FR-029).
+# INVITATION_REVOKED is excluded here because this list also grants access to the event, and revoking an invitation
+# removes access (FR-029). The member still sees that cancellation through a registration-only row in the snapshot.
 HISTORY_RESULTS = ("SELF_CANCELLED", "CANCEL_APPROVED", "CANCEL_AUTO_APPROVED", "OFFER_DECLINED", "OFFER_EXPIRED",
                    "CHECKIN_CLOSED", "EVENT_CANCELLED", "ACCOUNT_SUSPENDED")
 

@@ -1140,6 +1140,25 @@ export function Registrations() {
         <div className="registration-list">
           {rows.map((row) => {
             const event = state.events.find((e) => e.id === row.eventId);
+            // A revoked invitation hides the event itself (FR-029/FR-030), but the member keeps the
+            // cancelled registration in their history (FR-038): show it read-only, with no event details or link.
+            if (!event && row.closedResult === "INVITATION_REVOKED")
+              return (
+                <article key={row.id} className="registration-row">
+                  <img src={images.custom} alt="" />
+                  <div className="registration-info">
+                    <div className="registration-tags">
+                      <Status value={row.status} />
+                    </div>
+                    <h2>受邀活動（邀請已撤銷）</h2>
+                    <p>報名時間：{formatTime(row.appliedAt)}</p>
+                    <small>
+                      主辦已撤銷邀請，報名已於 {formatTime(row.closedAt)}{" "}
+                      取消，活動內容已無法查看。
+                    </small>
+                  </div>
+                </article>
+              );
             if (!event) return null;
             const closed =
               ["PENDING", "WAITLISTED"].includes(row.status) &&

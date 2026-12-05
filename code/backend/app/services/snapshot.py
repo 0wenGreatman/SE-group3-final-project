@@ -54,6 +54,9 @@ class SnapshotWorkflows:
         teams = self.snapshots.organizer_links(conn, event_ids)
         counts = self.snapshots.approved_counts(conn, event_ids)
         own_rows = self.snapshots.visible_registrations(conn, event_ids, user_id, managed) if user else []
+        # FR-038 with FR-029/FR-030: a registration cancelled by a revoked invitation stays in the member's own history,
+        # but the event stays hidden, so only the registration's own fields are sent (no event, list or other members).
+        revoked_rows = self.snapshots.revoked_registrations(conn, user_id, event_ids) if user else []
         registration_ids = [row["registration_id"] for row in own_rows]
         checked = self.snapshots.check_ins_by_registration(conn, registration_ids)
         waiting = self.snapshots.waiting_registrations(conn, event_ids)
@@ -94,7 +97,10 @@ class SnapshotWorkflows:
             registrations=[dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"], closedAt=millis(r["closed_at"]), closedResult=r["closed_result"],
                                 appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"]),
                                 checkedInAt=millis(checked[r["registration_id"]]["checked_at"]) if r["registration_id"] in checked else None,
-                                checkInMethod=checked[r["registration_id"]]["method"] if r["registration_id"] in checked else None) for r in own_rows],
+                                checkInMethod=checked[r["registration_id"]]["method"] if r["registration_id"] in checked else None) for r in own_rows]
+                          + [dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"], closedAt=millis(r["closed_at"]),
+                                  closedResult=r["closed_result"], appliedAt=millis(r["registered_at"]), reviewedAt=None, reason="", rank=None,
+                                  checkedInAt=None, checkInMethod=None) for r in revoked_rows],
             cancellationRequests=[dict(id=q["request_id"], registrationId=q["registration_id"], status=q["status"], reason=q["request_reason"] or "",
                                        note=q["review_note"] or "", requestedAt=millis(q["requested_at"]), deadlineAt=millis(q["deadline_at"]),
                                        resolvedAt=millis(q["resolved_at"])) for q in request_rows],
