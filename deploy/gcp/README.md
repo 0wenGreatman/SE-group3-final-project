@@ -6,6 +6,33 @@ The container's `start.py` calls the existing locked, additive `Database.migrate
 it creates schema and category/reason reference records. Never execute
 `code/database/schema.sql` directly: its prologue drops a database.
 
+## Automatic releases from main
+
+`.github/workflows/cloud-run.yml` runs backend tests with disposable MySQL and
+Mailpit, then frontend unit tests and the frontend build on pull requests and
+pushes to `main`. Only a tested push to `main` can deploy to the existing
+`joinpal-public` Cloud Run service in `asia-east1`. Production deploys are
+serialized. Each run packages the application with the existing allowlist,
+publishes an image tagged with the Git SHA, creates a revision using the image
+digest, moves traffic to that revision and checks `/api/health`.
+
+Before merging the workflow, run `./deploy/gcp/setup-github-deploy.ps1` in
+Windows PowerShell with an authorized `gcloud` account and GitHub CLI session.
+The script addresses the documented JoinPal project explicitly, takes the
+registry repository from the live service, and sets three non-secret GitHub
+repository variables. It requires the operator to be able to create the
+dedicated deployer, configure Workload Identity Federation and resource IAM,
+and write GitHub repository variables. The trust condition accepts only push
+tokens for this repository, workflow path and `refs/heads/main`.
+
+The deployer can push to the existing Artifact Registry repository, update
+the existing Cloud Run service and attach its runtime service account.
+Deploys reuse the current runtime configuration, including database and
+Secret Manager references. The original workflow in `deploy.yml` deploys
+the GitHub Pages mockups. The first Cloud Run deployment can be verified
+under **Actions → JoinPal CI and Cloud Run** after the workflow lands on
+`main`. The deploy job summary lists the revision and digest.
+
 ## Release settings
 
 Use the owner's project and existing trial billing only (reported balance
