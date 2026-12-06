@@ -86,5 +86,7 @@ class InvitationWorkflows:
             self.participation.close_active_registrations(
                 conn, row["event_id"], row["invitee_id"], "CANCELLED", "INVITATION_REVOKED", self._now(),
             )
+            # A pending cancellation request must not later turn INVITATION_REVOKED into CANCEL_APPROVED.
+            self.participation.close_open_cancel_requests(conn, row["event_id"], row["invitee_id"], self._now())
             if event["published_at"]:
                 self.notify(conn, row["invitee_id"], row["event_id"], "活動邀請已撤銷", f"{event['title']}：主辦已撤銷你的邀請，相關報名也已取消。", f"invitation-revoked:{invitation_id}")

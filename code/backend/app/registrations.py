@@ -170,6 +170,8 @@ class RegistrationService:
             self.settle_event(conn, event)
             request = conn.execute(select(requests).where(requests.c.request_id == request_id).with_for_update()).mappings().one()
             require(request["status"] == REQUEST_OPEN, "這筆取消申請已經處理", 409)
+            # A registration that already ended keeps the result it ended with (as with the automatic approval).
+            require(row["status"] in ACTIVE and not row["closed_result"], "這筆報名已結束，不能再審核取消申請", 409)
             at = now()
             note = clean(values.note)
             conn.execute(requests.update().where(requests.c.request_id == request_id).values(

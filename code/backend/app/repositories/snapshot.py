@@ -23,20 +23,25 @@ class SnapshotRepository:
             regs.c.user_id == user_id, or_(regs.c.status.in_(active_statuses), regs.c.status == "REJECTED",
                                           regs.c.closed_result.in_(history_results)))).all()
 
-    def revoked_registrations(self, conn, user_id, visible_event_ids):
-        """The member's own registrations cancelled by a revoked invitation, on events they can no longer open.
+    def revoked_invitation_event_ids(self, conn, user_id, live_statuses):
+        """Events whose invitation to this member was revoked and not replaced by a live one: access is gone (FR-029)."""
+        invitations = self.table("invitation")
+        live = select(invitations.c.event_id).where(invitations.c.invitee_id == user_id, invitations.c.status.in_(live_statuses))
+        return set(conn.scalars(select(invitations.c.event_id).where(
+            invitations.c.invitee_id == user_id, invitations.c.status == "REVOKED", invitations.c.event_id.not_in(live))))
+
+    def registrations_on_revoked_events(self, conn, user_id, event_ids):
+        """The member's own registrations on events they lost access to, without any event data.
 
         Only the registration's own fields are read. Like other history, it ends when the event is taken down or deleted."""
+        if not event_ids:
+            return []
         regs = self.table("registration")
         events = self.table("event")
-        stmt = select(regs.c.registration_id, regs.c.event_id, regs.c.user_id, regs.c.status, regs.c.registered_at,
-                      regs.c.closed_at, regs.c.closed_result).join(events, events.c.event_id == regs.c.event_id).where(
-            regs.c.user_id == user_id, regs.c.closed_result == "INVITATION_REVOKED",
-            events.c.deleted_at.is_(None), events.c.status != "TAKEN_DOWN")
-        if visible_event_ids:
-            # A row on an event the member can still open (for example after a new invitation) is already listed in full.
-            stmt = stmt.where(regs.c.event_id.not_in(visible_event_ids))
-        return conn.execute(stmt.order_by(regs.c.registered_at, regs.c.registration_id)).mappings().all()
+        return conn.execute(select(regs.c.registration_id, regs.c.event_id, regs.c.user_id, regs.c.status, regs.c.registered_at,
+                                   regs.c.closed_at, regs.c.closed_result).join(events, events.c.event_id == regs.c.event_id).where(
+            regs.c.user_id == user_id, regs.c.event_id.in_(event_ids), events.c.deleted_at.is_(None), events.c.status != "TAKEN_DOWN",
+        ).order_by(regs.c.registered_at, regs.c.registration_id)).mappings().all()
 
     def authorized_room_event_ids(self, conn, user_id):
         codes = self.table("room_code")

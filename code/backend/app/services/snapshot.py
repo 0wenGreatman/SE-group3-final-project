@@ -41,7 +41,10 @@ class SnapshotWorkflows:
         room_access = self.snapshots.authorized_room_event_ids(conn, user_id)
         # Invitations grant visibility only on Invitation-only events; Private Room still needs its code.
         invited = self.snapshots.invited_event_ids(conn, user_id, LIVE_INVITATION)
-        rooms = {r.event_id for r in history} | room_access | invited
+        # FR-029: a revoked invitation removes access to the event, even where older history (say, a rejected
+        # registration) would otherwise keep it open. A new live invitation grants access again through `invited`.
+        revoked_access = self.snapshots.revoked_invitation_event_ids(conn, user_id, LIVE_INVITATION) if user else set()
+        rooms = ({r.event_id for r in history} - revoked_access) | room_access | invited
         visible = self.snapshots.visible_events(conn, rooms, listed)
         room_codes = self.snapshots.active_room_codes(conn, managed)
         event_ids = [e["event_id"] for e in visible]
@@ -54,9 +57,9 @@ class SnapshotWorkflows:
         teams = self.snapshots.organizer_links(conn, event_ids)
         counts = self.snapshots.approved_counts(conn, event_ids)
         own_rows = self.snapshots.visible_registrations(conn, event_ids, user_id, managed) if user else []
-        # FR-038 with FR-029/FR-030: a registration cancelled by a revoked invitation stays in the member's own history,
-        # but the event stays hidden, so only the registration's own fields are sent (no event, list or other members).
-        revoked_rows = self.snapshots.revoked_registrations(conn, user_id, event_ids) if user else []
+        # FR-038 with FR-029/FR-030: registrations on those events stay in the member's own history (the cancellation
+        # by the revoke, an older rejection), but the event stays hidden, so only the registration's own fields are sent.
+        revoked_rows = self.snapshots.registrations_on_revoked_events(conn, user_id, revoked_access - set(event_ids)) if user else []
         registration_ids = [row["registration_id"] for row in own_rows]
         checked = self.snapshots.check_ins_by_registration(conn, registration_ids)
         waiting = self.snapshots.waiting_registrations(conn, event_ids)
