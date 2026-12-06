@@ -6,7 +6,8 @@ import uuid
 
 from sqlalchemy import text
 
-from test_api import app, client, fresh_rate_limits, login, post, create_invite_event, invite_and_accept
+from test_api import (app, client, fresh_rate_limits, login, post, create_invite_event, invite_and_accept, private_form,
+                      ROOM_CODES)
 from test_registrations import clock, travel, start_of, cancel, request_of, registration_row, REASON
 
 REVOKED_FIELDS = {"id", "eventId", "userId", "status", "appliedAt", "closedAt", "closedResult"}
@@ -151,3 +152,44 @@ def test_a_pending_cancellation_request_cannot_overwrite_the_revoke(app, client,
     rows, data = mine(client, event_id)
     assert_registration_only(data, rows, event_id, secrets)
     assert [(r["id"], r["closedResult"]) for r in rows] == [(registration_id, "INVITATION_REVOKED")]
+
+
+def test_a_draft_invitation_does_not_hide_a_private_room_after_a_code_change(client):
+    """FR-075: a member registered in a Private Room keeps the event after the code changes, even if the event
+    was an Invitation-only draft that invited them (those draft invitations are revoked on publishing)."""
+    login(client)
+    event_id = create_invite_event(client, publish=False)
+    post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 201)
+    values = private_form()
+    assert client.put(f"/api/events/{event_id}", json={"values": values, "publish": True}).status_code == 200
+    login(client, "zoro")
+    post(client, "/rooms/verify", {"code": values["roomCode"]})
+    registration_id = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    login(client)
+    post(client, f"/events/{event_id}/room-code", {"code": next(ROOM_CODES)})
+    login(client, "zoro")
+    rows, data = mine(client, event_id)
+    assert event_id in {e["id"] for e in data["events"]}
+    assert [(r["id"], r["status"]) for r in rows] == [(registration_id, "APPROVED")]
+
+
+def test_a_revoke_first_settles_a_request_whose_deadline_passed(app, client, clock, monkeypatch):
+    """FR-070: a request past its deadline is approved automatically, even when the background sweep has not
+    reached it before the invitation is revoked."""
+    event_id, secrets = secret_event(client)
+    invitation = invite_and_accept(client, event_id)
+    registration_id = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    travel(client, clock, start_of(app, event_id) - timedelta(hours=40))
+    assert cancel(client, registration_id, REASON)["result"] == "REQUESTED"
+    request = request_of(client, registration_id)
+    # The sweep has not run yet when the deadline passes and the host revokes.
+    monkeypatch.setattr(app.state.service, "sweep", lambda: 0)
+    travel(client, clock, start_of(app, event_id) - timedelta(hours=26), who="luffy")
+    post(client, f"/invitations/{invitation}/revoke")
+    assert registration_row(app, registration_id)[1] == "CANCEL_AUTO_APPROVED"
+    with app.state.db.engine.connect() as conn:
+        assert conn.scalar(text("SELECT status FROM cancellation_request WHERE request_id=:id"), {"id": request["id"]}) == "AUTO_APPROVED"
+    login(client, "zoro")
+    rows, data = mine(client, event_id)
+    assert_registration_only(data, rows, event_id, secrets)
+    assert [(r["id"], r["closedResult"]) for r in rows] == [(registration_id, "CANCEL_AUTO_APPROVED")]

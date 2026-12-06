@@ -24,11 +24,15 @@ class SnapshotRepository:
                                           regs.c.closed_result.in_(history_results)))).all()
 
     def revoked_invitation_event_ids(self, conn, user_id, live_statuses):
-        """Events whose invitation to this member was revoked and not replaced by a live one: access is gone (FR-029)."""
+        """Invitation-only events whose invitation to this member was revoked and not replaced by a live one: access is gone
+        (FR-029). Only Invitation-only events count: a draft that was published as a Private Room revokes its draft list,
+        and there access follows the room code and the registration instead (FR-075)."""
         invitations = self.table("invitation")
+        events = self.table("event")
         live = select(invitations.c.event_id).where(invitations.c.invitee_id == user_id, invitations.c.status.in_(live_statuses))
-        return set(conn.scalars(select(invitations.c.event_id).where(
-            invitations.c.invitee_id == user_id, invitations.c.status == "REVOKED", invitations.c.event_id.not_in(live))))
+        return set(conn.scalars(select(invitations.c.event_id).join(events, events.c.event_id == invitations.c.event_id).where(
+            invitations.c.invitee_id == user_id, invitations.c.status == "REVOKED", events.c.visibility == "INVITATION_ONLY",
+            invitations.c.event_id.not_in(live))))
 
     def registrations_on_revoked_events(self, conn, user_id, event_ids):
         """The member's own registrations on events they lost access to, without any event data.
