@@ -76,7 +76,7 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 
 ### 本機第二週缺口補完（2026-11-10）
 
-升級本機資料庫先執行 `.venv/Scripts/python -m app.cli migrate`，再重啟 API。此 migration 可重跑，只新增滾動限流資料表，不會清除既有資料。勿執行 `schema.sql` 的 DROP prologue。
+升級本機資料庫先執行 `.venv/Scripts/python -m app.cli migrate`，再重啟 API。此 migration 可重跑，會新增缺少的資料表，如 FR-073 的接任提名表 `ownership_nomination`，並保留既有資料。勿執行 `schema.sql` 的 DROP prologue。
 
 - 指定活動邀請先以完整 Email／會員 ID 查到唯一 `{id, nickname}`，確認只傳 `{userId}`。查詢後即使 Email 改變或被別人使用，仍邀請所選 ID；提交時再次檢查主辦權限及目標有效資格。新邀請／Admin 查詢及寄信帳號解析將 Email 去前後空白、小寫後以 binary collation 比較，重音字母不會誤配其他帳號；限流採同一正規化規則。既有 Email 唯一性限制不變。
 - 已驗證 ACTIVE ADMIN 才有「會員資料更正」入口。`POST /api/admin/members/lookup` 接受 `{reference}`，僅回傳 ID、暱稱、性別、生日；`PATCH /api/admin/members/{id}` 僅接受選填 `gender`／`birthday`、必填 `reason`（1～500 Unicode code points）及 `confirmed: true`。至少一欄實際改變，生日必須真實且不晚於台北今天；未滿 18 歲更正不改帳號狀態。交易內寫入操作者、目標、欄位名稱及原因，不複製私人前後值。沒有授權或自動升為 Admin 的 API；demo 帳號維持一般會員。
@@ -156,7 +156,7 @@ Gmail 失敗時保留 outbox，僅記錄不含供應商回應的通用錯誤，�
 
 ## 資料庫與專案結構
 
-初始化沿用 [schema.sql](../database/schema.sql) 的 28 張表及初始選項。**不要直接執行該檔：其開頭包含 DROP DATABASE。** `python -m app.cli migrate` 只取 CREATE TABLE 與種子 INSERT，改成非破壞式建立／插入；不執行 DROP、CREATE DATABASE 或 USE。它不會自動替既有資料表變更欄位型別；未來 schema 更動須新增明確 migration。
+初始化沿用 [schema.sql](../database/schema.sql) 的 29 張表及初始選項。**不要直接執行該檔：其開頭包含 DROP DATABASE。** `python -m app.cli migrate` 只取 CREATE TABLE 與種子 INSERT，改成非破壞式建立／插入；不執行 DROP、CREATE DATABASE 或 USE。它不會自動替既有資料表變更欄位型別；未來 schema 更動須新增明確 migration。
 
 後端另加 `api_session`、`api_rate_limit`、`api_mail_outbox`、`api_schema_migration`、`api_rolling_gate`、`api_rolling_attempt` 六張技術資料表，未更動隊友的原始 schema。`seed` 僅補不存在的固定測試帳號／活動，不覆寫密碼、日期或報名紀錄，也不提供 HTTP 清空資料庫功能。
 

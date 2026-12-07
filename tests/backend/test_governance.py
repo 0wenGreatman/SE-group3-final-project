@@ -27,6 +27,31 @@ def admin(app, client):
     login(client, "nami")
 
 
+def nominate(client, event_id, candidate="zoro", basis="OWNER_SUSPENDED", expected=201):
+    return post(client, f"/admin/events/{event_id}/nominations",
+                {**VALUES, "successorId": candidate, "basis": basis}, expected)
+
+
+def transfer(client, event_id, nomination_id, expected=200):
+    return post(client, f"/admin/events/{event_id}/transfer",
+                {"nominationId": nomination_id, "confirmed": True}, expected)
+
+
+def accepted_transfer(app, client, event_id, candidate="zoro", basis="OWNER_SUSPENDED"):
+    nomination_id = nominate(client, event_id, candidate, basis)["id"]
+    login(client, candidate)
+    post(client, f"/ownership-nominations/{nomination_id}/respond", {"accept": True})
+    admin(app, client)
+    return transfer(client, event_id, nomination_id)
+
+
+def reopen(client, event_id, expected=200, resolution="REASON_RESOLVED", *, version=None):
+    if version is None:
+        version = post(client, "/admin/events/lookup", {"reference": event_id})["version"]
+    return post(client, f"/admin/events/{event_id}/reopen",
+                {**VALUES, "resolution": resolution, "version": version}, expected)
+
+
 def test_takedown_authorization_reason_privacy_and_history(app, client):
     eid = create_event(client)
     login(client, "zoro")

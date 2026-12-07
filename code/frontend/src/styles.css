@@ -2740,6 +2740,34 @@
 .admin-page > .field { max-width:360px; }
 .admin-section { margin-bottom:36px; }
 .admin-section > h2 { font-size:1.125rem; margin:0 0 12px; }
+.governance-action {
+  margin-block: 24px;
+  padding-block-start: 16px;
+  border-top: 1px solid var(--line);
+}
+.governance-action > h4, .ownership-inbox > h2 { margin: 0 0 12px; }
+.governance-nominations {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.governance-nominations > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.governance-nominations strong { overflow-wrap: anywhere; }
+.ownership-inbox {
+  margin-block-end: 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ownership-inbox > h2 { font-size: 1.125rem; }
+.ownership-inbox .governance-nominations > li { justify-content: space-between; }
 .admin-case, .admin-option { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:20px 0; border-bottom:1px solid var(--line); }
 .admin-case h2, .admin-case h3, .admin-option h2 { font-size:18px; margin:0 0 6px; }
 .admin-case p, .admin-option p { margin:4px 0; }

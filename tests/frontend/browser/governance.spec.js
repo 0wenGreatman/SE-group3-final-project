@@ -46,7 +46,8 @@ test("Admin prepares all owner events, confirms suspension and restores without 
   await expect(page.getByRole("button", { name: "恢復帳號", exact: true })).toBeVisible();
   await page.getByLabel("管理原因（1～1,000 字）").fill("已完成審查");
   await page.getByRole("button", { name: "恢復帳號", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("不會恢復任何原報名");
+  await expect(page.getByRole("dialog")).toContainText("解停後須另行處理活動復開");
+  await expect(page.getByRole("dialog")).toContainText("原報名維持處置後的狀態");
   await page.getByRole("button", { name: "確認執行" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(calls.map(c => c.path.split("/").at(-1))).toEqual(["prepare-suspension", "suspend", "restore"]);

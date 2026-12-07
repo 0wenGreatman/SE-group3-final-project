@@ -12,6 +12,7 @@ async function fixture(page, role = "USER") {
     const key = `${method} ${path}`, pending = held.get(key);
     let status = 200, json;
     if (path === "/api/state") { snapshots++; json = state(); }
+    else if (path === "/api/ownership-nominations") json = { userId: identity, nominations: [] };
     else if (path === "/api/notifications") { polls++; json = failure ? { message: "暫時無法載入" } : { userId: identity, notifications: state().notifications }; status = failure ? 503 : 200; }
     else if (path.startsWith("/api/notifications/") && method === "POST") {
       const id = path.endsWith("read-all") ? null : path.split("/")[3];
