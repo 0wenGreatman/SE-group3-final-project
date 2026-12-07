@@ -15,6 +15,7 @@ import sys
 import time
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
+from zipfile import ZipFile
 
 
 TESTS = Path(__file__).resolve().parent
@@ -32,6 +33,7 @@ ACCEPTANCE_CASES = {
     "AT-05": "帳號驗證與密碼重設",
     "AT-06": "取消報名、候補遞補與活動管理",
     "AT-07": "收藏、公告與通知",
+    "AT-08": "檢舉、行政處置與稽核",
 }
 
 
@@ -90,6 +92,25 @@ def sanitize(output, password):
 
 def has_skipped_cases(output):
     return re.search(r"(?m)^(?:ℹ )?skipped [1-9]\d*$|\b[1-9]\d* skipped\b|\bskipped=[1-9]\d*\b", output)
+
+
+def redact_moderation_traces(artifacts):
+    source = (FRONTEND / "src" / "domain.js").read_bytes()
+    demo_password = re.search(rb'DEMO_PASSWORD\s*=\s*"([^"]+)"', source).group(1)
+    cookie_pattern = re.compile(rb'(?:joinpal_session=|"name"\s*:\s*"joinpal_session"\s*,\s*"value"\s*:\s*")([\w-]{43})')
+    for trace in artifacts.rglob("trace.zip"):
+        temporary = trace.with_suffix(".redacted.zip")
+        with ZipFile(trace) as original, ZipFile(temporary, "w") as redacted:
+            credentials = {demo_password}
+            for entry in original.namelist():
+                if entry.endswith(".network"):
+                    credentials.update(cookie_pattern.findall(original.read(entry)))
+            for entry in original.infolist():
+                data = original.read(entry)
+                for credential in credentials:
+                    data = data.replace(credential, b"*" * len(credential))
+                redacted.writestr(entry, data)
+        temporary.replace(trace)
 
 
 def probe(command):
@@ -165,6 +186,8 @@ class Run:
             elapsed = "—" if duration is None else f"{duration:.2f} 秒"
             evidence = "—" if log is None else f"[執行紀錄](../test-runs/{self.run_id}/{log.name})"
             lines.append(f"| {name} | `{result}` | {detail.replace('|', '/')} | {elapsed} | {evidence} |")
+        if any((self.logs / "playwright").rglob("trace.zip")):
+            lines.extend(["", f"[Playwright trace 與附件](../test-runs/{self.run_id}/playwright/)"])
         lines.extend(["", "## 執行指令", ""])
         for name, _, _, _, _, cwd, command in self.rows:
             if command is not None:
@@ -289,7 +312,10 @@ def acceptance(run, case_id, port):
                    JOINPAL_ACCEPTANCE_PORT=str(port),
                    JOINPAL_ACCEPTANCE_ARTIFACTS=str(run.logs / "playwright"))
         run.run(case, [NPM, "run", "test:acceptance", "--", f"{case_id.lower()}[.]spec[.]js$"],
-                FRONTEND, env, timeout=480 if case_id in {"AT-04", "AT-05", "AT-06"} else 240, test_suite=True)
+                FRONTEND, env, timeout=480 if case_id in {"AT-04", "AT-05", "AT-06", "AT-08"} else 240,
+                test_suite=True, block_on="Process from config.webServer was not able to start")
+        if case_id == "AT-08":
+            redact_moderation_traces(run.logs / "playwright")
 
 
 def browser_regression(run):
