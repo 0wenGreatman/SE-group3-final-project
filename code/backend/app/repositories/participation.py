@@ -27,6 +27,13 @@ class ParticipationRepository:
             regs.c.event_id == event_id, regs.c.user_id == user_id, regs.c.status.in_(ACTIVE),
         ).values(status=status, closed_at=at, closed_result=result))
 
+    def close_open_cancel_requests(self, conn, event_id, user_id, at):
+        """Pending cancellation requests end with the registrations they were about, like on event cancellation."""
+        regs, requests = self.table("registration"), self.table("cancellation_request")
+        conn.execute(requests.update().where(requests.c.status == "PENDING", requests.c.registration_id.in_(
+            select(regs.c.registration_id).where(regs.c.event_id == event_id, regs.c.user_id == user_id),
+        )).values(status="CLOSED", resolved_at=at))
+
     def existing_check_in(self, conn, event_id, user_id):
         checks, regs = self.table("check_in"), self.table("registration")
         return conn.scalar(select(checks.c.checked_at)

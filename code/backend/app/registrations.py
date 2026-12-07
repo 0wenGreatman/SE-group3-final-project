@@ -26,7 +26,8 @@ from .domain import ACTIVE, Input, Problem, StrictBool, StrictStr, require, now,
 REQUEST_OPEN = "PENDING"
 OFFER_OPEN = "OFFERED"
 # FR-038: the participant keeps seeing these closed registrations (read-only history).
-# INVITATION_REVOKED is excluded: revoking an invitation removes access (FR-029).
+# INVITATION_REVOKED is excluded here because this list also grants access to the event, and revoking an invitation
+# removes access (FR-029). The member still sees that cancellation through a registration-only row in the snapshot.
 HISTORY_RESULTS = ("SELF_CANCELLED", "CANCEL_APPROVED", "CANCEL_AUTO_APPROVED", "OFFER_DECLINED", "OFFER_EXPIRED",
                    "CHECKIN_CLOSED", "EVENT_CANCELLED", "ACCOUNT_SUSPENDED")
 
@@ -169,6 +170,8 @@ class RegistrationService:
             self.settle_event(conn, event)
             request = conn.execute(select(requests).where(requests.c.request_id == request_id).with_for_update()).mappings().one()
             require(request["status"] == REQUEST_OPEN, "這筆取消申請已經處理", 409)
+            # A registration that already ended keeps the result it ended with (as with the automatic approval).
+            require(row["status"] in ACTIVE and not row["closed_result"], "這筆報名已結束，不能再審核取消申請", 409)
             at = now()
             note = clean(values.note)
             conn.execute(requests.update().where(requests.c.request_id == request_id).values(

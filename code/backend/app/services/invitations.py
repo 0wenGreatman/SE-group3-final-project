@@ -81,10 +81,17 @@ class InvitationWorkflows:
             event = self.invitable_event(conn, user, row["event_id"])
             row = self.invitations.lock(conn, invitation_id)
             require(row["status"] in LIVE_INVITATION, "這筆邀請已處理或已失效", 409)
+            # A cancellation request whose deadline already passed is approved first, under the event lock taken above,
+            # even if the background sweep has not reached it yet (FR-070). Drafts have no registrations to settle,
+            # and may not have a start time yet.
+            if event["published_at"]:
+                self.settle_event(conn, event)
             # Older accepted rows from a rejected application must not keep access alive.
             self.invitations.revoke_for_invitee(conn, row["event_id"], row["invitee_id"], LIVE_INVITATION, self._now())
             self.participation.close_active_registrations(
                 conn, row["event_id"], row["invitee_id"], "CANCELLED", "INVITATION_REVOKED", self._now(),
             )
+            # A pending cancellation request must not later turn INVITATION_REVOKED into CANCEL_APPROVED.
+            self.participation.close_open_cancel_requests(conn, row["event_id"], row["invitee_id"], self._now())
             if event["published_at"]:
                 self.notify(conn, row["invitee_id"], row["event_id"], "活動邀請已撤銷", f"{event['title']}：主辦已撤銷你的邀請，相關報名也已取消。", f"invitation-revoked:{invitation_id}")
