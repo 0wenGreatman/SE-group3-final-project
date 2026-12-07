@@ -40,6 +40,7 @@ import {
   inviteeRows,
   isFull,
   isRoomCode,
+  latestDeadline,
   length,
   manualOfferWindow,
   taipeiInput,
@@ -1423,6 +1424,14 @@ export function EventEditor({ id }) {
     setErrors((s) => ({ ...s, [k]: "" }));
     setError("");
   };
+  // Each change of the start sets the deadline to its latest allowed time, replacing an earlier manual choice; the
+  // host can still move it earlier afterwards. Only this change recalculates, so an opened draft keeps its saved one.
+  const changeStart = (value) => {
+    const deadline = latestDeadline(value);
+    setValues((s) => ({ ...s, startAt: value, ...(deadline && { regEndAt: deadline }) }));
+    setErrors((s) => ({ ...s, startAt: "", ...(deadline && { regEndAt: "" }) }));
+    setError("");
+  };
   const save = async (publish) => {
     setBusy(true);
     setError("");
@@ -1688,6 +1697,7 @@ export function EventEditor({ id }) {
                   label="活動開始 *"
                   type="datetime-local"
                   {...bind("startAt")}
+                  onChange={(e) => changeStart(e.target.value)}
                   disabled={locked}
                 />
                 <Field
@@ -1725,7 +1735,7 @@ export function EventEditor({ id }) {
                   hint={
                     locked
                       ? "報名中僅能由原始主辦且仍為 Owner 者延後截止"
-                      : "最晚為活動開始前 90 分鐘"
+                      : "選好活動開始後，會自動填入開始前 90 分鐘（最晚時間），可再改得更早"
                   }
                 />
               </div>

@@ -80,6 +80,13 @@ export function timestamp(value) {
   const ms = Date.parse(`${value}:00+08:00`);
   return Number.isFinite(ms) && taipeiInput(ms) === value ? ms : NaN;
 }
+// Registration must close at least this long before the event starts.
+export const REGISTRATION_LEAD = 90 * MINUTE;
+// The latest allowed registration deadline for a start time typed in the form, or "" while the start is incomplete.
+export function latestDeadline(startAt) {
+  const start = timestamp(startAt);
+  return Number.isFinite(start) ? taipeiInput(start - REGISTRATION_LEAD) : "";
+}
 export function formatTime(time, options = {}) {
   return new Intl.DateTimeFormat("zh-TW", {
     timeZone: "Asia/Taipei",
@@ -335,7 +342,7 @@ export function validateEvent(values, publish = true, categoriesAllowed = CATEGO
   if (times.endAt <= times.startAt) errors.endAt = "活動結束須晚於開始時間";
   if (times.regEndAt <= times.regStartAt)
     errors.regEndAt = "報名結束須晚於報名開始";
-  if (times.regEndAt > times.startAt - 90 * MINUTE)
+  if (times.regEndAt > times.startAt - REGISTRATION_LEAD)
     errors.regEndAt = "報名須在活動開始至少 90 分鐘前截止";
   return errors;
 }
