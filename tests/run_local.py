@@ -24,6 +24,11 @@ BACKEND = ROOT / "code" / "backend"
 TAIPEI = timezone(timedelta(hours=8))
 NPM = "npm.cmd" if os.name == "nt" else "npm"
 ISOLATED = ["../../tests/backend/test_client_ip.py", "../../tests/backend/test_gmail.py"]
+ACCEPTANCE_CASES = {
+    "AT-01": "公開招募與報名",
+    "AT-03": "時間調查轉活動草稿",
+    "AT-04": "簽到與活動後分享",
+}
 
 
 def now():
@@ -38,6 +43,11 @@ def command_text(command):
 
 def summary(output):
     lines = [line.strip().strip("=").strip() for line in output.splitlines()]
+    playwright_counts = [
+        line for line in lines if re.fullmatch(r"\d+ (?:passed|failed|flaky|skipped)(?: \([^)]+\))?", line)
+    ]
+    if len(playwright_counts) > 1:
+        return ", ".join(playwright_counts)
     for pattern in (r"^(?:ℹ )?pass \d+$", r"^Ran \d+ tests? in ",
                     r"^\d+ (?:passed|failed|error|skipped)\b"):
         match = next((line for line in reversed(lines) if re.search(pattern, line)), None)
@@ -245,8 +255,8 @@ def integration(run, pytest, backend_filter):
             run.record(integration_name, "BLOCKED", "隔離 MySQL／Mailpit 尚未就緒")
 
 
-def acceptance(run):
-    case = "AT-01 公開招募與報名"
+def acceptance(run, case_id):
+    case = f"{case_id} {ACCEPTANCE_CASES[case_id]}"
     built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND)
     if not built:
         run.record(case, "BLOCKED", "前端 build 失敗")
@@ -270,9 +280,10 @@ def acceptance(run):
             if not ready:
                 run.record(case, "BLOCKED", f"{task}失敗")
                 return
-        env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable,
+        env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable, JOINPAL_ACCEPTANCE_CASE=case_id,
                    JOINPAL_ACCEPTANCE_ARTIFACTS=str(run.logs / "playwright"))
-        run.run(case, [NPM, "run", "test:acceptance"], FRONTEND, env, timeout=240, test_suite=True)
+        run.run(case, [NPM, "run", "test:acceptance", "--", f"{case_id.lower()}[.]spec[.]js$"],
+                FRONTEND, env, timeout=480 if case_id == "AT-04" else 240, test_suite=True)
 
 
 def browser_regression(run):
@@ -285,13 +296,14 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--browser", action="store_true", help="Run mocked Chromium regressions with local integration")
     modes.add_argument("--browser-only", action="store_true", help="Run and report only the mocked Chromium regressions")
-    modes.add_argument("--acceptance", action="store_true", help="Run and report full-stack Playwright acceptance")
+    modes.add_argument("--acceptance", nargs="?", const="AT-01", choices=ACCEPTANCE_CASES,
+                       help="Run and report one full-stack Playwright acceptance scenario (default AT-01)")
     parser.add_argument("--backend-k", help="Filter MySQL/Mailpit integration cases using pytest -k")
     args = parser.parse_args()
     if args.backend_k and (args.acceptance or args.browser_only):
         parser.error("--backend-k applies only to local integration runs")
     if args.acceptance:
-        run = Run("AT-01", "JoinPal AT-01 真實堆疊驗收報告")
+        run = Run(args.acceptance, f"JoinPal {args.acceptance} 真實堆疊驗收報告")
     elif args.browser_only:
         run = Run("PLAYWRIGHT-REGRESSION", "JoinPal Playwright 瀏覽器回歸報告")
     else:
@@ -299,7 +311,7 @@ def main():
     pytest = [sys.executable, "-m", "pytest", "-v", "--tb=short"]
     try:
         if args.acceptance:
-            acceptance(run)
+            acceptance(run, args.acceptance)
         elif args.browser_only:
             browser_regression(run)
         else:
