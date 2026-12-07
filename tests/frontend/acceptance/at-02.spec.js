@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { formatTime } from "../../../code/frontend/src/domain.js";
 import { expect, test as base } from "../playwright.js";
 import {
-  apply, applyPath, day, eventRoute, hour, readState, signIn, submitThroughUI, taipeiDateTime, titledArticle,
+  apply, applyPath, day, eventRoute, hour, readState, signIn, submitThroughUI, taipeiDateTime,
 } from "./helpers.js";
 
 const initialCode = "007142";
@@ -128,7 +129,8 @@ test("AT-02 私人房間｜前導零房碼、待審報名及換碼後的存取",
     event = await publish(owner, serverTime, "PRIVATE_ROOM");
     await absentFromExplore(guest, event);
     expect((await readState(guest)).events).not.toContainEqual(expect.objectContaining({ id: event.id }));
-    await Promise.all([signIn(member, "zoro"), signIn(observer, "sanji")]);
+    await signIn(member, "zoro");
+    await signIn(observer, "sanji");
     await hiddenDetail(observer, event);
     await rejectedPost(observer, applyPath(event.id), 404, "找不到活動");
     expect(await enterRoom(observer, wrongCode, 404)).toEqual({ message: invalidCode, fields: {} });
@@ -188,7 +190,8 @@ test("AT-02 指定名單｜帳號綁定、撤銷後本人歷史及重新邀請",
     event = await publish(owner, serverTime, "INVITATION_ONLY");
     await absentFromExplore(guest, event);
     expect((await readState(guest)).events).not.toContainEqual(expect.objectContaining({ id: event.id }));
-    await Promise.all([signIn(member, "nami"), signIn(observer, "sanji")]);
+    await signIn(member, "nami");
+    await signIn(observer, "sanji");
     await hiddenDetail(member, event);
     await owner.goto(`/#/hosting/${event.id}`);
     invitationId = await issueInvitation(owner, event);
@@ -232,8 +235,9 @@ test("AT-02 指定名單｜帳號綁定、撤銷後本人歷史及重新邀請",
     await expect(owner.getByText("邀請已撤銷", { exact: true })).toBeVisible();
     await owner.reload();
     const ownerView = await readState(owner);
-    expect(ownerView.registrations.find((row) => row.id === registrationId)).toMatchObject({
-      status: "CANCELLED", closedResult: "INVITATION_REVOKED",
+    const ownerRow = ownerView.registrations.find((row) => row.id === registrationId);
+    expect(ownerRow).toMatchObject({
+      status: "CANCELLED", closedResult: "INVITATION_REVOKED", appliedAt: expect.any(Number), closedAt: expect.any(Number),
     });
     expect(ownerView.invitations.find((entry) => entry.id === invitationId).status).toBe("REVOKED");
 
@@ -246,18 +250,29 @@ test("AT-02 指定名單｜帳號綁定、撤銷後本人歷史及重新邀請",
       .toContainText("主辦已撤銷你的邀請，相關報名也已取消。");
     const revoked = await readState(member);
     expect(revoked.notifications.filter((entry) => entry.eventId === event.id && entry.title === "活動邀請已撤銷")).toHaveLength(1);
-    const revokedEvent = revoked.events.find((entry) => entry.id === event.id);
-    expect(revokedEvent?.description).not.toBe(event.description);
-    expect(revokedEvent?.location).not.toBe(event.location);
-    expect.soft(revoked.registrations, "本人 API 仍提供已取消的報名歷史").toContainEqual(expect.objectContaining({
+    expect(revoked.events).not.toContainEqual(expect.objectContaining({ id: event.id }));
+    expect(JSON.stringify(revoked)).not.toContain(event.description);
+    expect(JSON.stringify(revoked)).not.toContain(event.location);
+    const ownHistory = revoked.registrations.filter((row) => row.eventId === event.id);
+    expect(ownHistory).toEqual([expect.objectContaining({
       id: registrationId, eventId: event.id, userId: "nami", status: "CANCELLED", closedResult: "INVITATION_REVOKED",
-    }));
+      appliedAt: ownerRow.appliedAt, closedAt: ownerRow.closedAt,
+    })]);
+    const [row] = ownHistory;
 
     await member.goto("/#/registrations");
     await member.reload();
     await expect(member.getByRole("heading", { name: "我的報名", exact: true })).toBeVisible();
-    await expect.soft(titledArticle(member, event.title).getByText("已取消", { exact: true }),
-      "本人重新載入我的報名後仍可看見已取消紀錄").toBeVisible({ timeout: 3_000 });
+    const history = member.getByRole("article").filter({
+      has: member.getByRole("heading", { name: "受邀活動（邀請已撤銷）", exact: true }),
+    });
+    await expect(history.getByText("已取消", { exact: true })).toBeVisible();
+    await expect(history.getByText(`報名時間：${formatTime(row.appliedAt)}`, { exact: true })).toBeVisible();
+    await expect(history.getByText(
+      `主辦已撤銷邀請，報名已於 ${formatTime(row.closedAt)} 取消，活動內容已無法查看。`, { exact: true },
+    )).toBeVisible();
+    await expect(history).not.toContainText(event.title);
+    await expect(history.getByRole("link")).toHaveCount(0);
     await expect(member.getByText(event.description, { exact: true })).toHaveCount(0);
     await expect(member.getByText(event.location, { exact: true })).toHaveCount(0);
   });

@@ -38,9 +38,18 @@ npx.cmd playwright install chromium --only-shell
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-02
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-03
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-04
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-05
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-06
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-07
 ```
 
 `--browser-only` 跑既有的模擬 API 回歸。`--acceptance` 預設執行 `AT-01`，也可指定 `AT-02` 驗收受限活動、`AT-03` 驗收時間調查，或 `AT-04` 驗收簽到與活動後分享。runner 將前端 build 與 FastAPI 同源部署在 `127.0.0.1:5185`，建置並清理本輪專用 MySQL／Mailpit。AT-01 與 AT-02 的主辦使用示範帳號在 UI 建立與發布待驗收活動。Playwright trace 存於 `output/test-runs/<run_id>/playwright/`。
+
+如果 Windows 保留了預設的驗收埠，可附加 `--acceptance-port 15185` 指定空閒的 loopback 埠。
+
+`AT-05` 從隔離的 Mailpit 取得驗證與重設信件，產出帳號流程截圖與測試報告。
+
+`AT-07` 使用獨立瀏覽器工作階段驗收收藏撤權、公告收件與通知已讀。公開活動建立五種報名狀態，指定名單活動驗證僅受邀者。測試資料程式只在本輪隔離 MySQL 補入兩個已驗證的測試帳號。
 
 ## 逐套執行
 

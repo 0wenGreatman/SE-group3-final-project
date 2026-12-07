@@ -43,6 +43,10 @@ Two Chromium tests run against the built frontend, FastAPI, and MySQL. The Priva
 
 [AT-02 cases](../../../tests/frontend/acceptance/at-02.spec.js) · [Run report](../../../output/documents/JoinPal-AT-02-local-20261205-223709-301e3d.md)
 
+After the FR-038 merge at `a0df635`, both AT-02 Chromium cases passed. The invitee sees their original cancellation and timestamps in a read-only history card on reload. The event detail remains absent from the snapshot, both detail links remain denied, and a new invitation can be accepted. All 11 dedicated integration tests and seven related tests passed.
+
+[AT-02 recheck](../../../output/documents/JoinPal-AT-02-local-20261207-141957-09c1b1.md) · [FR-038 regressions](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261207-141805-69a33d.md)
+
 ## AT-03 availability poll and event drafts
 
 One Chromium acceptance scenario passed against FastAPI and MySQL. Four independent browser sessions covered poll creation with two nonconsecutive dates, two members' reply edits and reloads, creator and Admin aggregates, the error shown when a stale page submits after the deadline, and two separate drafts with the selected times and no registrations. The original poll, replies, and counts persisted. The profile and poll integration file passed all 14 cases. AT-01 also passed through its original runner entry point after the shared test helper change.
@@ -54,3 +58,21 @@ One Chromium acceptance scenario passed against FastAPI and MySQL. Four independ
 Three Chromium scenarios passed against FastAPI and MySQL. The public event covered login continuation at mobile width, one self check-in, one cohost check-in with a matching audit record, preserved timestamps on retry, and rejection of ineligible or expired actions. On desktop, the author published, edited, deleted, and reposted a review. Separate Private Room and Invitation-only scenarios confirmed masking for visitors. A first-run trace records a pointer interception on the edit button at 390 pixels. The targeted backend baseline passed 23 cases and the AT-03 regression passed.
 
 [AT-04 test](../../../tests/frontend/acceptance/at-04.spec.js) · [AT-04 report](../../../output/documents/JoinPal-AT-04-local-20261206-234947-21fc09.md) · [IT-08 and IT-09 baseline](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261206-233436-99dd2f.md) · [AT-03 regression](../../../output/documents/JoinPal-AT-03-local-20261206-234817-b5bd79.md)
+
+## AT-05 account verification and password reset
+
+Two Chromium scenarios passed against FastAPI, MySQL, and Mailpit. They covered sign-up and verification, public Profile fields, an expired email-change link, verified mailbox routing, one-time reset, invalid password confirmation, and revocation of both existing browser sessions. A suspended verified member received a reset email and changed the password, then remained barred from login. Four screenshots document the UI outcomes. All 23 targeted integration cases passed.
+
+[AT-05 test](../../../tests/frontend/acceptance/at-05.spec.js) · [AT-05 report](../../../output/documents/JoinPal-AT-05-local-20261207-143209-7b2c5f.md) · [IT-01 regression](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261207-142731-0a48dc.md)
+
+## AT-06 cancellations, waitlist offers, and hosting rights
+
+Four Chromium cases passed twice against FastAPI and MySQL. They covered automatic queue offers and reservation protection, a rejected cancellation, background settlement with only SQL polling, manual offers and expiry, and closure at check-in. Hosting actions verified an active cohost's edit, early closure by the creator, and the creator's and successor's rights after a fixture handoff. The successor cancelled an event and created a new draft without copied registrations. All 49 targeted integration cases passed.
+
+[AT-06 test](../../../tests/frontend/acceptance/at-06.spec.js) · [AT-06 report](../../../output/documents/JoinPal-AT-06-local-20261207-144540-950139.md) · [Integration baseline](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261207-143852-74ff04.md)
+
+## AT-07 favorites, announcements, and notifications
+
+Three Chromium cases passed against the built frontend, FastAPI, and MySQL. They cover favorite persistence and isolation before and after invitation revocation, exactly one announcement per pending, waitlisted, or approved recipient, exclusion of rejected, cancelled, and invitation-only recipients without a registration, and persistent single and bulk notification reads. The owner saw three deliveries and one read after reload. A member and an unrelated host could neither list another member's notification nor change its read timestamp. The first attempt recorded a fixture SQL error before the public announcement case began. After the fixture correction, all three passed, alongside 27 targeted backend integration cases from the baseline run.
+
+[AT-07 tests](../../../tests/frontend/acceptance/at-07.spec.js) · [AT-07 report](../../../output/documents/JoinPal-AT-07-local-20261207-161549-f2a588.md) · [First attempt](../../../output/documents/JoinPal-AT-07-local-20261207-161316-8b98b5.md) · [Integration baseline](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261207-160916-2271eb.md)

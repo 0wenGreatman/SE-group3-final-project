@@ -29,6 +29,9 @@ ACCEPTANCE_CASES = {
     "AT-02": "受限活動存取",
     "AT-03": "時間調查轉活動草稿",
     "AT-04": "簽到與活動後分享",
+    "AT-05": "帳號驗證與密碼重設",
+    "AT-06": "取消報名、候補遞補與活動管理",
+    "AT-07": "收藏、公告與通知",
 }
 
 
@@ -256,7 +259,7 @@ def integration(run, pytest, backend_filter):
             run.record(integration_name, "BLOCKED", "隔離 MySQL／Mailpit 尚未就緒")
 
 
-def acceptance(run, case_id):
+def acceptance(run, case_id, port):
     case = f"{case_id} {ACCEPTANCE_CASES[case_id]}"
     built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND)
     if not built:
@@ -271,8 +274,9 @@ def acceptance(run, case_id):
             run.record(case, "BLOCKED", "隔離 MySQL／Mailpit 尚未就緒")
             return
         password = env["MYSQL_ROOT_PASSWORD"]
+        origin = f"http://127.0.0.1:{port}"
         env.update(DATABASE_URL=f"mysql+pymysql://root:{password}@127.0.0.1:13307/joinpal",
-                   FRONTEND_URL="http://127.0.0.1:5185", ALLOWED_ORIGINS="http://127.0.0.1:5185",
+                   FRONTEND_URL=origin, ALLOWED_ORIGINS=origin,
                    MAIL_TRANSPORT="smtp", SMTP_HOST="127.0.0.1", SMTP_PORT="11025",
                    SMTP_STARTTLS="false", SMTP_USERNAME="", SMTP_PASSWORD="",
                    SMTP_FROM="JoinPal <noreply@joinpal.test>", MAILPIT_URL="http://127.0.0.1:18025")
@@ -282,9 +286,10 @@ def acceptance(run, case_id):
                 run.record(case, "BLOCKED", f"{task}失敗")
                 return
         env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable, JOINPAL_ACCEPTANCE_CASE=case_id,
+                   JOINPAL_ACCEPTANCE_PORT=str(port),
                    JOINPAL_ACCEPTANCE_ARTIFACTS=str(run.logs / "playwright"))
         run.run(case, [NPM, "run", "test:acceptance", "--", f"{case_id.lower()}[.]spec[.]js$"],
-                FRONTEND, env, timeout=480 if case_id == "AT-04" else 240, test_suite=True)
+                FRONTEND, env, timeout=480 if case_id in {"AT-04", "AT-05", "AT-06"} else 240, test_suite=True)
 
 
 def browser_regression(run):
@@ -299,10 +304,13 @@ def main():
     modes.add_argument("--browser-only", action="store_true", help="Run and report only the mocked Chromium regressions")
     modes.add_argument("--acceptance", nargs="?", const="AT-01", choices=ACCEPTANCE_CASES,
                        help="Run and report one full-stack Playwright acceptance scenario (default AT-01)")
+    parser.add_argument("--acceptance-port", type=int, help="Loopback port for Playwright acceptance (default 5185)")
     parser.add_argument("--backend-k", help="Filter MySQL/Mailpit integration cases using pytest -k")
     args = parser.parse_args()
     if args.backend_k and (args.acceptance or args.browser_only):
         parser.error("--backend-k applies only to local integration runs")
+    if args.acceptance_port is not None and (not args.acceptance or not 1024 <= args.acceptance_port <= 65535):
+        parser.error("--acceptance-port requires --acceptance and a port from 1024 to 65535")
     if args.acceptance:
         run = Run(args.acceptance, f"JoinPal {args.acceptance} 真實堆疊驗收報告")
     elif args.browser_only:
@@ -312,7 +320,7 @@ def main():
     pytest = [sys.executable, "-m", "pytest", "-v", "--tb=short"]
     try:
         if args.acceptance:
-            acceptance(run, args.acceptance)
+            acceptance(run, args.acceptance, args.acceptance_port or 5185)
         elif args.browser_only:
             browser_regression(run)
         else:

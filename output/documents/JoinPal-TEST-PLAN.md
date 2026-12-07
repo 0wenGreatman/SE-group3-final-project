@@ -180,9 +180,17 @@ AT-01 已建立為一條本機真實堆疊 Playwright 案例，從草稿發布�
 
 AT-02 已建立兩條本機真實堆疊 Playwright 案例。私人房間通過。指定名單的轉傳拒絕、報名取消、撤銷通知及再邀均符合預期，撤銷後本人讀不到已取消的最小報名歷史，該案例判定失敗。 [AT-02 測試程式](../../tests/frontend/acceptance/at-02.spec.js) · [執行報告](JoinPal-AT-02-local-20261205-223709-301e3d.md)
 
+FR-038 合併至 `main` 後，AT-02 兩條案例均通過。撤銷後本人重載可讀取最小取消紀錄，原活動詳情及再報名仍受限，再邀不會覆寫原取消紀錄。後端 18 項篩選回歸也全數通過。 [AT-02 重驗報告](JoinPal-AT-02-local-20261207-141957-09c1b1.md) · [FR-038 整合回歸](JoinPal-LOCAL-INTEGRATION-local-20261207-141805-69a33d.md)
+
 AT-03 已建立並通過本機真實堆疊 Playwright 驗收，涵蓋兩日八格、兩位會員修改回覆及重載、建立者與 Admin 彙總、截止後拒絕，以及同日連續格點轉成兩份獨立草稿且無報名。 [AT-03 測試程式](../../tests/frontend/acceptance/at-03.spec.js) · [驗收報告](JoinPal-AT-03-local-20261206-232823-808c05.md) · [IT-07 整合基線](JoinPal-LOCAL-INTEGRATION-local-20261206-231336-5f1037.md)
 
 AT-04 已建立並通過三條本機真實堆疊 Playwright 案例。手機寬度驗證活動簽到連結登入接續、唯一簽到與重送，桌面驗證共辦人工簽到及稽核、評價資格、作者編刪重發，以及私人房間與指定名單分享遮罩。 [AT-04 測試程式](../../tests/frontend/acceptance/at-04.spec.js) · [驗收報告](JoinPal-AT-04-local-20261206-234947-21fc09.md) · [IT-08／IT-09 整合基線](JoinPal-LOCAL-INTEGRATION-local-20261206-233436-99dd2f.md)
+
+AT-05 已建立並通過兩條本機真實堆疊 Playwright 案例。Mailpit 驗證註冊、換信箱與重設信件，瀏覽器確認公開 Profile 最小揭露、過期及重複拒絕、重設後兩個舊工作階段失效，以及停權會員重設後仍無法登入。 [AT-05 測試程式](../../tests/frontend/acceptance/at-05.spec.js) · [驗收報告](JoinPal-AT-05-local-20261207-143209-7b2c5f.md) · [IT-01 整合基線](JoinPal-LOCAL-INTEGRATION-local-20261207-142731-0a48dc.md)
+
+AT-06 已建立並通過四條本機真實堆疊 Playwright 案例，涵蓋自由取消與自動遞補、48 小時內取消申請及背景結案、人工邀請與簽到關閉，以及主辦／共辦／接任後的管理權限。交接後狀態由測試資料安排。 [AT-06 測試程式](../../tests/frontend/acceptance/at-06.spec.js) · [驗收報告](JoinPal-AT-06-local-20261207-144540-950139.md) · [整合基線](JoinPal-LOCAL-INTEGRATION-local-20261207-143852-74ff04.md)
+
+AT-07 已建立並通過三條本機真實堆疊 Playwright 案例，涵蓋收藏重載與撤權、三種有效報名狀態各送達一次、拒絕／取消／僅受邀者排除，以及通知的單筆已讀、全部已讀和跨帳號隔離。發送紀錄重載後顯示送達 3 人、已讀 1 人。後端整合基線通過 27 項。 [AT-07 測試程式](../../tests/frontend/acceptance/at-07.spec.js) · [驗收報告](JoinPal-AT-07-local-20261207-161549-f2a588.md) · [整合基線](JoinPal-LOCAL-INTEGRATION-local-20261207-160916-2271eb.md)
 
 | ID | 前置與使用者操作 | 通過條件 | 追溯 |
 | --- | --- | --- | --- |
