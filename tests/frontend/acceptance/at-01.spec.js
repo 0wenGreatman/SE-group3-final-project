@@ -131,7 +131,9 @@ test("AT-01 公開招募與報名｜發布、探索、Auto 候補、Manual 審�
     let manualAccepted;
     let manualRejected;
     await test.step("Auto 正式報名與額滿候補，Manual 兩筆待審且不占名額", async () => {
-      await Promise.all([signIn(zoro, "zoro"), signIn(nami, "nami"), signIn(sanji, "sanji")]);
+      await signIn(zoro, "zoro");
+      await signIn(nami, "nami");
+      await signIn(sanji, "sanji");
       await apply(zoro, auto, "我要參加", "APPROVED", "你已正式加入這場活動。");
       await apply(nami, auto, "加入候補", "WAITLISTED", "候補順位 1，尚未取得正式名額。");
       manualAccepted = await apply(zoro, manual, "申請報名", "PENDING", "申請已送出，請等候主辦審核。");

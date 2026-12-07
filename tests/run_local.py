@@ -24,7 +24,12 @@ BACKEND = ROOT / "code" / "backend"
 TAIPEI = timezone(timedelta(hours=8))
 NPM = "npm.cmd" if os.name == "nt" else "npm"
 ISOLATED = ["../../tests/backend/test_client_ip.py", "../../tests/backend/test_gmail.py"]
-ACCEPTANCE_CASES = {"AT-01": "公開招募與報名", "AT-02": "受限活動存取"}
+ACCEPTANCE_CASES = {
+    "AT-01": "公開招募與報名",
+    "AT-02": "受限活動存取",
+    "AT-03": "時間調查轉活動草稿",
+    "AT-04": "簽到與活動後分享",
+}
 
 
 def now():
@@ -39,7 +44,9 @@ def command_text(command):
 
 def summary(output):
     lines = [line.strip().strip("=").strip() for line in output.splitlines()]
-    playwright_counts = [line for line in lines if re.fullmatch(r"\d+ (?:passed|failed|flaky|skipped)(?: \([^)]+\))?", line)]
+    playwright_counts = [
+        line for line in lines if re.fullmatch(r"\d+ (?:passed|failed|flaky|skipped)(?: \([^)]+\))?", line)
+    ]
     if len(playwright_counts) > 1:
         return ", ".join(playwright_counts)
     for pattern in (r"^(?:ℹ )?pass \d+$", r"^Ran \d+ tests? in ",
@@ -274,10 +281,10 @@ def acceptance(run, case_id):
             if not ready:
                 run.record(case, "BLOCKED", f"{task}失敗")
                 return
-        env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable,
+        env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable, JOINPAL_ACCEPTANCE_CASE=case_id,
                    JOINPAL_ACCEPTANCE_ARTIFACTS=str(run.logs / "playwright"))
         run.run(case, [NPM, "run", "test:acceptance", "--", f"{case_id.lower()}[.]spec[.]js$"],
-                FRONTEND, env, timeout=240, test_suite=True)
+                FRONTEND, env, timeout=480 if case_id == "AT-04" else 240, test_suite=True)
 
 
 def browser_regression(run):

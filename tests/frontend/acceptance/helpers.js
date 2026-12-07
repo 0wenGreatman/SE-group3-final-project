@@ -11,7 +11,7 @@ export function taipeiDateTime(ms) {
 }
 
 export async function readState(page) {
-  const response = await page.request.get("/api/state");
+  const response = await page.request.get("/api/state", { maxRetries: 1 });
   expect(response.status()).toBe(200);
   return response.json();
 }
@@ -27,12 +27,16 @@ export async function submitThroughUI(page, path, method, status, click) {
   return result;
 }
 
-export async function signIn(page, account) {
-  await page.goto("/#/login");
+export async function submitLogin(page, account) {
   await page.getByLabel("Email *").fill(`${account}@example.com`);
   await page.getByLabel("密碼 *", { exact: true }).fill(DEMO_PASSWORD);
   await submitThroughUI(page, "/api/auth/login", "POST", 200, () =>
     page.getByRole("button", { name: "登入", exact: true }).click());
+}
+
+export async function signIn(page, account) {
+  await page.goto("/#/login");
+  await submitLogin(page, account);
   await expect(page).not.toHaveURL(/#\/login/);
   expect((await readState(page)).user?.id).toBe(account);
 }
