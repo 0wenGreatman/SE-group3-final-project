@@ -34,7 +34,8 @@ ACCEPTANCE_CASES = {
     "AT-06": "取消報名、候補遞補與活動管理",
     "AT-07": "收藏、公告與通知",
     "AT-08": "檢舉、行政處置與稽核",
-    "AT-09": "主辦權移轉與獨立復開（AT-09／AT-10）",
+    "AT-09": "停復權與主辦權移轉",
+    "AT-10": "獨立復開與活動期限",
 }
 
 
@@ -95,7 +96,7 @@ def has_skipped_cases(output):
     return re.search(r"(?m)^(?:ℹ )?skipped [1-9]\d*$|\b[1-9]\d* skipped\b|\bskipped=[1-9]\d*\b", output)
 
 
-def redact_moderation_traces(artifacts):
+def redact_acceptance_traces(artifacts):
     source = (FRONTEND / "src" / "domain.js").read_bytes()
     demo_password = re.search(rb'DEMO_PASSWORD\s*=\s*"([^"]+)"', source).group(1)
     cookie_pattern = re.compile(rb'(?:joinpal_session=|"name"\s*:\s*"joinpal_session"\s*,\s*"value"\s*:\s*")([\w-]{43})')
@@ -111,7 +112,15 @@ def redact_moderation_traces(artifacts):
                 for credential in credentials:
                     data = data.replace(credential, b"*" * len(credential))
                 redacted.writestr(entry, data)
-        temporary.replace(trace)
+        # Windows can briefly hold a handle to a newly closed trace archive.
+        for attempt in range(5):
+            try:
+                temporary.replace(trace)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.25 * (attempt + 1))
 
 
 def probe(command):
@@ -319,17 +328,17 @@ def acceptance(run, case_id, port):
             if not ready:
                 run.record(case, "BLOCKED", f"{task}失敗")
                 return
-        if case_id == "AT-09":
+        if case_id == "AT-10":
             seed_governance_admin(password)
             run.record("設定本次治理驗收的管理員帳號", "PASS", "已授權本次專用的示範帳號")
         env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable, JOINPAL_ACCEPTANCE_CASE=case_id,
                    JOINPAL_ACCEPTANCE_PORT=str(port),
                    JOINPAL_ACCEPTANCE_ARTIFACTS=str(run.logs / "playwright"))
         run.run(case, [NPM, "run", "test:acceptance", "--", f"{case_id.lower()}[.]spec[.]js$"],
-                FRONTEND, env, timeout=480 if case_id in {"AT-04", "AT-05", "AT-06", "AT-08"} else 240,
+                FRONTEND, env, timeout=480 if case_id in {"AT-04", "AT-05", "AT-06", "AT-08", "AT-09", "AT-10"} else 240,
                 test_suite=True, block_on="Process from config.webServer was not able to start")
-        if case_id == "AT-08":
-            redact_moderation_traces(run.logs / "playwright")
+        if case_id in {"AT-08", "AT-09", "AT-10"}:
+            redact_acceptance_traces(run.logs / "playwright")
 
 
 def browser_regression(run):

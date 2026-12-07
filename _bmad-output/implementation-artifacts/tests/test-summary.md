@@ -86,3 +86,21 @@ The event report closed without changing the activity, and the separate takedown
 Recheck AT-08 after restoring read-only participant access to takedown history. Continue with AT-09's takedown, suspension, nomination, candidate response, and ownership transfer cases before AT-10's independent reopening cases.
 
 [AT-08 tests](../../../tests/frontend/acceptance/at-08.spec.js) · [Rerun](../../../output/documents/JoinPal-AT-08-local-20261207-174015-77c453.md) · [First full run](../../../output/documents/JoinPal-AT-08-local-20261207-173724-987025.md) · [Blocked attempt](../../../output/documents/JoinPal-AT-08-local-20261207-173535-c561b1.md) · [Integration baseline](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261207-173024-f6fd81.md)
+
+## AT-09 suspension and ownership transfer
+
+Four Chromium cases passed against FastAPI, isolated MySQL and Mailpit. The Admin had to take down the owner's published event and draft before suspending the account. Suspension revoked the session and cancelled approved and waitlisted registrations on other upcoming activities. Restoration preserved those cancellations.
+
+A current cohost accepted a nomination and took ownership of a taken-down event. An eligible member accepted a separate nomination for an open invitation-only event and gained host access on transfer. The cases verified unchanged event schedules and lifecycle states, exact notification recipients, restricted event details, and distinct audit entries. A declined nomination and a nominee who registered after accepting both prevented transfer and sent no success notification. The backend baseline passed 43 integration cases.
+
+The original transfer-and-reopen smoke test remains available through the AT-10 entry point. AT-08-01 remains tracked in issue #64.
+
+[AT-09 tests](../../../tests/frontend/acceptance/at-09.spec.js) · [Final acceptance report](../../../output/documents/JoinPal-AT-09-local-20261207-231147-17cebe.md) · [Integration baseline](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261207-225346-7d7439.md)
+
+## AT-10 independent reopening and deadlines
+
+All four Chromium cases passed against FastAPI, isolated MySQL and Mailpit. The original owner retained ownership after an incorrect takedown was reversed. A separate successful transfer kept its event taken down until the Admin explicitly reopened it. Reopening retained the event ID, schedule, current owner and applicable registrations. The exact recipients and separate governance audit records were verified.
+
+Missing or invalid reopening decisions were rejected. An ineligible owner and an event at its end time both prevented reopening while preserving the completed transfer. The original registration deadline and early closure remained in effect. Expired waitlist offers stayed closed and their recipients received no reopening notice. All 26 backend integration cases passed, including clock-controlled equality checks for the event end and the offer expiry. The AT-08-01 follow-up remains tracked separately under issue #64.
+
+[AT-10 tests](../../../tests/frontend/acceptance/at-10.spec.js) · [Acceptance report](../../../output/documents/JoinPal-AT-10-local-20261207-232713-b0bb25.md) · [Integration boundary verification](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261207-232910-cf5258.md)
