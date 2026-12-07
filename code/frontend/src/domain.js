@@ -58,6 +58,13 @@ export const STATUS = {
   REJECTED: "未通過",
 };
 export const ACTIVE = ["PENDING", "WAITLISTED", "APPROVED"];
+export const OWNERSHIP_NOMINATION_STATUS = {
+  PENDING: "等待本人回覆",
+  ACCEPTED: "已同意，等待移轉",
+  DECLINED: "已拒絕",
+  TRANSFERRED: "已完成移轉",
+  SUPERSEDED: "已失效",
+};
 export const MINUTE = 60000;
 export const DEMO_PASSWORD = "JoinPal-demo-2026!";
 export const length = (s) => [...String(s ?? "")].length;

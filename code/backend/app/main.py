@@ -19,11 +19,12 @@ from .domain import ProfileInput, NameInput, EmailChangeInput, RoomCheckInput
 from .polls import register_poll_routes
 from .hosting import CancelEventInput, ConfirmInput
 from .registrations import CancelRegistrationInput, CancelDecisionInput, ManualOfferInput, MemberLookupInput
-from .governance import GovernanceInput, SuccessionInput
+from .governance import GovernanceInput, ReopenInput
 from .moderation import ReportInput, ReportDecision, OptionInput
 from .engagement import AnnouncementInput, AnnouncementSend
 from .domain import Input
 from .cohosts import CohostInput
+from .ownership import NominationInput, NominationResponseInput, TransferInput
 from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerificationInput
 
 COOKIE = "joinpal_session"
@@ -49,7 +50,7 @@ def create_app(settings=None):
     @asynccontextmanager
     async def lifespan(app):
         db.reflect()
-        require("api_session" in db.meta.tables, "Run python -m app.cli migrate first", 503)
+        require({"api_session", "ownership_nomination"} <= db.meta.tables.keys(), "Run python -m app.cli migrate first", 503)
         worker = asyncio.create_task(mail_worker())
         yield
         worker.cancel()
@@ -149,8 +150,24 @@ def create_app(settings=None):
         return service.options()
 
     @app.post("/api/admin/events/{event_id}/reopen")
-    def reopen_event(event_id: str, values: SuccessionInput, request: Request):
+    def reopen_event(event_id: str, values: ReopenInput, request: Request):
         return service.reopen_event(token(request), event_id, values)
+
+    @app.post("/api/admin/events/{event_id}/nominations", status_code=201)
+    def nominate_owner(event_id: str, values: NominationInput, request: Request):
+        return service.nominate_owner(token(request), event_id, values)
+
+    @app.get("/api/ownership-nominations")
+    def own_ownership_nominations(request: Request):
+        return service.own_ownership_nominations(token(request))
+
+    @app.post("/api/ownership-nominations/{nomination_id}/respond")
+    def respond_ownership_nomination(nomination_id: str, values: NominationResponseInput, request: Request):
+        return service.respond_ownership_nomination(token(request), nomination_id, values)
+
+    @app.post("/api/admin/events/{event_id}/transfer")
+    def transfer_owner(event_id: str, values: TransferInput, request: Request):
+        return service.transfer_owner(token(request), event_id, values)
 
     @app.post("/api/reports", status_code=201)
     def submit_report(values: ReportInput, request: Request):

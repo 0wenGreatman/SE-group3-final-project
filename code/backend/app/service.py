@@ -8,6 +8,7 @@ from .gaps import GapService
 from .governance import GovernanceService
 from .hosting import HostingService
 from .moderation import ModerationService
+from .ownership import OwnershipService
 from .polls import PollService
 from .registrations import RegistrationService
 from .repositories.accounts import AccountRepository
@@ -45,6 +46,7 @@ class Service(
     CohostService,
     ModerationService,
     GovernanceService,
+    OwnershipService,
     AccountService,
     PollService,
     GapService,

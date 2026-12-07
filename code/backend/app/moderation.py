@@ -149,6 +149,9 @@ class ModerationService:
                 targetType=r["target_type"],
                 targetId=r["target_id"],
                 action=r["action"],
+                legacyCombinedReopen=(r["action"] == "REOPEN_EVENT" and
+                                      (r["before_state"] or {}).get("ownerId") !=
+                                      (r["after_state"] or {}).get("ownerId")),
                 outcome=r["outcome"],
                 summary=r["summary"] or "",
                 occurredAt=millis(r["occurred_at"]),

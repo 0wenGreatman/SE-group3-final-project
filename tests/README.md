@@ -38,9 +38,10 @@ npx.cmd playwright install chromium --only-shell
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-02
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-03
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-04
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-09
 ```
 
-`--browser-only` 跑既有的模擬 API 回歸。`--acceptance` 預設執行 `AT-01`，也可指定 `AT-02` 驗收受限活動、`AT-03` 驗收時間調查，或 `AT-04` 驗收簽到與活動後分享。runner 將前端 build 與 FastAPI 同源部署在 `127.0.0.1:5185`，建置並清理本輪專用 MySQL／Mailpit。AT-01 與 AT-02 的主辦使用示範帳號在 UI 建立與發布待驗收活動。Playwright trace 存於 `output/test-runs/<run_id>/playwright/`。
+`--browser-only` 跑既有的模擬 API 回歸。`--acceptance` 預設執行 `AT-01`，也可指定 `AT-02` 驗收受限活動、`AT-03` 驗收時間調查，`AT-04` 驗收簽到與活動後分享，或 `AT-09` 驗收主辦權移轉與獨立復開（AT-09／AT-10）。runner 將前端 build 與 FastAPI 同源部署在 `127.0.0.1:5185`，建置並清理本輪專用 MySQL／Mailpit。AT-01 與 AT-02 的主辦使用示範帳號在 UI 建立與發布待驗收活動。Playwright trace 存於 `output/test-runs/<run_id>/playwright/`。
 
 ## 逐套執行
 

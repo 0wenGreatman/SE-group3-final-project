@@ -1,13 +1,15 @@
 import { test, expect } from "../playwright.js";
 
-async function setup(page, path = "/admin/reports", role = "ADMIN") {
+async function setup(page, path = "/admin/reports", role = "ADMIN", nominationStatus = null) {
   const calls = [];
   const options = { categories: [{ id: "new-category", name: "城市散步", active: true }, { id: "old", name: "舊分類", active: false }], reasons: [{ id: "reason", name: "內容不實", active: true, targets: ["EVENT", "REVIEW"] }] };
   let cases = [{ id: "case", eventId: null, reviewId: "review", title: "週末讀書聚會", reasonName: "內容不實", reasonActive: true, explanation: "評論與實際活動不符，請協助確認。", reviewText: "", reviewRating: 4, createdAt: Date.UTC(2026,10,13), handledAt: Date.UTC(2026,10,13,1), handledBy: "admin-handler", reviewDeleted: false, status: "PENDING", result: null, note: "" }];
   let activeReviews = [{ id: "active-rev", eventId: "event", eventTitle: "海邊散步", authorId: "target", authorNickname: "小明", rating: 4, text: "氣氛不錯但集合遲到。", createdAt: Date.UTC(2026,10,12) }];
   let deletedReviews = [{ id: "deleted-rev", eventId: "event-old", eventTitle: "舊讀書會", authorId: "target", authorNickname: "小明", rating: 3, text: "已撤下內容", deleteSource: "SELF", deleteReason: "", deletedAt: Date.UTC(2026,10,11) }];
   let auditLogs = [{ id: "log-1", actorId: "admin", actorNickname: "管理員", targetType: "REVIEW", targetId: "deleted-rev", action: "HANDLE_REPORT", outcome: "SUCCESS", summary: "先前記錄的稽核項目", occurredAt: Date.UTC(2026,10,13,2) }];
-  const adminEvents = [{ id: "event", title: "海邊散步", ownerId: "host", status: "TAKEN_DOWN", published: true, endAt: Date.now()+86400000, ownerNickname: "大壯", takedownReason: "OWNER_SUSPENDED" }];
+  const adminEvent = { id: "event", title: "海邊散步", ownerId: "host", status: "TAKEN_DOWN", version: 2, published: true, endAt: Date.now()+86400000, ownerNickname: "大壯", takedownReason: "OTHER_VIOLATION" };
+  const successors = [{ id: "successor", nickname: "小林" }];
+  let nomination = nominationStatus ? { id: "nomination-1", eventId: adminEvent.id, candidateId: "successor", candidateNickname: "小林", status: nominationStatus, basis: "OWNER_CONSENT", reason: "原主辦確認交接", createdAt: Date.now(), respondedAt: nominationStatus === "ACCEPTED" ? Date.now() : null } : null;
   const adminMembers = [{ id: "target", nickname: "小明", email: "target@example.com", status: "ACTIVE", verified: true, role: "USER", gender: "OTHER", birthday: "1999-05-01" }];
   const polls = [{ id: "poll-1", title: "聚餐時間調查", accessMode: "PUBLIC", deadline: Date.now()+86400000, creator: { id: "host", nickname: "大壯" } }];
   await page.route("**/api/**", async route => {
@@ -31,9 +33,29 @@ async function setup(page, path = "/admin/reports", role = "ADMIN") {
       json = { id, deleteSource: "ADMIN" };
     }
     else if (url.pathname.startsWith("/api/admin/options/")) { const v = route.request().postDataJSON(); options.categories = [{ id: "new-category", ...v }, options.categories[1]]; json = { id: "new-category" }; }
-    else if (url.pathname === "/api/admin/events") json = { events: adminEvents };
-    else if (url.pathname === "/api/admin/events/lookup") json = { id: "event", title: "海邊散步", status: "TAKEN_DOWN", published: true, endAt: Date.now()+86400000, takedownReason: "OWNER_SUSPENDED", successors: [{ id: "successor", nickname: "小林" }] };
-    else if (url.pathname === "/api/admin/events/event/reopen") json = { id: "event", status: "OPEN", ownerId: "successor" };
+    else if (url.pathname === "/api/admin/events") json = { events: [adminEvent] };
+    else if (url.pathname === "/api/admin/events/lookup") json = { ...adminEvent, ownerEligible: true, hasCohosts: true, successors, nominations: nomination ? [nomination] : [] };
+    else if (url.pathname === "/api/admin/events/event/nominations") {
+      const { basis, reason } = route.request().postDataJSON();
+      nomination = { id: "nomination-1", eventId: adminEvent.id, candidateId: "successor", candidateNickname: "小林", status: "PENDING", basis, reason, createdAt: Date.now(), respondedAt: null };
+      json = nomination;
+    }
+    else if (url.pathname === "/api/admin/events/event/transfer") {
+      nomination.status = "TRANSFERRED";
+      adminEvent.ownerId = "successor";
+      adminEvent.ownerNickname = "小林";
+      json = { id: adminEvent.id, status: adminEvent.status, ownerId: adminEvent.ownerId };
+    }
+    else if (url.pathname === "/api/admin/events/event/reopen") {
+      adminEvent.status = "OPEN";
+      json = { id: adminEvent.id, status: adminEvent.status, ownerId: adminEvent.ownerId };
+    }
+    else if (url.pathname === "/api/ownership-nominations") json = { userId: "admin", nominations: nomination ? [{ id: nomination.id, eventId: nomination.eventId, title: adminEvent.title, status: nomination.status, createdAt: nomination.createdAt, respondedAt: nomination.respondedAt }] : [] };
+    else if (url.pathname === "/api/ownership-nominations/nomination-1/respond") {
+      nomination.status = route.request().postDataJSON().accept ? "ACCEPTED" : "DECLINED";
+      nomination.respondedAt = Date.now();
+      json = { id: nomination.id, eventId: nomination.eventId, title: adminEvent.title, status: nomination.status, createdAt: nomination.createdAt, respondedAt: nomination.respondedAt };
+    }
     else if (url.pathname === "/api/admin/members") json = { members: adminMembers };
     else if (url.pathname === "/api/admin/members/lookup") json = adminMembers[0];
     else if (url.pathname === "/api/admin/members/target/governance") json = { id: "target", status: "ACTIVE", requiredEvents: [] };
@@ -118,20 +140,64 @@ test("visible private review report has one review target and Unicode explanatio
   expect(calls[0]).not.toHaveProperty("eventId");
 });
 
-test("reopen selects existing cohost and confirms atomic outcome", async ({ page }) => {
-  const calls = await setup(page, "/admin/members");
+async function lookupEvent(page) {
   await page.getByLabel("管理目標", { exact: true }).selectOption("event");
   await page.getByLabel("活動 ID", { exact: true }).fill("event");
   await page.getByRole("button", { name: "查詢管理目標" }).click();
-  await page.getByLabel("管理原因（1～1,000 字）").fill("共同主辦已確認接任");
-  await expect(page.getByRole("button", { name: "指派並重新開啟", exact: true })).toBeDisabled();
-  await page.getByLabel("新 Owner（現任共同主辦）").selectOption("successor");
-  await page.getByRole("button", { name: "指派並重新開啟", exact: true }).click();
+}
+
+test("reopening preserves the current Owner and requires a separate reason and decision", async ({ page }) => {
+  const calls = await setup(page, "/admin/members");
+  await lookupEvent(page);
+  const reopen = page.getByRole("button", { name: "重新開啟活動", exact: true });
+  await expect(reopen).toBeDisabled();
+  await page.getByLabel("管理原因（1～1,000 字）").fill("先前下架誤判");
+  await page.getByLabel("復開判定").selectOption("ORIGINAL_DECISION_INCORRECT");
+  await reopen.click();
+  await page.getByRole("button", { name: "確認執行" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(calls.filter(call => call.path.startsWith("/api/admin/events/event/"))).toEqual([
+    { path: "/api/admin/events/event/reopen", method: "POST", reason: "先前下架誤判", resolution: "ORIGINAL_DECISION_INCORRECT", confirmed: true, version: 2 },
+  ]);
+});
+
+test("Admin nomination records the basis without transferring ownership or reopening", async ({ page }) => {
+  const calls = await setup(page, "/admin/members");
+  await lookupEvent(page);
+  const nominate = page.getByRole("button", { name: "提名接任主辦", exact: true });
+  await expect(nominate).toBeDisabled();
+  await page.getByLabel("接任候選人").selectOption("successor");
+  await page.getByLabel("交接依據").selectOption("OWNER_CONSENT");
+  await page.getByLabel("管理原因（1～1,000 字）").fill("原主辦確認交接");
+  await nominate.click();
   await expect(page.getByRole("dialog")).toContainText("小林");
   await page.getByRole("button", { name: "確認執行" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(calls.at(-1)).toMatchObject({ path: "/api/admin/events/event/reopen", successorId: "successor", confirmed: true });
+  expect(calls.filter(call => call.path.startsWith("/api/admin/events/event/"))).toEqual([
+    { path: "/api/admin/events/event/nominations", method: "POST", successorId: "successor", reason: "原主辦確認交接", basis: "OWNER_CONSENT", confirmed: true },
+  ]);
 });
+
+test("Admin confirms an accepted transfer independently of reopening", async ({ page }) => {
+  const calls = await setup(page, "/admin/members", "ADMIN", "ACCEPTED");
+  await lookupEvent(page);
+  await page.getByRole("button", { name: "確認主辦權移轉", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("小林");
+  await page.getByRole("button", { name: "確認執行" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(calls.filter(call => call.path.startsWith("/api/admin/events/event/"))).toEqual([
+    { path: "/api/admin/events/event/transfer", method: "POST", nominationId: "nomination-1", confirmed: true },
+  ]);
+});
+
+for (const [label, accept] of [["接受提名", true], ["拒絕提名", false]]) {
+  test(`logged-in nominee can ${label}`, async ({ page }) => {
+    const calls = await setup(page, "/notifications", "USER", "PENDING");
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await expect(page.getByRole("button", { name: "接受提名", exact: true })).toHaveCount(0);
+    expect(calls).toContainEqual({ path: "/api/ownership-nominations/nomination-1/respond", method: "POST", accept });
+  });
+}
 
 test("ordinary member cannot access case or option administration", async ({ page }) => {
   await setup(page, "/admin/reports", "USER");
@@ -164,7 +230,7 @@ test("admin 6-tab workspace keeps sidebar nav and connects tables to governance 
   await expect(page.getByRole("heading", { name: "活動清單" })).toBeVisible();
   await page.getByRole("button", { name: "管理活動" }).click();
   await expect(page.getByRole("heading", { name: "海邊散步" })).toBeVisible();
-  await expect(page.getByLabel("新 Owner（現任共同主辦）")).toBeVisible();
+  await expect(page.getByLabel("接任候選人")).toBeVisible();
 
   await tabs.getByRole("link", { name: "會員管理" }).click();
   await expect(page.getByRole("heading", { name: "會員清單" })).toBeVisible();

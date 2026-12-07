@@ -318,9 +318,9 @@ class RegistrationService:
             self.notify_hosts(conn, event, "候補已接受遞補", f"{user['display_name']} 已接受「{event['title']}」的遞補邀請。", f"offer-accepted:{offer_id}")
             return "ACCEPTED"
 
-    def settle_event(self, conn, event):
+    def settle_event(self, conn, event, *, at=None):
         """Applies every deadline that has passed for this event, under the caller's event lock. Idempotent."""
-        at = now()
+        at = at or now()
         requests, regs = self.t("cancellation_request"), self.t("registration")
         due = conn.execute(select(requests).join(regs, regs.c.registration_id == requests.c.registration_id).where(
             regs.c.event_id == event["event_id"], requests.c.status == REQUEST_OPEN, requests.c.deadline_at <= at)

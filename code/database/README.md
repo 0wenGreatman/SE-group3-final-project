@@ -3,8 +3,8 @@
 MySQL 建表腳本，依軟體需求分析文件「參、四、實體關聯圖與資料字典」的 ER Model
 （[system-er-model.mmd](../../_bmad-output/planning-artifacts/prds/prd-SE-final-project-2026-10-24/system-er-model.mmd)）建立。
 
-- 28 張表、61 個外鍵，ER 圖的 172 個欄位全部包含
-- 另依資料字典、FORM-1.0 與 [system-er-model.md](../../_bmad-output/planning-artifacts/prds/prd-SE-final-project-2026-10-24/system-er-model.md) 的「實體與主要資料」表，補上 34 個 ER 圖沒畫出的欄位，共 206 個欄位，見下方「ER 圖以外補充的欄位」
+- 29 張表、65 個外鍵。FR-073 的接任提名、回覆及交接依據記錄於 `ownership_nomination`，主辦權移轉結果仍記錄於 `ownership_transfer`。
+- 另依資料字典、FORM-1.0 與 [system-er-model.md](../../_bmad-output/planning-artifacts/prds/prd-SE-final-project-2026-10-24/system-er-model.md) 的「實體與主要資料」表，補上 34 個 ER 圖沒畫出的欄位，既有資料表共 206 個欄位，見下方「ER 圖以外補充的欄位」
 - 已在 MySQL 26.10.0 測試可完整建立
 
 ## 匯入

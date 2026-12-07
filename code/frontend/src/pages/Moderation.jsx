@@ -5,7 +5,10 @@ const statuses = { PENDING: "未處理", IN_PROGRESS: "處理中", CLOSED: "已�
 const pollModes = { PUBLIC: "公開", PRIVATE_ROOM: "私人房間", INVITATION_ONLY: "指定名單" };
 const auditActions = {
   TAKE_DOWN_EVENT: "下架活動",
-  REOPEN_EVENT: "指派並復開",
+  NOMINATE_OWNER: "提名接任主辦",
+  RESPOND_OWNERSHIP_NOMINATION: "回覆接任提名",
+  TRANSFER_OWNER: "移轉主辦權",
+  REOPEN_EVENT: "重新開啟活動",
   SUSPEND_MEMBER: "停權會員",
   RESTORE_MEMBER: "恢復帳號",
   CORRECT_MEMBER: "更正會員資料",
@@ -214,7 +217,7 @@ export function AdminAudit() {
             {logs?.length ? logs.map(log => <tr key={log.id}>
               <td className="tabular">{caseTime(log.occurredAt)}</td>
               <td>{log.actorNickname}</td>
-              <td>{auditActions[log.action] || log.action} · {auditTargets[log.targetType] || log.targetType}（<span className="tabular">{log.targetId}</span>）</td>
+              <td>{log.legacyCombinedReopen ? "指派並復開" : auditActions[log.action] || log.action} · {auditTargets[log.targetType] || log.targetType}（<span className="tabular">{log.targetId}</span>）</td>
               <td className="admin-prose">{log.summary || "—"}{log.outcome === "FAILED" ? "（失敗）" : ""}</td>
             </tr>) : <tr><td colSpan="4">{logs ? "尚無管理操作紀錄。" : !error ? "正在載入稽核紀錄…" : "無法載入稽核紀錄。"}</td></tr>}
           </tbody>

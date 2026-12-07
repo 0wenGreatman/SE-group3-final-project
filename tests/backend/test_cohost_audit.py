@@ -8,7 +8,7 @@ from sqlalchemy import text, select
 from app.domain import now, Problem
 from app.cohosts import CohostInput
 from test_api import app, client, fresh_rate_limits, post, login, create_event, form
-from test_governance import admin, VALUES
+from test_governance import accepted_transfer, admin, reopen, VALUES
 
 
 @pytest.fixture(autouse=True)
@@ -90,7 +90,8 @@ def test_successor_can_appoint_and_remove_with_history_and_restricted_projection
     assert preview==dict(id='zoro',nickname='索隆')
     appoint(client,eid,'zoro')
     admin(app,client);post(client,'/admin/members/luffy/prepare-suspension',VALUES);post(client,'/admin/members/luffy/suspend',VALUES)
-    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
+    accepted_transfer(app, client, eid)
+    reopen(client, eid)
     login(client,'zoro');appoint(client,eid,'sanji')
     data=client.get(f'/api/events/{eid}/cohosts').json()
     assert data==dict(ownerId='zoro',members=[dict(id='sanji',nickname='香吉士')])
