@@ -1348,6 +1348,24 @@ export function ManageEvent({ id }) {
     </>
   );
 }
+// Form fields in page order, so the error next to the buttons can name what is wrong and jump to it.
+const EDITOR_FIELDS = [
+  ["title", "活動名稱"],
+  ["description", "活動介紹"],
+  ["type", "活動類型"],
+  ["visibility", "存取模式"],
+  ["roomCode", "六位房間碼"],
+  ["categories", "活動分類"],
+  ["region", "活動地區"],
+  ["location", "活動地點"],
+  ["startAt", "活動開始"],
+  ["endAt", "活動結束"],
+  ["regStartAt", "報名開始"],
+  ["regEndAt", "報名截止"],
+  ["capacity", "人數上限"],
+  ["approvalMode", "審核方式"],
+];
+
 export function EventEditor({ id }) {
   const { state, now, api, refresh, toast } = useApp();
   const original = state.events.find((e) => e.id === id);
@@ -1454,17 +1472,23 @@ export function EventEditor({ id }) {
       setStale(e.status === 409 && !!e.fields?.version);
       setErrors(e.fields || {});
       setError(e.message);
-      requestAnimationFrame(() =>
-        document
-          .querySelector(
-            ".invalid input,.invalid textarea,.invalid select,.editor-error",
-          )
-          ?.focus(),
-      );
+      showError();
     } finally {
       setBusy(false);
     }
   };
+  // The error sits next to the buttons, where the host just clicked, instead of at the top of a long form.
+  const showError = () =>
+    requestAnimationFrame(() => document.querySelector(".editor-error")?.focus());
+  const jumpTo = (key) => {
+    const target =
+      key === "categories"
+        ? document.querySelector("#categories input")
+        : document.getElementById(key);
+    target?.scrollIntoView({ block: "center" });
+    target?.focus({ preventScroll: true });
+  };
+  const problems = EDITOR_FIELDS.filter(([key]) => errors[key]);
   if (
     id &&
     (!original ||
@@ -1519,6 +1543,7 @@ export function EventEditor({ id }) {
               setErrors(found);
               if (Object.keys(found).length) {
                 setError("請先完成必填欄位，再確認發布資訊。");
+                showError();
                 return;
               }
               setError("");
@@ -1530,9 +1555,7 @@ export function EventEditor({ id }) {
                 } catch (failure) {
                   setErrors(failure.fields || {});
                   setError(failure.message);
-                  requestAnimationFrame(() =>
-                    document.getElementById("roomCode")?.focus(),
-                  );
+                  showError();
                   return;
                 } finally {
                   setBusy(false);
@@ -1543,21 +1566,6 @@ export function EventEditor({ id }) {
           }}
           noValidate
         >
-          {error && (
-            <div className="editor-error" tabIndex={-1}>
-              <Notice error>
-                {error}
-                {stale && (
-                  <>
-                    <p>載入後，這頁尚未儲存的修改會被最新內容取代，請記下需要的內容再重新填寫。</p>
-                    <Button type="button" secondary disabled={reloading} onClick={reload}>
-                      {reloading ? "載入中…" : "載入最新內容"}
-                    </Button>
-                  </>
-                )}
-              </Notice>
-            </div>
-          )}
           {disabled && <Notice>活動已鎖定，無法繼續編輯。</Notice>}
           <fieldset disabled={disabled || busy}>
             <section className="form-section">
@@ -1773,6 +1781,31 @@ export function EventEditor({ id }) {
               </Notice>
             </section>
             <div className="editor-actions">
+              {(error || problems.length > 0) && (
+                <div className="editor-error" tabIndex={-1}>
+                  <Notice error>
+                    {error || "還有欄位需要修正。"}
+                    {problems.length > 0 && (
+                      <p className="editor-error-fields">
+                        需要修正：
+                        {problems.map(([key, label]) => (
+                          <button key={key} type="button" onClick={() => jumpTo(key)}>
+                            {label}
+                          </button>
+                        ))}
+                      </p>
+                    )}
+                    {stale && (
+                      <>
+                        <p>載入後，這頁尚未儲存的修改會被最新內容取代，請記下需要的內容再重新填寫。</p>
+                        <Button type="button" secondary disabled={reloading} onClick={reload}>
+                          {reloading ? "載入中…" : "載入最新內容"}
+                        </Button>
+                      </>
+                    )}
+                  </Notice>
+                </div>
+              )}
               {!locked && (
                 <Button secondary type="button" onClick={() => save(false)}>
                   儲存草稿

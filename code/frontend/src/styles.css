@@ -1517,8 +1517,23 @@
     border-top: 1px solid var(--line);
     padding-top: 22px;
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     justify-content: flex-end;
+  }
+  /* The save error sits right above the buttons, on its own line. */
+  .editor-actions > .editor-error {
+    flex-basis: 100%;
+  }
+  .editor-actions > .editor-error .notice {
+    margin: 0;
+  }
+  .editor-error-fields button {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    margin-right: 10px;
   }
   .editor-preview {
     position: sticky;
@@ -2294,6 +2309,11 @@
       background: #fff;
       padding: 15px 0;
       border-top: 1px solid var(--line);
+    }
+    /* A long list of fields must not cover the form on a small screen. */
+    .editor-actions > .editor-error {
+      max-height: 40vh;
+      overflow-y: auto;
     }
     .category-checkboxes > label {
       padding: 9px 12px;
