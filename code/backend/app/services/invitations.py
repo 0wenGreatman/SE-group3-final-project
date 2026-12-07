@@ -82,8 +82,10 @@ class InvitationWorkflows:
             row = self.invitations.lock(conn, invitation_id)
             require(row["status"] in LIVE_INVITATION, "這筆邀請已處理或已失效", 409)
             # A cancellation request whose deadline already passed is approved first, under the event lock taken above,
-            # even if the background sweep has not reached it yet (FR-070).
-            self.settle_event(conn, event)
+            # even if the background sweep has not reached it yet (FR-070). Drafts have no registrations to settle,
+            # and may not have a start time yet.
+            if event["published_at"]:
+                self.settle_event(conn, event)
             # Older accepted rows from a rejected application must not keep access alive.
             self.invitations.revoke_for_invitee(conn, row["event_id"], row["invitee_id"], LIVE_INVITATION, self._now())
             self.participation.close_active_registrations(

@@ -193,3 +193,13 @@ def test_a_revoke_first_settles_a_request_whose_deadline_passed(app, client, clo
     rows, data = mine(client, event_id)
     assert_registration_only(data, rows, event_id, secrets)
     assert [(r["id"], r["closedResult"]) for r in rows] == [(registration_id, "CANCEL_AUTO_APPROVED")]
+
+
+def test_an_invitation_on_a_draft_without_a_start_time_can_be_revoked(app, client):
+    """Drafts may leave the start time empty and still manage invitations; a revoke there has nothing to settle."""
+    login(client)
+    event_id = create_invite_event(client, publish=False, startAt="", endAt="")
+    invitation = post(client, f"/events/{event_id}/invitations", {"userId": "zoro"}, 201)["id"]
+    post(client, f"/invitations/{invitation}/revoke")
+    with app.state.db.engine.connect() as conn:
+        assert conn.scalar(text("SELECT status FROM invitation WHERE invitation_id=:id"), {"id": invitation}) == "REVOKED"
