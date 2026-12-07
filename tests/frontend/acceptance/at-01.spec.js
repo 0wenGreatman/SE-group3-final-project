@@ -1,47 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { DEMO_PASSWORD } from "../../../code/frontend/src/domain.js";
 import { expect, test } from "../playwright.js";
+import { apply, applyPath, day, eventRoute, hour, readState, signIn, submitThroughUI, taipeiDateTime, titledArticle } from "./helpers.js";
 
-const hour = 3_600_000;
-const day = 24 * hour;
-const eventRoute = (id) => `/#/events/${id}`;
-const applyPath = (id) => `/api/events/${id}/registrations`;
 const reviewPath = (id) => `/api/registrations/${id}/review`;
-
-function taipeiDateTime(ms) {
-  return new Date(ms + 8 * hour).toISOString().slice(0, 16);
-}
-
-async function readState(page) {
-  const response = await page.request.get("/api/state");
-  expect(response.status()).toBe(200);
-  return response.json();
-}
-
-async function submitThroughUI(page, path, method, status, click) {
-  const [response] = await Promise.all([
-    page.waitForResponse((response) => new URL(response.url()).pathname === path &&
-      response.request().method() === method),
-    click(),
-  ]);
-  const result = await response.json();
-  expect(response.status(), `${method} ${path} ${result.message || ""}`).toBe(status);
-  return result;
-}
-
-async function signIn(page, account) {
-  await page.goto("/#/login");
-  await page.getByLabel("Email *").fill(`${account}@example.com`);
-  await page.getByLabel("密碼 *", { exact: true }).fill(DEMO_PASSWORD);
-  await submitThroughUI(page, "/api/auth/login", "POST", 200, () =>
-    page.getByRole("button", { name: "登入", exact: true }).click());
-  await expect(page).not.toHaveURL(/#\/login/);
-  expect((await readState(page)).user?.id).toBe(account);
-}
-
-function titledArticle(page, title) {
-  return page.getByRole("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
-}
 
 async function saveDraft(owner, title) {
   await owner.goto("/#/create");
@@ -75,16 +36,6 @@ async function publish(owner, event, now) {
     owner.getByRole("button", { name: "確認資訊並發布" }).click());
   expect(saved.id).toBe(event.id);
   await expect(owner.getByRole("heading", { name: event.title, exact: true })).toBeVisible();
-}
-
-async function apply(page, event, action, status, feedback) {
-  await page.goto(eventRoute(event.id));
-  await page.getByRole("button", { name: action, exact: true }).click();
-  const result = await submitThroughUI(page, applyPath(event.id), "POST", 201, () =>
-    page.getByRole("dialog").getByRole("button", { name: "確認送出" }).click());
-  expect(result.status).toBe(status);
-  await expect(page.getByText(feedback, { exact: true })).toBeVisible();
-  return result.id;
 }
 
 async function denied(page, path, status, reason, data = {}) {
@@ -180,7 +131,9 @@ test("AT-01 公開招募與報名｜發布、探索、Auto 候補、Manual 審�
     let manualAccepted;
     let manualRejected;
     await test.step("Auto 正式報名與額滿候補，Manual 兩筆待審且不占名額", async () => {
-      await Promise.all([signIn(zoro, "zoro"), signIn(nami, "nami"), signIn(sanji, "sanji")]);
+      await signIn(zoro, "zoro");
+      await signIn(nami, "nami");
+      await signIn(sanji, "sanji");
       await apply(zoro, auto, "我要參加", "APPROVED", "你已正式加入這場活動。");
       await apply(nami, auto, "加入候補", "WAITLISTED", "候補順位 1，尚未取得正式名額。");
       manualAccepted = await apply(zoro, manual, "申請報名", "PENDING", "申請已送出，請等候主辦審核。");

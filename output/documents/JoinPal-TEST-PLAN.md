@@ -137,6 +137,14 @@
 
 各整合 ID 的需求對應見 §8。擴充既有套件時，以目錄內實際 fixture、路由與欄位為準。 [後端路由](../../code/backend/app/main.py) · [前端 HTTP adapter](../../code/frontend/src/repository.js) · [資料庫 schema](../../code/database/schema.sql)
 
+`IT-05.01～06` 已建立 Auto／Manual 報名、人工核准及通知寫入的故障注入案例，並經隔離 MySQL 驗證回滾與重試。 [測試程式](../../tests/backend/test_registration_write_failures.py) · [執行報告](JoinPal-LOCAL-INTEGRATION-local-20261205-212726-c4257f.md)
+
+`IT-14.01` 已驗證候補保留寫入失敗時，釋位、通知及成功稽核一起回滾；重試後只有第一位候補取得有效保留。 [測試程式](../../tests/backend/test_registration_write_failures.py#L191) · [執行報告](JoinPal-LOCAL-INTEGRATION-local-20261205-214158-c20673.md)
+
+`IT-08.01／IT-14.02` 已驗證人工簽到的稽核寫入失敗時，簽到與稽核一起回滾；重試各寫入一筆，重送保留原簽到時間。 [測試程式](../../tests/backend/test_registration_write_failures.py#L270) · [執行報告](JoinPal-LOCAL-INTEGRATION-local-20261205-214806-e8166f.md)
+
+`IT-08.02～03` 已驗證自助與人工簽到成功提交後，客戶端遺失回應仍可查到唯一簽到紀錄。自助重送回 `ALREADY` 與原時間，人工重送回 HTTP `409`，人工稽核保留一筆。 [測試程式](../../tests/backend/test_check_in_response_loss.py#L46) · [執行報告](JoinPal-LOCAL-INTEGRATION-local-20261205-220501-486c42.md)
+
 ## 5. Acceptance Testing 驗收測試
 
 ### 已經完成的 Playwright 測試實作
@@ -169,6 +177,12 @@
 AT-01～04 對應 A 文件四條核心展示流程。各流程使用真實瀏覽器、API、MySQL，帳號信件以 Mailpit 試驗。Playwright 可為每個案例獨立建資料與替換測試時段，核心操作和畫面斷言走正常介面。重構後依實際站點接線執行，遇需求修正則同步更新模擬資料與操作腳本，例如把既有的「接任並復開」改為 AT-09／AT-10。對必備畫面保留截圖或 trace，對跨角色狀態以不同瀏覽器 context 及刷新後的資料取證。專案驗收者核對操作、預期與實際結果後簽核，實機驗證另記 SYS-02。
 
 AT-01 已建立為一條本機真實堆疊 Playwright 案例，從草稿發布驗到跨角色審核及通知。 [AT-01 測試程式](../../tests/frontend/acceptance/at-01.spec.js) · [執行報告](JoinPal-AT-01-local-20261204-010947-29612f.md)
+
+AT-02 已建立兩條本機真實堆疊 Playwright 案例。私人房間通過。指定名單的轉傳拒絕、報名取消、撤銷通知及再邀均符合預期，撤銷後本人讀不到已取消的最小報名歷史，該案例判定失敗。 [AT-02 測試程式](../../tests/frontend/acceptance/at-02.spec.js) · [執行報告](JoinPal-AT-02-local-20261205-223709-301e3d.md)
+
+AT-03 已建立並通過本機真實堆疊 Playwright 驗收，涵蓋兩日八格、兩位會員修改回覆及重載、建立者與 Admin 彙總、截止後拒絕，以及同日連續格點轉成兩份獨立草稿且無報名。 [AT-03 測試程式](../../tests/frontend/acceptance/at-03.spec.js) · [驗收報告](JoinPal-AT-03-local-20261206-232823-808c05.md) · [IT-07 整合基線](JoinPal-LOCAL-INTEGRATION-local-20261206-231336-5f1037.md)
+
+AT-04 已建立並通過三條本機真實堆疊 Playwright 案例。手機寬度驗證活動簽到連結登入接續、唯一簽到與重送，桌面驗證共辦人工簽到及稽核、評價資格、作者編刪重發，以及私人房間與指定名單分享遮罩。 [AT-04 測試程式](../../tests/frontend/acceptance/at-04.spec.js) · [驗收報告](JoinPal-AT-04-local-20261206-234947-21fc09.md) · [IT-08／IT-09 整合基線](JoinPal-LOCAL-INTEGRATION-local-20261206-233436-99dd2f.md)
 
 | ID | 前置與使用者操作 | 通過條件 | 追溯 |
 | --- | --- | --- | --- |
