@@ -1,15 +1,11 @@
 """Transactional administrative takedown and account governance (F24)."""
 import uuid
+from contextlib import contextmanager
 from functools import wraps
+from typing import Literal
 from sqlalchemy.exc import OperationalError
 from sqlalchemy import select, or_
-from .domain import Input, StrictBool, StrictStr, ACTIVE, require, now, clean, text_error, event_status, millis
-
-
-class SuccessionInput(Input):
-    successorId: StrictStr
-    reason: StrictStr
-    confirmed: StrictBool
+from .domain import Input, StrictBool, StrictInt, StrictStr, ACTIVE, require, now, clean, text_error, event_status, millis
 
 
 def retry_deadlock(operation):
@@ -30,6 +26,15 @@ class GovernanceInput(Input):
     confirmed: StrictBool
 
 
+class ReopenInput(GovernanceInput):
+    resolution: Literal["REASON_RESOLVED", "ORIGINAL_DECISION_INCORRECT"]
+    version: StrictInt
+
+
+def eligible_owner(user):
+    return bool(user and user["account_status"] == "ACTIVE" and user["email_verified_at"])
+
+
 class GovernanceService:
     def governance_reason(self, values):
         require(values.confirmed, "請確認管理處置", 422)
@@ -46,7 +51,7 @@ class GovernanceService:
 
     def governance_event(self, row):
         return dict(id=row["event_id"], title=row["title"], ownerId=row["owner_id"], status=event_status(row),
-                    published=bool(row["published_at"]), endAt=millis(row["end_at"]))
+                    published=bool(row["published_at"]), endAt=millis(row["end_at"]), version=row["version"])
 
     def admin_events(self, token):
         with self.db.engine.connect() as conn:
@@ -83,34 +88,36 @@ class GovernanceService:
     def lookup_governance_event(self, token, reference):
         with self.db.engine.begin() as conn:
             self.admin(conn, token)
-            event = self.event_locked(conn, reference.strip())
-            return {**self.governance_event(event), "takedownReason": event["takedown_reason"],
-                    "successors": self.successor_candidates(conn, event)}
+            events = self.t("event")
+            event = conn.execute(select(events).where(
+                events.c.event_id == reference.strip(), events.c.deleted_at.is_(None),
+            )).mappings().first()
+            require(event, "找不到活動", 404)
+            details = {**self.governance_event(event), "takedownReason": event["takedown_reason"],
+                       "ownerEligible": eligible_owner(self.governance_user(conn, event["owner_id"])),
+                       **self.ownership_admin_details(conn, event)}
+            if event["status"] == "TAKEN_DOWN":
+                audit = self.t("audit_log")
+                takedown = conn.scalar(select(audit.c.after_state).where(
+                    audit.c.target_type == "EVENT", audit.c.target_id == event["event_id"],
+                    audit.c.action == "TAKE_DOWN_EVENT", audit.c.outcome == "SUCCESS",
+                ).order_by(audit.c.occurred_at.desc(), audit.c.after_state["version"].as_integer().desc(),
+                           audit.c.log_id).limit(1))
+                details["takedownExplanation"] = (takedown or {}).get("reason")
+            return details
 
-    def successor_candidates(self, conn, event):
-        orgs, users, regs, offers, checks = [self.t(t) for t in ("event_organizer", "user", "registration", "waitlist_offer", "check_in")]
-        candidates = conn.execute(select(users.c.user_id, users.c.display_name).distinct().join(orgs, orgs.c.user_id == users.c.user_id)
-            .where(orgs.c.event_id == event["event_id"], orgs.c.removed_at.is_(None), users.c.account_status == "ACTIVE",
-                   users.c.email_verified_at.is_not(None), users.c.user_id != event["owner_id"])).mappings().all()
-        result = []
-        for c in candidates:
-            member = c["user_id"]
-            participating = conn.scalar(select(regs.c.registration_id).where(regs.c.event_id == event["event_id"], regs.c.user_id == member,
-                          regs.c.status.in_(ACTIVE), regs.c.closed_result.is_(None)).limit(1))
-            checked = conn.scalar(select(checks.c.checkin_id).join(regs, regs.c.registration_id == checks.c.registration_id)
-                          .where(regs.c.event_id == event["event_id"], regs.c.user_id == member).limit(1))
-            offered = conn.scalar(select(offers.c.offer_id).where(offers.c.event_id == event["event_id"], offers.c.invitee_id == member,
-                          offers.c.status == "OFFERED", offers.c.expires_at > now()).limit(1))
-            if not participating and not checked and not offered:
-                result.append(dict(id=member, nickname=c["display_name"]))
-        return result
+    def governance_user(self, conn, user_id, *, lock=False):
+        users = self.t("user")
+        stmt = select(users).where(users.c.user_id == user_id)
+        return conn.execute(stmt.with_for_update() if lock else stmt).mappings().first()
 
-    def reopen_event(self, token, event_id, values):
+    @contextmanager
+    def governance_attempt(self, token, event_id, action, evidence):
         # Authenticate before capturing failure evidence; never log unknown callers or private payloads.
         with self.db.engine.begin() as conn:
             actor = dict(self.admin(conn, token))
         try:
-            return self._reopen_event(token, event_id, values)
+            yield
         except Exception:
             # Observe state after rollback; another attempt may have committed meanwhile.
             with self.db.engine.begin() as conn:
@@ -118,43 +125,57 @@ class GovernanceService:
                 retained = conn.execute(select(events.c.owner_id, events.c.status).where(events.c.event_id == event_id)).mappings().first()
                 observed = dict(retained) if retained else {}
                 conn.execute(self.t("audit_log").insert().values(log_id=str(uuid.uuid4()), actor_id=actor["user_id"],
-                    target_type="EVENT", target_id=event_id[:128], action="REOPEN_EVENT", occurred_at=now(), outcome="FAILED",
-                    before_state=None, after_state={"observedAfterFailure": observed, "successorId": values.successorId[:128],
-                    "reason": clean(values.reason) if not text_error(values.reason, 1, 1000, True) else "管理原因未通過驗證"},
-                    summary="本次指派與復開未提交變更；記錄失敗後觀察狀態"))
+                    target_type="EVENT", target_id=event_id[:128], action=action, occurred_at=now(), outcome="FAILED",
+                    before_state=None, after_state={"observedAfterFailure": observed, **evidence},
+                    summary="本次管理處置未提交變更"))
             raise
 
+    def reopen_event(self, token, event_id, values):
+        reason = clean(values.reason) if not text_error(values.reason, 1, 1000, True) else "管理原因未通過驗證"
+        with self.governance_attempt(token, event_id, "REOPEN_EVENT", {"reason": reason, "resolution": values.resolution}):
+            validated_reason = self.governance_reason(values)
+            return self._reopen_event(token, event_id, validated_reason, values.resolution, values.version)
+
     @retry_deadlock
-    def _reopen_event(self, token, event_id, values):
-        reason = self.governance_reason(values)
+    def _reopen_event(self, token, event_id, reason, resolution, version):
         with self.db.engine.begin() as conn:
             actor = self.admin(conn, token)
-            users, orgs, events, regs = [self.t(t) for t in ("user", "event_organizer", "event", "registration")]
-            successor = conn.execute(select(users).where(users.c.user_id == values.successorId).with_for_update()).mappings().first()
+            events, regs = self.t("event"), self.t("registration")
+            owner_id = conn.scalar(select(events.c.owner_id).where(
+                events.c.event_id == event_id, events.c.deleted_at.is_(None),
+            ))
+            require(owner_id, "找不到活動", 404)
+            # Use the same account-before-event lock order as normal owner operations.
+            owner = self.governance_user(conn, owner_id, lock=True)
             event = self.event_locked(conn, event_id)
-            require(event["status"] == "TAKEN_DOWN" and event["takedown_reason"] == "OWNER_SUSPENDED", "僅 Owner 停權原因下架的活動可指派復開", 409)
-            require(not event["end_at"] or now() < event["end_at"], "活動已到原訂結束時間，不能復開", 409)
-            require(successor and values.successorId in {c["id"] for c in self.successor_candidates(conn, event)}, "請選擇有效的既有共同主辦人", 409)
-            team = conn.execute(select(orgs).where(orgs.c.event_id == event_id, orgs.c.removed_at.is_(None)).with_for_update()).mappings().all()
-            require(len(team) <= 4 and len({r["user_id"] for r in team}) == len(team), "主辦團隊資料不符合人數或唯一性限制", 409)
-            if event["start_at"] and event["end_at"]:
-                self.settle_event(conn, event)  # Still TAKEN_DOWN: expiration cannot promote new offers.
-            status = event_status({**event, "status": "DRAFT" if not event["published_at"] else "SCHEDULED"})
-            conn.execute(orgs.update().where(orgs.c.event_id == event_id, orgs.c.user_id == values.successorId,
-                         orgs.c.removed_at.is_(None)).values(removed_at=now()))
-            conn.execute(events.update().where(events.c.event_id == event_id).values(owner_id=values.successorId,
-                         status=status, taken_down_at=None, takedown_reason=None))
-            conn.execute(self.t("ownership_transfer").insert().values(transfer_id=str(uuid.uuid4()), event_id=event_id,
-                         from_owner=event["owner_id"], to_owner=values.successorId, admin_id=actor["user_id"], transferred_at=now(), outcome="SUCCESS"))
-            before = dict(status=event["status"], ownerId=event["owner_id"], cohostIds=[r["user_id"] for r in team])
-            after = dict(status=status, ownerId=values.successorId, cohostIds=[r["user_id"] for r in team if r["user_id"] != values.successorId])
+            event_id = event["event_id"]
+            require(event["version"] == version and event["owner_id"] == owner_id,
+                    "活動治理狀態已更新，請重新載入後確認", 409)
+            require(event["status"] == "TAKEN_DOWN", "只有已下架活動可以重新開啟", 409)
+            at = now()
+            require(not event["end_at"] or at < event["end_at"], "活動已到原訂結束時間，不能復開", 409)
+            require(eligible_owner(owner), "現任主辦不具管理資格，不能復開", 409)
+            if event["published_at"] and not event["cancelled_at"]:
+                # Settle under TAKEN_DOWN so seat releases cannot issue new offers.
+                self.settle_event(conn, event, at=at)
+                if event["capacity"] is not None:
+                    occupied = self.approved_count(conn, event_id) + self.reserved_count(conn, event_id, at=at)
+                    require(occupied <= event["capacity"], "目前有效報名與保留名額超過活動容量，不能復開", 409)
+            prior_status = "CANCELLED" if event["cancelled_at"] else "SCHEDULED"
+            status = event_status({**event, "status": prior_status}, at)
+            conn.execute(events.update().where(events.c.event_id == event_id)
+                         .values(status=status, taken_down_at=None, takedown_reason=None, version=event["version"] + 1))
+            before = dict(status="TAKEN_DOWN", ownerId=owner_id, takedownReason=event["takedown_reason"])
+            after = dict(status=status, ownerId=owner_id, resolution=resolution)
             key = self.governance_audit(conn, actor, "EVENT", event_id, "REOPEN_EVENT", before, after, reason)
-            recipients = {event["owner_id"], values.successorId, *after["cohostIds"]}
+            recipients = set(self.host_ids(conn, event))
             recipients.update(conn.scalars(select(regs.c.user_id).where(regs.c.event_id == event_id,
                               regs.c.status.in_(ACTIVE), regs.c.closed_result.is_(None))).all())
+            title, body = ("活動下架處置已解除", "已解除活動的下架處置，原取消狀態維持。") if status == "CANCELLED" else (
+                "活動已重新開啟", "活動已重新開啟，沿用原訂時間。報名與參加資格依原期限及狀態判定。")
             for recipient in sorted(recipients):
-                self.notify(conn, recipient, event_id, "活動已重新開啟", "活動已由新主辦接任並重新開啟，沿用原訂時間；報名與參加資格仍依原期限及狀態判定。", "governance:" + key)
-            return dict(id=event_id, status=status, ownerId=values.successorId)
+                self.notify(conn, recipient, event_id, title, body, "governance:" + key)
+            return dict(id=event_id, status=status, ownerId=owner_id)
 
     def owner_pending(self, conn, user_id):
         events = self.t("event")
@@ -179,9 +200,9 @@ class GovernanceService:
         recipients.update(conn.scalars(select(regs.c.user_id).where(regs.c.event_id == event["event_id"],
                            regs.c.status.in_(ACTIVE), regs.c.closed_result.is_(None))).all())
         conn.execute(events.update().where(events.c.event_id == event["event_id"]).values(
-                     status="TAKEN_DOWN", taken_down_at=now(), takedown_reason=code))
+                     status="TAKEN_DOWN", taken_down_at=now(), takedown_reason=code, version=event["version"] + 1))
         key = self.governance_audit(conn, actor, "EVENT", event["event_id"], "TAKE_DOWN_EVENT",
-                                    {"status": event["status"]}, {"status": "TAKEN_DOWN", "reasonCode": code}, reason)
+                                    {"status": event["status"]}, {"status": "TAKEN_DOWN", "reasonCode": code, "version": event["version"] + 1}, reason)
         for recipient in sorted(recipients):
             self.notify(conn, recipient, event["event_id"], "活動已下架",
                         "活動已下架，目前無法報名、審核、遞補或簽到。原訂期限繼續計算。", "governance:" + key)

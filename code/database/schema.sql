@@ -248,6 +248,35 @@ CREATE TABLE event_organizer (
   CONSTRAINT fk_event_organizer_assigner FOREIGN KEY (assigned_by) REFERENCES `user` (user_id)
 ) ENGINE = InnoDB COMMENT = '共同主辦';
 
+CREATE TABLE ownership_nomination (
+  nomination_id  VARCHAR(36)   NOT NULL,
+  event_id       VARCHAR(36)   NOT NULL,
+  event_title    VARCHAR(100)  NOT NULL,
+  current_owner  VARCHAR(36)   NOT NULL,
+  candidate_id   VARCHAR(36)   NOT NULL,
+  admin_id       VARCHAR(36)   NOT NULL,
+  basis          VARCHAR(24)   NOT NULL,
+  reason         VARCHAR(1000) NOT NULL,
+  requires_cohost BOOLEAN      NOT NULL,
+  status         VARCHAR(16)   NOT NULL,
+  created_at     DATETIME      NOT NULL,
+  responded_at   DATETIME      NULL,
+  PRIMARY KEY (nomination_id),
+  KEY idx_ownership_nomination_event (event_id, current_owner, status),
+  KEY idx_ownership_nomination_candidate (candidate_id, created_at),
+  CONSTRAINT fk_ownership_nomination_event FOREIGN KEY (event_id) REFERENCES event (event_id),
+  CONSTRAINT fk_ownership_nomination_owner FOREIGN KEY (current_owner) REFERENCES `user` (user_id),
+  CONSTRAINT fk_ownership_nomination_candidate FOREIGN KEY (candidate_id) REFERENCES `user` (user_id),
+  CONSTRAINT fk_ownership_nomination_admin FOREIGN KEY (admin_id) REFERENCES `user` (user_id),
+  CONSTRAINT chk_ownership_nomination_not_owner CHECK (candidate_id <> current_owner),
+  CONSTRAINT chk_ownership_nomination_basis CHECK (basis IN ('OWNER_SUSPENDED', 'OWNER_CONSENT', 'OTHER_VERIFIABLE')),
+  CONSTRAINT chk_ownership_nomination_status CHECK (status IN ('PENDING', 'ACCEPTED', 'DECLINED', 'TRANSFERRED', 'SUPERSEDED')),
+  CONSTRAINT chk_ownership_nomination_response CHECK (
+    status = 'SUPERSEDED'
+    OR (status = 'PENDING' AND responded_at IS NULL)
+    OR (status IN ('ACCEPTED', 'DECLINED', 'TRANSFERRED') AND responded_at IS NOT NULL))
+) ENGINE = InnoDB COMMENT = 'Owner 接任提名及回覆';
+
 CREATE TABLE ownership_transfer (
   transfer_id    VARCHAR(36) NOT NULL,
   event_id       VARCHAR(36) NOT NULL,

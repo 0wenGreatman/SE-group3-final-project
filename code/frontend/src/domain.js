@@ -58,6 +58,13 @@ export const STATUS = {
   REJECTED: "未通過",
 };
 export const ACTIVE = ["PENDING", "WAITLISTED", "APPROVED"];
+export const OWNERSHIP_NOMINATION_STATUS = {
+  PENDING: "等待本人回覆",
+  ACCEPTED: "已同意，等待移轉",
+  DECLINED: "已拒絕",
+  TRANSFERRED: "已完成移轉",
+  SUPERSEDED: "已失效",
+};
 export const MINUTE = 60000;
 export const DEMO_PASSWORD = "JoinPal-demo-2026!";
 export const length = (s) => [...String(s ?? "")].length;
@@ -79,6 +86,13 @@ export function timestamp(value) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value ?? "")) return NaN;
   const ms = Date.parse(`${value}:00+08:00`);
   return Number.isFinite(ms) && taipeiInput(ms) === value ? ms : NaN;
+}
+// Registration must close at least this long before the event starts.
+export const REGISTRATION_LEAD = 90 * MINUTE;
+// The latest allowed registration deadline for a start time typed in the form, or "" while the start is incomplete.
+export function latestDeadline(startAt) {
+  const start = timestamp(startAt);
+  return Number.isFinite(start) ? taipeiInput(start - REGISTRATION_LEAD) : "";
 }
 export function formatTime(time, options = {}) {
   return new Intl.DateTimeFormat("zh-TW", {
@@ -335,7 +349,7 @@ export function validateEvent(values, publish = true, categoriesAllowed = CATEGO
   if (times.endAt <= times.startAt) errors.endAt = "活動結束須晚於開始時間";
   if (times.regEndAt <= times.regStartAt)
     errors.regEndAt = "報名結束須晚於報名開始";
-  if (times.regEndAt > times.startAt - 90 * MINUTE)
+  if (times.regEndAt > times.startAt - REGISTRATION_LEAD)
     errors.regEndAt = "報名須在活動開始至少 90 分鐘前截止";
   return errors;
 }

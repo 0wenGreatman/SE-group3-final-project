@@ -326,6 +326,9 @@ test("poll invitation notification renders in notification center and adds poll 
     if (path === "/api/notifications" && method === "GET") {
       return route.fulfill({ json: { userId: "member", notifications } });
     }
+    if (path === "/api/ownership-nominations" && method === "GET") {
+      return route.fulfill({ json: { userId: "member", nominations: [] } });
+    }
     if (path === "/api/polls" && method === "GET") {
       const accepted = notifications.find((n) => n.id === "note-accept").pollInvitation.status === "ACCEPTED";
       return route.fulfill({ json: { polls: accepted ? [pollTemplates["poll-accept"]] : [], invitations: [] } });

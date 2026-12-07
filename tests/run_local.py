@@ -34,6 +34,7 @@ ACCEPTANCE_CASES = {
     "AT-06": "取消報名、候補遞補與活動管理",
     "AT-07": "收藏、公告與通知",
     "AT-08": "檢舉、行政處置與稽核",
+    "AT-09": "主辦權移轉與獨立復開（AT-09／AT-10）",
 }
 
 
@@ -282,6 +283,16 @@ def integration(run, pytest, backend_filter):
             run.record(integration_name, "BLOCKED", "隔離 MySQL／Mailpit 尚未就緒")
 
 
+def seed_governance_admin(password):
+    import pymysql
+
+    # The caller has started and seeded this run's disposable database.
+    with pymysql.connect(host="127.0.0.1", port=13307, user="root", password=password,
+                         database="joinpal", autocommit=True) as connection, connection.cursor() as cursor:
+        if cursor.execute("UPDATE user SET platform_role='ADMIN' WHERE user_id='nami'") != 1:
+            raise RuntimeError("Expected one seeded account for the governance scenario")
+
+
 def acceptance(run, case_id, port):
     case = f"{case_id} {ACCEPTANCE_CASES[case_id]}"
     built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND)
@@ -308,6 +319,9 @@ def acceptance(run, case_id, port):
             if not ready:
                 run.record(case, "BLOCKED", f"{task}失敗")
                 return
+        if case_id == "AT-09":
+            seed_governance_admin(password)
+            run.record("設定本次治理驗收的管理員帳號", "PASS", "已授權本次專用的示範帳號")
         env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable, JOINPAL_ACCEPTANCE_CASE=case_id,
                    JOINPAL_ACCEPTANCE_PORT=str(port),
                    JOINPAL_ACCEPTANCE_ARTIFACTS=str(run.logs / "playwright"))

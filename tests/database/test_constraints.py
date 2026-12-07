@@ -114,7 +114,29 @@ class SchemaConstraints(unittest.TestCase):
             SELECT COUNT(*) FROM report_reason;
         """)
         self.require_success(result)
-        self.assertEqual(result.stdout.splitlines(), ["28", "61", "9", "6"])
+        self.assertEqual(result.stdout.splitlines(), ["29", "65", "9", "6"])
+
+    def test_ownership_nomination_recipient_and_state_constraints(self):
+        self.require_success(self.sql("""
+            INSERT INTO `user` (user_id, email, password_hash, real_name, display_name, gender, birth_date)
+            VALUES ('test-nominee', 'nominee@example.com', 'unused', 'Test', 'Nominee', 'OTHER', '2000-01-01');
+        """))
+
+        def insert(row_id, candidate="test-nominee", basis="OWNER_CONSENT", status="PENDING"):
+            return f"""
+                INSERT INTO ownership_nomination
+                    (nomination_id, event_id, event_title, current_owner, candidate_id,
+                     admin_id, basis, reason, requires_cohost, status, created_at)
+                VALUES ('{row_id}', 'test-event', 'Valid title', 'test-user', '{candidate}',
+                        'test-user', '{basis}', 'Recorded consent', FALSE, '{status}', NOW());
+            """
+
+        self.require_success(self.sql(insert("valid-nomination")))
+        self.assert_rejected(insert("nominate-owner", candidate="test-user"), 3819, "chk_ownership_nomination_not_owner")
+        self.assert_rejected(insert("missing-candidate", candidate="missing-user"), 1452, "fk_ownership_nomination_candidate")
+        self.assert_rejected(insert("invalid-basis", basis="UNSUPPORTED"), 3819, "chk_ownership_nomination_basis")
+        self.assert_rejected(insert("invalid-status", status="UNSUPPORTED"), 3819)
+        self.assert_rejected(insert("no-response", status="ACCEPTED"), 3819, "chk_ownership_nomination_response")
 
     def test_required_text_rejects_blank_inserts_and_updates(self):
         for table, column, constraint in (

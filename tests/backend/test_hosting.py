@@ -7,7 +7,7 @@ from app.cli import demo_time
 from app.domain import now
 from test_api import (app, client, fresh_rate_limits, post, login, form, create_event, create_private_event,
                       create_invite_event, invite_and_accept, HEADERS)
-from test_governance import admin, VALUES as GOVERNANCE
+from test_governance import accepted_transfer, admin, reopen, VALUES as GOVERNANCE
 
 REASON = "場地臨時無法使用，很抱歉"
 
@@ -84,7 +84,12 @@ def test_restored_creator_deletes_draft_handed_to_successor(app, client):
     admin(app, client)
     post(client, "/admin/members/luffy/prepare-suspension", GOVERNANCE)
     post(client, "/admin/members/luffy/suspend", GOVERNANCE)
-    post(client, f"/admin/events/{draft}/reopen", {**GOVERNANCE, "successorId": "zoro"})
+    accepted_transfer(app, client, draft)
+    reopen(client, draft)
+    for title in ("主辦權已移轉", "活動已重新開啟"):
+        assert scalar(app, """
+            SELECT COUNT(*) FROM notification WHERE event_id=:id AND user_id='sanji' AND title=:title
+        """, id=draft, title=title) == 1
     post(client, "/admin/members/luffy/restore", GOVERNANCE)
     assert scalar(app, "SELECT owner_id FROM event WHERE event_id=:id", id=draft) == "zoro"
     # The creator still sees the draft, but gets none of the team's data such as the room code.

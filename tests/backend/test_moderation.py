@@ -1,15 +1,15 @@
-"""F23/F24/F25 and FR-073 transactions on disposable real MySQL."""
+"""F23/F24/F25 and FR-073/FR-079 transactions on disposable real MySQL."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import json
 import uuid
 import pytest
 from sqlalchemy import text
-from app.domain import now, Problem, EventWrite
-from app.governance import GovernanceInput, SuccessionInput
+from app.domain import now
+from app.governance import GovernanceInput
 from app.moderation import OptionInput, ReportDecision
-from test_api import app, client, fresh_rate_limits, post, login, create_event, form
-from test_governance import scalar, admin, VALUES
+from test_api import app, client, fresh_rate_limits, post, login, create_event, create_invite_event, form
+from test_governance import accepted_transfer, admin, nominate, reopen, scalar, transfer, VALUES
 
 
 @pytest.fixture(autouse=True)
@@ -140,7 +140,7 @@ def test_options_dynamic_history_unique_and_validation(app, client):
 
 
 @pytest.mark.parametrize('phase',['DRAFT','SCHEDULED','OPEN','CLOSED','CHECKIN_OPEN','ONGOING'])
-def test_succession_reopens_original_phase_and_preserves_owner_history(app, client, phase):
+def test_independent_reopen_restores_original_phase_and_preserves_owner_history(app, client, phase):
     eid=prepared(app, client)
     at=now()
     start=at+timedelta(days=2)
@@ -155,36 +155,47 @@ def test_succession_reopens_original_phase_and_preserves_owner_history(app, clie
                      dict(id=eid,start=start,end=start+timedelta(hours=2),opening=opening,deadline=deadline))
         if phase=='DRAFT': conn.execute(text('UPDATE event SET published_at=NULL WHERE event_id=:id'), dict(id=eid))
     before=scalar(app,'SELECT start_at FROM event WHERE event_id=:id',id=eid)
-    result=post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
-    assert result['status']==phase
+    moved = accepted_transfer(app, client, eid)
+    assert moved == {'id': eid, 'status': 'TAKEN_DOWN', 'ownerId': 'zoro'}
+    assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已重新開啟'",id=eid)==0
+    result = reopen(client, eid)
+    assert result == {'id': eid, 'status': phase, 'ownerId': 'zoro'}
     assert scalar(app,'SELECT created_by FROM event WHERE event_id=:id',id=eid)=='luffy'
     assert scalar(app,'SELECT start_at FROM event WHERE event_id=:id',id=eid)==before
     assert scalar(app,"SELECT account_status FROM user WHERE user_id='luffy'")=='SUSPENDED'
     assert scalar(app,'SELECT COUNT(*) FROM event_organizer WHERE event_id=:id AND removed_at IS NULL',id=eid)==0
     assert scalar(app,'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id',id=eid)==1
-    assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已重新開啟'",id=eid)==2
+    assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已重新開啟' AND user_id='zoro'",id=eid)==1
+    assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已重新開啟' AND user_id='luffy'",id=eid)==0
 
 
 def test_reopen_failure_rollback_audit_and_race(app, client, monkeypatch):
-    eid=prepared(app,client)
-    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'sanji'},409)
-    service=app.state.service; token=client.cookies.get('joinpal_session')
-    def fail(*args,**kwargs): raise RuntimeError('injected')
-    original=service.notify
-    monkeypatch.setattr(service,'notify',fail)
-    with pytest.raises(RuntimeError): service.reopen_event(token,eid,SuccessionInput(**VALUES,successorId='zoro'))
-    assert scalar(app,'SELECT owner_id FROM event WHERE event_id=:id',id=eid)=='luffy'
-    assert scalar(app,'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id',id=eid)==0
-    assert scalar(app,"SELECT COUNT(*) FROM audit_log WHERE target_id=:id AND outcome='FAILED'",id=eid)==2
-    monkeypatch.setattr(service,'notify',original)
-    def attempt(_):
-        try: service.reopen_event(token,eid,SuccessionInput(**VALUES,successorId='zoro')); return 200
-        except Problem as e: return e.status
-    with ThreadPoolExecutor(max_workers=2) as pool: assert sorted(pool.map(attempt,range(2)))==[200,409]
-    assert scalar(app,'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id',id=eid)==1
-    evidence = json.loads(scalar(app,"SELECT after_state FROM audit_log WHERE target_id=:id AND outcome='FAILED' AND JSON_UNQUOTE(JSON_EXTRACT(after_state,'$.observedAfterFailure.owner_id'))='zoro' LIMIT 1",id=eid))
-    assert evidence['observedAfterFailure']['owner_id']=='zoro'
-    assert '原狀態' not in scalar(app,"SELECT summary FROM audit_log WHERE target_id=:id AND outcome='FAILED' LIMIT 1",id=eid)
+    eid = prepared(app, client)
+    reopen(client, eid, expected=409)
+    accepted_transfer(app, client, eid)
+    reopen_path = f"/api/admin/events/{eid}/reopen"
+    version = post(client, "/admin/events/lookup", {"reference": eid})["version"]
+    values = {**VALUES, "resolution": "REASON_RESOLVED", "version": version}
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("injected notification failure")
+
+    with monkeypatch.context() as patches:
+        patches.setattr(app.state.service, "notify", fail)
+        with pytest.raises(RuntimeError, match="injected notification failure"):
+            client.post(reopen_path, json=values)
+
+    assert scalar(app, "SELECT status FROM event WHERE event_id=:id", id=eid) == "TAKEN_DOWN"
+    assert scalar(app, "SELECT owner_id FROM event WHERE event_id=:id", id=eid) == "zoro"
+    assert scalar(app, "SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id", id=eid) == 1
+    assert scalar(app, "SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已重新開啟'", id=eid) == 0
+    assert scalar(app, "SELECT COUNT(*) FROM audit_log WHERE target_id=:id AND action='REOPEN_EVENT' AND outcome='FAILED'", id=eid) == 2
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post(reopen_path, json=values).status_code, range(2)))
+    assert sorted(results) == [200, 409]
+    assert scalar(app, "SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id", id=eid) == 1
+    assert scalar(app, "SELECT COUNT(*) FROM audit_log WHERE target_id=:id AND action='REOPEN_EVENT' AND outcome='SUCCESS'", id=eid) == 1
 
 
 def test_handling_note_migration_and_audit_failure_rollback(app, client, monkeypatch):
@@ -205,28 +216,249 @@ def test_handling_note_migration_and_audit_failure_rollback(app, client, monkeyp
     assert scalar(app,'SELECT COUNT(*) FROM category WHERE name=:name',name=name)==0
 
 
-@pytest.mark.parametrize('invalid',['ended','other_reason','inactive','unverified','not_cohost','registration','checkin','offer'])
-def test_reopen_rejects_ineligible_and_keeps_original(app,client,invalid):
+@pytest.mark.parametrize('invalid', ['inactive', 'unverified', 'not_cohost', 'registration', 'checkin', 'offer'])
+def test_nomination_rejects_ineligible_candidate(app, client, invalid):
     eid=prepared(app,client)
     with app.state.db.engine.begin() as conn:
-        if invalid=='ended': conn.execute(text('UPDATE event SET start_at=DATE_SUB(:at,INTERVAL 1 HOUR),end_at=:at,registration_start_at=DATE_SUB(:at,INTERVAL 2 DAY),registration_end_at=DATE_SUB(:at,INTERVAL 3 HOUR) WHERE event_id=:id'),dict(at=now(),id=eid))
-        if invalid=='other_reason': conn.execute(text("UPDATE event SET takedown_reason='OTHER_VIOLATION' WHERE event_id=:id"),dict(id=eid))
         if invalid=='inactive': conn.execute(text("UPDATE user SET account_status='SUSPENDED' WHERE user_id='zoro'"))
         if invalid=='unverified': conn.execute(text("UPDATE user SET email_verified_at=NULL WHERE user_id='zoro'"))
-        if invalid=='not_cohost': conn.execute(text('UPDATE event_organizer SET removed_at=NOW() WHERE event_id=:id'),dict(id=eid))
         if invalid in ('registration','checkin','offer'):
             rid=str(uuid.uuid4())
             conn.execute(text("INSERT INTO registration (registration_id,event_id,user_id,status,registered_at) VALUES (:rid,:eid,'zoro',:status,NOW())"),dict(rid=rid,eid=eid,status='APPROVED' if invalid=='registration' else 'CANCELLED'))
             if invalid=='checkin': conn.execute(text("INSERT INTO check_in (checkin_id,registration_id,operator_id,method,checked_at) VALUES (:id,:rid,'zoro','SELF',NOW())"),dict(id=str(uuid.uuid4()),rid=rid))
             if invalid=='offer': conn.execute(text("INSERT INTO waitlist_offer (offer_id,event_id,invitee_id,registration_id,offer_type,status,issued_at,expires_at) VALUES (:id,:eid,'zoro',:rid,'WAITLIST','OFFERED',NOW(),:expires)"),dict(id=str(uuid.uuid4()),eid=eid,rid=rid,expires=now()+timedelta(hours=1)))
-    if invalid not in ('ended','other_reason'):
-        lookup=post(client,'/admin/events/lookup',{'reference':eid})
-        assert not any(c['id']=='zoro' for c in lookup['successors'])
-    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'},409)
-    assert scalar(app,'SELECT status FROM event WHERE event_id=:id',id=eid)=='TAKEN_DOWN'
-    assert scalar(app,'SELECT owner_id FROM event WHERE event_id=:id',id=eid)=='luffy'
-    assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已重新開啟'",id=eid)==0
-    assert scalar(app,"SELECT COUNT(*) FROM audit_log WHERE target_id=:id AND outcome='FAILED'",id=eid)==1
+    candidate = 'sanji' if invalid == 'not_cohost' else 'zoro'
+    lookup = post(client, '/admin/events/lookup', {'reference': eid})
+    assert lookup['hasCohosts']
+    assert not any(item['id'] == candidate for item in lookup['successors'])
+    nominate(client, eid, candidate, expected=409)
+    assert scalar(app, 'SELECT owner_id FROM event WHERE event_id=:id', id=eid) == 'luffy'
+    assert not post(client, '/admin/events/lookup', {'reference': eid})['nominations']
+
+
+def notification_recipients(app, event_id, title):
+    with app.state.db.engine.connect() as conn:
+        return conn.execute(text("SELECT user_id,body FROM notification WHERE event_id=:id AND title=:title"),
+                            {"id": event_id, "title": title}).all()
+
+
+def test_only_nominee_can_respond_and_transfer_of_live_restricted_event_preserves_status(app, client):
+    eid = create_invite_event(client)
+    admin(app, client)
+    result = post(client, '/admin/events/lookup', {'reference': eid})
+    assert not result['hasCohosts']
+    assert 'zoro' in {member['id'] for member in result['successors']}
+    nominate(client, eid, 'zoro', expected=409)  # A suspension basis requires a suspended Owner.
+    nomination_id = nominate(client, eid, 'zoro', 'OWNER_CONSENT')['id']
+    transfer(client, eid, nomination_id, expected=409)
+    assert not notification_recipients(app, eid, '主辦權已移轉')
+    assert scalar(app, "SELECT COUNT(*) FROM notification WHERE source_event_key=:source AND title='主辦接任提名' AND user_id='zoro' AND event_id IS NULL",
+                  source=f'ownership-nomination:{nomination_id}') == 1
+    assert scalar(app, "SELECT COUNT(*) FROM notification WHERE source_event_key=:source", source=f'ownership-nomination:{nomination_id}') == 1
+
+    response_path = f'/ownership-nominations/{nomination_id}/respond'
+    login(client, 'sanji')
+    assert nomination_id not in {entry['id'] for entry in client.get('/api/ownership-nominations').json()['nominations']}
+    post(client, response_path, {'accept': True}, 404)
+    transfer(client, eid, nomination_id, expected=403)
+    login(client, 'zoro')
+    nomination = next(item for item in client.get('/api/ownership-nominations').json()['nominations']
+                      if item['id'] == nomination_id)
+    assert set(nomination) == {'id', 'eventId', 'title', 'status', 'createdAt', 'respondedAt'}
+    assert nomination['status'] == 'PENDING'
+    assert eid not in {event['id'] for event in client.get('/api/state').json()['events']}
+    assert post(client, response_path, {'accept': False})['status'] == 'DECLINED'
+    post(client, response_path, {'accept': True}, 409)
+
+    admin(app, client)
+    transfer(client, eid, nomination_id, expected=409)
+    reopen(client, eid, expected=409)
+    assert scalar(app, 'SELECT owner_id FROM event WHERE event_id=:id', id=eid) == 'luffy'
+
+    status = post(client, '/admin/events/lookup', {'reference': eid})['status']
+    moved = accepted_transfer(app, client, eid, 'zoro', 'OWNER_CONSENT')
+    assert moved == {'id': eid, 'status': status, 'ownerId': 'zoro'}
+    assert scalar(app, 'SELECT created_by FROM event WHERE event_id=:id', id=eid) == 'luffy'
+    assert sorted(row.user_id for row in notification_recipients(app, eid, '主辦權已移轉')) == ['luffy', 'zoro']
+    assert not notification_recipients(app, eid, '活動已重新開啟')
+
+
+def test_transfer_revalidates_the_accepted_nominee_and_current_cohosts(app, client):
+    eid = create_event(client)
+    admin(app, client)
+    nomination_id = nominate(client, eid, 'zoro', 'OWNER_CONSENT')['id']
+    login(client, 'zoro')
+    post(client, f'/ownership-nominations/{nomination_id}/respond', {'accept': True})
+    cohost(app, eid, 'sanji')
+    admin(app, client)
+    transfer(client, eid, nomination_id, expected=409)
+    assert scalar(app, "SELECT owner_id FROM event WHERE event_id=:id", id=eid) == 'luffy'
+    assert scalar(app, 'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id', id=eid) == 0
+    assert not notification_recipients(app, eid, '主辦權已移轉')
+
+
+def test_transfer_rejects_accepted_candidate_who_later_registers(app, client):
+    eid = create_event(client)
+    admin(app, client)
+    nomination_id = nominate(client, eid, 'zoro', 'OWNER_CONSENT')['id']
+    login(client, 'zoro')
+    post(client, f'/ownership-nominations/{nomination_id}/respond', {'accept': True})
+    registration = post(client, f'/events/{eid}/registrations', expected=201)
+    assert registration['status'] == 'APPROVED'
+
+    admin(app, client)
+    transfer(client, eid, nomination_id, expected=409)
+    assert scalar(app, 'SELECT owner_id FROM event WHERE event_id=:id', id=eid) == 'luffy'
+    assert scalar(app, 'SELECT status FROM registration WHERE registration_id=:id', id=registration['id']) == 'APPROVED'
+    assert not notification_recipients(app, eid, '主辦權已移轉')
+
+
+def test_expired_suspension_basis_requires_new_nomination_and_candidate_consent(app, client):
+    eid = prepared(app, client)
+    expired_id = nominate(client, eid)['id']
+    login(client, 'zoro')
+    post(client, f'/ownership-nominations/{expired_id}/respond', {'accept': True})
+    admin(app, client)
+    post(client, '/admin/members/luffy/restore', VALUES)
+    transfer(client, eid, expired_id, expected=409)
+
+    renewed_id = nominate(client, eid, 'zoro', 'OWNER_CONSENT')['id']
+    assert renewed_id != expired_id
+    transfer(client, eid, renewed_id, expected=409)
+    login(client, 'zoro')
+    nominations = {item['id']: item['status'] for item in client.get('/api/ownership-nominations').json()['nominations']}
+    assert nominations[expired_id] == 'SUPERSEDED'
+    assert nominations[renewed_id] == 'PENDING'
+    post(client, f'/ownership-nominations/{renewed_id}/respond', {'accept': True})
+    admin(app, client)
+    assert transfer(client, eid, renewed_id) == {'id': eid, 'status': 'TAKEN_DOWN', 'ownerId': 'zoro'}
+
+
+def test_transfer_notification_failure_rolls_back_and_concurrent_confirm_commits_once(app, client, monkeypatch):
+    eid = create_event(client)
+    cohost(app, eid)
+    admin(app, client)
+    nomination_id = nominate(client, eid, 'zoro', 'OWNER_CONSENT')['id']
+    login(client, 'zoro')
+    post(client, f'/ownership-nominations/{nomination_id}/respond', {'accept': True})
+    admin(app, client)
+    transfer_path = f"/api/admin/events/{eid}/transfer"
+    values = {"nominationId": nomination_id, "confirmed": True}
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("injected notification failure")
+
+    with monkeypatch.context() as patches:
+        patches.setattr(app.state.service, "notify", fail)
+        with pytest.raises(RuntimeError, match="injected notification failure"):
+            client.post(transfer_path, json=values)
+    assert scalar(app, 'SELECT owner_id FROM event WHERE event_id=:id', id=eid) == 'luffy'
+    assert scalar(app, 'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id', id=eid) == 0
+    assert scalar(app, 'SELECT COUNT(*) FROM event_organizer WHERE event_id=:id AND removed_at IS NULL', id=eid) == 1
+    assert not notification_recipients(app, eid, '主辦權已移轉')
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post(transfer_path, json=values).status_code, range(2)))
+    assert sorted(results) == [200, 409]
+    assert scalar(app, 'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id', id=eid) == 1
+    with app.state.db.engine.connect() as conn:
+        audit = conn.execute(text("""
+            SELECT before_state, after_state FROM audit_log
+            WHERE target_id=:id AND action='TRANSFER_OWNER' AND outcome='SUCCESS'
+        """), {'id': eid}).one()
+    assert json.loads(audit.before_state)['ownerId'] == 'luffy'
+    after = json.loads(audit.after_state)
+    assert (after['ownerId'], after['basis'], after['reason']) == ('zoro', 'OWNER_CONSENT', VALUES['reason'])
+
+
+def test_reopen_with_current_owner_after_incorrect_takedown_keeps_valid_registration(app, client):
+    eid = create_event(client)
+    login(client, 'zoro')
+    registration_id = post(client, f'/events/{eid}/registrations', expected=201)['id']
+    admin(app, client)
+    post(client, f'/admin/events/{eid}/takedown', VALUES)
+    post(client, f'/admin/events/{eid}/reopen', VALUES, 422)
+    assert scalar(app, 'SELECT status FROM event WHERE event_id=:id', id=eid) == 'TAKEN_DOWN'
+    assert reopen(client, eid, resolution='ORIGINAL_DECISION_INCORRECT') == {'id': eid, 'status': 'OPEN', 'ownerId': 'luffy'}
+    assert scalar(app, 'SELECT status FROM registration WHERE registration_id=:id', id=registration_id) == 'APPROVED'
+    assert scalar(app, 'SELECT COUNT(*) FROM ownership_transfer WHERE event_id=:id', id=eid) == 0
+    recipients = notification_recipients(app, eid, '活動已重新開啟')
+    assert sorted(row.user_id for row in recipients) == ['luffy', 'zoro']
+    assert all('停權' not in row.body and VALUES['reason'] not in row.body for row in recipients)
+    with app.state.db.engine.connect() as conn:
+        audit = conn.execute(text("""
+            SELECT before_state, after_state FROM audit_log
+            WHERE target_id=:id AND action='REOPEN_EVENT' AND outcome='SUCCESS'
+        """), {'id': eid}).one()
+    assert json.loads(audit.before_state)['status'] == 'TAKEN_DOWN'
+    assert json.loads(audit.after_state) == {
+        'status': 'OPEN', 'ownerId': 'luffy', 'resolution': 'ORIGINAL_DECISION_INCORRECT', 'reason': VALUES['reason'],
+    }
+
+
+def test_reopen_rejects_stale_confirmation_for_a_new_takedown(app, client):
+    eid = create_event(client)
+    admin(app, client)
+    post(client, f'/admin/events/{eid}/takedown', VALUES)
+    first = post(client, '/admin/events/lookup', {'reference': eid})
+    assert first['takedownExplanation'] == VALUES['reason']
+
+    reopen(client, eid, version=first['version'])
+    post(client, f'/admin/events/{eid}/takedown', {**VALUES, 'reason': '新的下架依據'})
+    latest = post(client, '/admin/events/lookup', {'reference': eid})
+    assert latest['takedownExplanation'] == '新的下架依據'
+    assert latest['version'] > first['version']
+
+    reopen(client, eid, expected=409, version=first['version'])
+    assert scalar(app, 'SELECT status FROM event WHERE event_id=:id', id=eid) == 'TAKEN_DOWN'
+    assert len(notification_recipients(app, eid, '活動已重新開啟')) == 1
+
+
+def test_removing_takedown_does_not_reactivate_cancelled_event(app, client):
+    eid = create_event(client)
+    post(client, f'/events/{eid}/cancel', {'reason': '主辦已取消', 'confirmed': True})
+    admin(app, client)
+    post(client, f'/admin/events/{eid}/takedown', VALUES)
+    assert reopen(client, eid) == {'id': eid, 'status': 'CANCELLED', 'ownerId': 'luffy'}
+    assert scalar(app, 'SELECT status FROM event WHERE event_id=:id', id=eid) == 'CANCELLED'
+    assert not notification_recipients(app, eid, '活動已重新開啟')
+    assert [row.user_id for row in notification_recipients(app, eid, '活動下架處置已解除')] == ['luffy']
+
+
+def test_reopen_rejects_when_approved_and_reserved_seats_exceed_capacity(app, client):
+    eid = create_event(client, capacity=1)
+    login(client, 'zoro')
+    registration = post(client, f'/events/{eid}/registrations', expected=201)
+    offer_id = str(uuid.uuid4())
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO waitlist_offer
+                (offer_id, event_id, invitee_id, offer_type, status, issued_at, expires_at)
+            VALUES (:offer_id, :eid, 'sanji', 'MANUAL_JOIN', 'OFFERED', NOW(), :expires)
+        """), dict(offer_id=offer_id, eid=eid, expires=now() + timedelta(hours=1)))
+    admin(app, client)
+    post(client, f'/admin/events/{eid}/takedown', VALUES)
+
+    reopen(client, eid, expected=409)
+    assert scalar(app, 'SELECT status FROM event WHERE event_id=:id', id=eid) == 'TAKEN_DOWN'
+    assert scalar(app, 'SELECT status FROM registration WHERE registration_id=:id', id=registration['id']) == 'APPROVED'
+    assert scalar(app, 'SELECT status FROM waitlist_offer WHERE offer_id=:id', id=offer_id) == 'OFFERED'
+    assert not notification_recipients(app, eid, '活動已重新開啟')
+
+
+def test_reopen_rejects_at_original_end_and_keeps_successful_transfer(app, client):
+    eid = prepared(app, client)
+    accepted_transfer(app, client, eid)
+    at = now()
+    with app.state.db.engine.begin() as conn:
+        conn.execute(text('UPDATE event SET start_at=DATE_SUB(:at,INTERVAL 1 HOUR),end_at=:at,'
+                          'registration_start_at=DATE_SUB(:at,INTERVAL 2 DAY),'
+                          'registration_end_at=DATE_SUB(:at,INTERVAL 3 HOUR) WHERE event_id=:id'), {'at': at, 'id': eid})
+    reopen(client, eid, expected=409)
+    assert scalar(app, 'SELECT owner_id FROM event WHERE event_id=:id', id=eid) == 'zoro'
+    assert scalar(app, 'SELECT status FROM event WHERE event_id=:id', id=eid) == 'TAKEN_DOWN'
+    assert sorted(row.user_id for row in notification_recipients(app, eid, '主辦權已移轉')) == ['luffy', 'zoro']
+    assert not notification_recipients(app, eid, '活動已重新開啟')
 
 
 def test_successor_permissions_and_early_close_preserved(app,client):
@@ -235,7 +467,8 @@ def test_successor_permissions_and_early_close_preserved(app,client):
     admin(app,client)
     post(client,'/admin/members/luffy/prepare-suspension',VALUES)
     post(client,'/admin/members/luffy/suspend',VALUES)
-    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
+    accepted_transfer(app, client, eid)
+    reopen(client, eid)
     assert scalar(app,'SELECT status FROM event WHERE event_id=:id',id=eid)=='CLOSED'
     login(client,'zoro')
     values=form(); values['title']='接任後合法編輯'
@@ -255,7 +488,8 @@ def test_reopen_settles_expired_offers_without_reviving_qualifications(app,clien
         conn.execute(text("INSERT INTO waitlist_offer (offer_id,event_id,invitee_id,registration_id,offer_type,status,issued_at,expires_at) VALUES (:id,:eid,'sanji',:rid,'WAITLIST','OFFERED',:issued,:expires)"),
                      dict(id=str(uuid.uuid4()),eid=eid,rid=rid,issued=now()-timedelta(hours=13),expires=now()-timedelta(hours=1)))
     admin(app,client); post(client,'/admin/members/luffy/prepare-suspension',VALUES); post(client,'/admin/members/luffy/suspend',VALUES)
-    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
+    accepted_transfer(app, client, eid)
+    reopen(client, eid)
     assert scalar(app,'SELECT status FROM registration WHERE registration_id=:id',id=rid)=='CANCELLED'
     assert scalar(app,'SELECT closed_result FROM registration WHERE registration_id=:id',id=rid)=='OFFER_EXPIRED'
     assert scalar(app,"SELECT COUNT(*) FROM waitlist_offer WHERE event_id=:id AND status='OFFERED'",id=eid)==0
@@ -279,7 +513,8 @@ def test_successor_cannot_extend_deadline_or_delete_inherited_draft(app,client):
     eid=prepared(app,client)
     with app.state.db.engine.begin() as conn:
         conn.execute(text('UPDATE event SET registration_end_at=DATE_SUB(registration_end_at,INTERVAL 30 MINUTE) WHERE event_id=:id'),dict(id=eid))
-    post(client,f'/admin/events/{eid}/reopen',{**VALUES,'successorId':'zoro'})
+    accepted_transfer(app, client, eid)
+    reopen(client, eid)
     login(client,'zoro')
     values=form()
     values['regEndAt']=(now()+timedelta(days=10)).replace(hour=7,minute=30,second=0).strftime('%Y-%m-%dT%H:%M')

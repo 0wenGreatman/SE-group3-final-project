@@ -119,8 +119,8 @@ class ParticipationWorkflows:
     def approved_count(self, conn, event_id):
         return self.participation.approved_count(conn, event_id)
 
-    def reserved_count(self, conn, event_id):
-        return self.participation.reserved_count(conn, event_id, self._now())
+    def reserved_count(self, conn, event_id, *, at=None):
+        return self.participation.reserved_count(conn, event_id, at or self._now())
 
     def apply(self, token, event_id):
         with self.db.engine.begin() as conn:

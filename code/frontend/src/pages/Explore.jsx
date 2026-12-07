@@ -65,6 +65,7 @@ import {
   useApp,
 } from "../ui.jsx";
 import { ReportButton } from "./Moderation.jsx";
+import { OwnershipNominations } from "../OwnershipNominations.jsx";
 const categoryIcons = [
   Wrench,
   Mic2,
@@ -1291,6 +1292,7 @@ export function Notifications() {
           </Button>
         }
       />
+      <OwnershipNominations noticeIds={mine.map(({ id }) => id).join(",")} />
       <div className="tabs">
         <button
           className={!onlyUnread ? "active" : ""}
