@@ -375,6 +375,7 @@ def test_reopen_with_current_owner_after_incorrect_takedown_keeps_valid_registra
     eid = create_event(client)
     login(client, 'zoro')
     registration_id = post(client, f'/events/{eid}/registrations', expected=201)['id']
+    before = next(row for row in client.get('/api/state').json()['registrations'] if row['id'] == registration_id)
     admin(app, client)
     post(client, f'/admin/events/{eid}/takedown', VALUES)
     post(client, f'/admin/events/{eid}/reopen', VALUES, 422)
@@ -394,6 +395,10 @@ def test_reopen_with_current_owner_after_incorrect_takedown_keeps_valid_registra
     assert json.loads(audit.after_state) == {
         'status': 'OPEN', 'ownerId': 'luffy', 'resolution': 'ORIGINAL_DECISION_INCORRECT', 'reason': VALUES['reason'],
     }
+    login(client, 'zoro')
+    state = client.get('/api/state').json()
+    assert eid in {event['id'] for event in state['events']}
+    assert [row for row in state['registrations'] if row['eventId'] == eid] == [before]
 
 
 def test_reopen_rejects_stale_confirmation_for_a_new_takedown(app, client):
