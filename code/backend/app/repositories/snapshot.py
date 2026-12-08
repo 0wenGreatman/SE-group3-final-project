@@ -34,17 +34,16 @@ class SnapshotRepository:
             invitations.c.invitee_id == user_id, invitations.c.status == "REVOKED", events.c.visibility == "INVITATION_ONLY",
             invitations.c.event_id.not_in(live))))
 
-    def registrations_on_revoked_events(self, conn, user_id, event_ids):
-        """The member's own registrations on events they lost access to, without any event data.
-
-        Only the registration's own fields are read. Like other history, it ends when the event is taken down or deleted."""
-        if not event_ids:
-            return []
+    def registrations_on_hidden_events(self, conn, user_id, visible_ids, revoked_ids):
+        """Own history for revoked invitations and approved registrations on taken-down events."""
         regs = self.table("registration")
         events = self.table("event")
+        taken_down = events.c.status == "TAKEN_DOWN"
         return conn.execute(select(regs.c.registration_id, regs.c.event_id, regs.c.user_id, regs.c.status, regs.c.registered_at,
-                                   regs.c.closed_at, regs.c.closed_result).join(events, events.c.event_id == regs.c.event_id).where(
-            regs.c.user_id == user_id, regs.c.event_id.in_(event_ids), events.c.deleted_at.is_(None), events.c.status != "TAKEN_DOWN",
+                                   regs.c.closed_at, regs.c.closed_result, taken_down.label("taken_down"))
+                            .join(events, events.c.event_id == regs.c.event_id).where(
+            regs.c.user_id == user_id, regs.c.event_id.not_in(visible_ids), events.c.deleted_at.is_(None),
+            or_(and_(taken_down, regs.c.status == "APPROVED"), and_(~taken_down, regs.c.event_id.in_(revoked_ids))),
         ).order_by(regs.c.registered_at, regs.c.registration_id)).mappings().all()
 
     def authorized_room_event_ids(self, conn, user_id):

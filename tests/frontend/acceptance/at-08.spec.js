@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { expect, test as base } from "../playwright.js";
-import { applyPath, day, eventRoute, hour, readState, signIn, submitThroughUI, taipeiDateTime, titledArticle } from "./helpers.js";
+import { apply, applyPath, day, eventRoute, hour, readState, signIn, submitThroughUI, taipeiDateTime, titledArticle } from "./helpers.js";
 
 const fixturePath = fileURLToPath(new URL("./moderation_fixture.py", import.meta.url));
 const reportsPath = "/api/admin/reports";
@@ -321,7 +321,7 @@ test("AT-08 活動檢舉獨立結案，確認下架後保留既有報名歷史",
     expect.soft(history, "下架後參與者的 /api/state 應保留同一筆報名").toMatchObject({
       id: original.id, eventId: event.id, appliedAt: original.appliedAt, status: original.status,
     });
-    const card = titledArticle(member, event.title);
+    const card = titledArticle(member, "活動已下架");
     await expect.soft(card.getByText("已核准", { exact: true }), "下架後參與者應仍可查核准報名").toBeVisible();
   });
 });
@@ -465,4 +465,82 @@ test("AT-08 只有 Admin 可確認更正會員資料，重載後保留去敏稽�
       expect(JSON.stringify(entry)).not.toContain(privateValue);
     }
   });
+});
+
+async function publishPublicEvent(owner) {
+  const { serverTime } = await readState(owner);
+  const suffix = randomUUID().slice(0, 8);
+  const title = `AT-08 公開活動 ${suffix}`;
+  const description = `活動介紹 ${suffix}`;
+  const location = `活動地點 ${suffix}`;
+  const start = serverTime + 5 * day;
+  await owner.goto("/#/create");
+  await owner.getByLabel("活動名稱 *").fill(title);
+  await owner.getByLabel("活動介紹 *").fill(description);
+  await owner.getByLabel("活動類型 *").selectOption("SOCIAL");
+  await owner.getByLabel("存取模式 *").selectOption("PUBLIC");
+  await owner.getByRole("checkbox", { name: "聚會", exact: true }).check();
+  await owner.getByLabel("活動地區 *").selectOption("臺北市");
+  await owner.getByLabel("活動地點 *").fill(location);
+  await owner.getByLabel("活動開始 *").fill(taipeiDateTime(start));
+  await owner.getByLabel("活動結束 *").fill(taipeiDateTime(start + 2 * hour));
+  await owner.getByLabel("報名開始 *").fill(taipeiDateTime(serverTime - day));
+  await owner.getByLabel("報名截止 *").fill(taipeiDateTime(start - 3 * hour));
+  await owner.getByLabel("人數上限 *").fill("4");
+  await owner.getByLabel("審核方式 *").selectOption("AUTO");
+  await owner.getByRole("button", { name: "確認發布資訊" }).click();
+  const { id } = await submitThroughUI(owner, "/api/events", "POST", 201, () =>
+    owner.getByRole("button", { name: "確認資訊並發布" }).click());
+  return { id, title, description, location };
+}
+
+test("AT-08-01｜下架後仍可唯讀查看本人的已核准報名", async ({ actor, page: guest }) => {
+  const owner = await actor("luffy");
+  const member = await actor("nami");
+  const admin = await actor("sanji", "ADMIN");
+  const observer = await actor("zoro");
+
+  const event = await publishPublicEvent(owner);
+  const registrationId = await apply(member, event, "我要參加", "APPROVED", "你已正式加入這場活動。");
+  const before = registrationIn(await readState(member), registrationId);
+  expect(before).toMatchObject({
+    id: registrationId, eventId: event.id, userId: "nami", status: "APPROVED", appliedAt: expect.any(Number),
+  });
+  const { id, eventId, userId, status, appliedAt } = before;
+
+  await admin.goto("/#/admin/events");
+  await admin.getByLabel("活動 ID", { exact: true }).fill(event.id);
+  await button(admin, "查詢管理目標").click();
+  await admin.getByLabel("管理原因（1～1,000 字）").fill("行政下架驗收");
+  await submitThroughUI(admin, `/api/admin/events/${event.id}/takedown`, "POST", 200, async () => {
+    await button(admin, "下架活動").click();
+    await button(dialog(admin, "確認下架活動"), "確認執行").click();
+  });
+
+  const memberState = await readState(member);
+  expect(memberState.registrations.filter((row) => row.eventId === event.id)).toEqual([
+    expect.objectContaining({ id, eventId, userId, status, appliedAt }),
+  ]);
+  expect(eventIn(memberState, event.id)).toBeUndefined();
+  expect(JSON.stringify(memberState)).not.toContain(event.description);
+  expect(JSON.stringify(memberState)).not.toContain(event.location);
+  for (const outsider of [observer, guest]) {
+    expect((await readState(outsider)).registrations.some((row) => row.eventId === event.id)).toBe(false);
+  }
+  const ownerState = await readState(owner);
+  expect(eventIn(ownerState, event.id)).toMatchObject({ status: "TAKEN_DOWN" });
+  expect(ownerState.registrations.filter((row) => row.eventId === event.id)).toEqual([before]);
+
+  await member.goto("/#/registrations");
+  await member.reload();
+  await member.getByRole("button", { name: /^已核准/ }).click();
+  const history = titledArticle(member, "活動已下架");
+  await expect(history.getByText("已核准", { exact: true })).toBeVisible();
+  await expect(history.getByText(/^報名時間：/)).toBeVisible();
+  await expect(history.getByRole("link")).toHaveCount(0);
+  await expect(history.getByRole("button")).toHaveCount(0);
+  await member.goto(eventRoute(event.id));
+  await expect(member.getByRole("heading", { name: "找不到這場活動", exact: true })).toBeVisible();
+  expect(await api(member, "POST", `/api/registrations/${registrationId}/cancel`, 400, { confirmed: true }))
+    .toMatchObject({ message: "活動已取消或下架，報名已關閉" });
 });
