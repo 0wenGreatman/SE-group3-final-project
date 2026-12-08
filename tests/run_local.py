@@ -29,6 +29,7 @@ ACCEPTANCE_CASES = {
     "AT-02": "受限活動存取",
     "AT-03": "時間調查轉活動草稿",
     "AT-04": "簽到與活動後分享",
+    "AT-08": "下架後保留已核准報名歷史（AT-08-01）",
     "AT-09": "主辦權移轉與獨立復開（AT-09／AT-10）",
 }
 
@@ -292,7 +293,7 @@ def acceptance(run, case_id):
             if not ready:
                 run.record(case, "BLOCKED", f"{task}失敗")
                 return
-        if case_id == "AT-09":
+        if case_id in {"AT-08", "AT-09"}:
             seed_governance_admin(env["MYSQL_ROOT_PASSWORD"])
             run.record("設定本次治理驗收的管理員帳號", "PASS", "已授權本次專用的示範帳號")
         env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable, JOINPAL_ACCEPTANCE_CASE=case_id,

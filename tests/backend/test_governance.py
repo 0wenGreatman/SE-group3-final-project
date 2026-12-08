@@ -53,10 +53,13 @@ def reopen(client, event_id, expected=200, resolution="REASON_RESOLVED", *, vers
 
 
 def test_takedown_authorization_reason_privacy_and_history(app, client):
-    eid = create_event(client)
+    eid = create_event(client, capacity=1)
     login(client, "zoro")
     rid = post(client, f"/events/{eid}/registrations", expected=201)["id"]
+    before = next(row for row in client.get("/api/state").json()["registrations"] if row["id"] == rid)
     post(client, f"/admin/events/{eid}/takedown", VALUES, 403)
+    login(client, "sanji")
+    assert post(client, f"/events/{eid}/registrations", expected=201)["status"] == "WAITLISTED"
     admin(app, client)
     for values in ({**VALUES, "confirmed": False}, {**VALUES, "reason": " "},
                    {**VALUES, "reason": "😀" * 1001}, {**VALUES, "reasonCode": "OWNER_SUSPENDED"}):
@@ -64,13 +67,24 @@ def test_takedown_authorization_reason_privacy_and_history(app, client):
     post(client, f"/admin/events/{eid}/takedown", {**VALUES, "reason": "😀" * 1000})
     assert scalar(app, "SELECT takedown_reason FROM event WHERE event_id=:id", id=eid) == "OTHER_VIOLATION"
     assert scalar(app, "SELECT status FROM registration WHERE registration_id=:id", id=rid) == "APPROVED"
-    assert scalar(app, "SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已下架'", id=eid) == 2
+    assert scalar(app, "SELECT COUNT(*) FROM notification WHERE event_id=:id AND title='活動已下架'", id=eid) == 3
     body = scalar(app, "SELECT body FROM notification WHERE event_id=:id AND user_id='zoro' AND title='活動已下架'", id=eid)
     assert "停權" not in body and "😀" not in body
     audit = json.loads(scalar(app, "SELECT after_state FROM audit_log WHERE target_id=:id AND action='TAKE_DOWN_EVENT'", id=eid))
     assert len(audit["reason"]) == 1000
     post(client, f"/admin/events/{eid}/takedown", VALUES, 409)
     assert eid not in {e["id"] for e in client.get("/api/state").json()["events"]}
+
+    login(client, "zoro")
+    state = client.get("/api/state").json()
+    assert eid not in {e["id"] for e in state["events"]}
+    rows = [row for row in state["registrations"] if row["eventId"] == eid]
+    fields = ("id", "eventId", "userId", "status", "appliedAt")
+    assert [{key: value for key, value in row.items() if value not in (None, "")} for row in rows] == [
+        {**{key: before[key] for key in fields}, "eventUnavailableReason": "TAKEN_DOWN"},
+    ]
+    login(client, "sanji")
+    assert all(row["eventId"] != eid for row in client.get("/api/state").json()["registrations"])
 
 
 def test_suspension_ignores_cancel_cutoff_and_restoration_is_not_undo(app, client):
