@@ -7,6 +7,7 @@
 | `frontend/acceptance/` | 以真實 FastAPI 和 MySQL 執行的瀏覽器驗收 |
 | `backend/` | pytest 單元、隔離測試與 MySQL／Mailpit 整合測試 |
 | `database/` | 在獨立 MySQL 容器中驗證 schema 與約束 |
+| `smoke/` | 獨立驗證部署後的 API／MySQL 健康、前端靜態資源與訪客活動快照。見 [部署冒煙測試](../output/documents/JoinPal-TEST-PLAN.md#6-smoke-testing-部署冒煙測試)。 |
 
 ## 本機整合測試與報告
 
