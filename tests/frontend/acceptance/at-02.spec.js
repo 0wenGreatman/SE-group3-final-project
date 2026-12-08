@@ -256,10 +256,16 @@ test("AT-02 指定名單｜帳號綁定、撤銷後本人歷史及重新邀請",
     await member.goto("/#/registrations");
     await member.reload();
     await expect(member.getByRole("heading", { name: "我的報名", exact: true })).toBeVisible();
-    await expect.soft(titledArticle(member, event.title).getByText("已取消", { exact: true }),
-      "本人重新載入我的報名後仍可看見已取消紀錄").toBeVisible({ timeout: 3_000 });
+    // FR-038 with FR-029/FR-030: the cancelled record stays, under a generic title, because the event itself is hidden.
+    const history = titledArticle(member, "受邀活動（邀請已撤銷）");
+    await expect(history, "本人重新載入我的報名後仍可看見已取消紀錄").toHaveCount(1);
+    await expect(history.getByText("已取消", { exact: true })).toBeVisible();
+    await expect(history).toContainText("主辦已撤銷邀請");
+    await expect(history.getByRole("link")).toHaveCount(0);
+    await expect(member.getByText(event.title)).toHaveCount(0);
     await expect(member.getByText(event.description, { exact: true })).toHaveCount(0);
     await expect(member.getByText(event.location, { exact: true })).toHaveCount(0);
+    await expect(member.locator(`a[href*="${event.id}"]`)).toHaveCount(0);
   });
 
   await test.step("Owner 對同一會員再邀，新邀請可使用，舊邀請與原取消報名保留", async () => {
