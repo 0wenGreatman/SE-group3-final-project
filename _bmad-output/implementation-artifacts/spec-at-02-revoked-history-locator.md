@@ -47,7 +47,13 @@ titledArticle(member, event.title).getByText("已取消", { exact: true })
 用 `tests/run_local.py --acceptance AT-02` 在隔離環境（獨立的 MySQL、Mailpit 與後端）執行：
 
 - 修改前：`1 failed, 1 passed`，失敗在上述那一行；
-- 修改後：`2 passed`，私人房間與指定名單兩個案例都通過。報告：`output/documents/JoinPal-AT-02-local-20261208-140544-40e894.md`。
+- 修改後：`2 passed`，私人房間與指定名單兩個案例都通過。報告：`output/documents/JoinPal-AT-02-local-20261208-202114-903668.md`（已包含下方複查修正）。
+
+## 複查修正
+
+組員複查 `b2d1a05` 時指出：活動介紹與地點用 `getByText(..., { exact: true })` 檢查，只會抓到**單獨顯示**的原值。如果畫面改成「區域・地點」或「活動介紹：內容」這種帶前綴的寫法，原值其實洩漏了，但完全比對仍找到 0 筆，斷言照樣通過。
+
+修正：拿掉這兩處的 `{ exact: true }`，改用子字串比對，跟原活動標題的檢查一致，仍然要求 `toHaveCount(0)`。介紹與地點都帶有每次執行獨有的 `suffix`，所以子字串比對不會誤中其他文字。修正後重跑 AT-02，兩個案例仍然通過。
 
 ## 執行注意事項
 

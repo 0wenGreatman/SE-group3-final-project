@@ -263,8 +263,8 @@ test("AT-02 指定名單｜帳號綁定、撤銷後本人歷史及重新邀請",
     await expect(history).toContainText("主辦已撤銷邀請");
     await expect(history.getByRole("link")).toHaveCount(0);
     await expect(member.getByText(event.title)).toHaveCount(0);
-    await expect(member.getByText(event.description, { exact: true })).toHaveCount(0);
-    await expect(member.getByText(event.location, { exact: true })).toHaveCount(0);
+    await expect(member.getByText(event.description)).toHaveCount(0);
+    await expect(member.getByText(event.location)).toHaveCount(0);
     await expect(member.locator(`a[href*="${event.id}"]`)).toHaveCount(0);
   });
 
