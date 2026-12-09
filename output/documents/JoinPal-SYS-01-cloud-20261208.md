@@ -32,3 +32,5 @@
 - 核准通知 ID `a8da7053-8cbc-470d-9303-6bd21379d53f`
 
 各功能檢查通過，未發現需修改程式的缺陷。 [Issue #65](https://github.com/0wenGreatman/SE-group3-final-project/issues/65)
+
+重跑驗收可使用 [SYS-01 程式與操作說明](../../tests/README.md#sys-01-雲端部署驗收)。
