@@ -7,6 +7,7 @@
 | `frontend/acceptance/` | 以真實 FastAPI 和 MySQL 執行的瀏覽器驗收 |
 | `backend/` | pytest 單元、隔離測試與 MySQL／Mailpit 整合測試 |
 | `database/` | 在獨立 MySQL 容器中驗證 schema 與約束 |
+| `smoke/` | 獨立驗證部署後的 API／MySQL 健康、前端靜態資源與訪客活動快照。見 [部署冒煙測試](../output/documents/JoinPal-TEST-PLAN.md#6-smoke-testing-部署冒煙測試)。 |
 
 ## 本機整合測試與報告
 
@@ -38,11 +39,25 @@ npx.cmd playwright install chromium --only-shell
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-02
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-03
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-04
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-05
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-06
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-07
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-08
 .\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-09
+.\code\backend\.venv\Scripts\python.exe tests\run_local.py --acceptance AT-10
 ```
 
-`--browser-only` 跑既有的模擬 API 回歸。`--acceptance` 預設執行 `AT-01`，也可指定 `AT-02` 驗收受限活動、`AT-03` 驗收時間調查，`AT-04` 驗收簽到與活動後分享、`AT-08` 驗收下架後的報名歷史（AT-08-01），或 `AT-09` 驗收主辦權移轉與獨立復開（AT-09／AT-10）。runner 將前端 build 與 FastAPI 同源部署在 `127.0.0.1:5185`，建置並清理本輪專用 MySQL／Mailpit。AT-01 與 AT-02 的主辦使用示範帳號在 UI 建立與發布待驗收活動。Playwright trace 存於 `output/test-runs/<run_id>/playwright/`。
+`--browser-only` 跑既有的模擬 API 回歸。`--acceptance` 預設執行 `AT-01`，也可指定其他案例 ID。runner 將前端 build 與 FastAPI 同源部署在 `127.0.0.1:5185`，建置並清理本輪專用 MySQL／Mailpit。AT-01 與 AT-02 的主辦使用示範帳號在 UI 建立與發布待驗收活動。Playwright trace 存於 `output/test-runs/<run_id>/playwright/`。
+
+如果 Windows 保留了預設的驗收埠，可附加 `--acceptance-port 15185` 指定空閒的 loopback 埠。
+
+`AT-05` 從隔離的 Mailpit 取得驗證與重設信件，產出帳號流程截圖與測試報告。
+
+`AT-07` 使用獨立瀏覽器工作階段驗收收藏撤權、公告收件與通知已讀。公開活動建立五種報名狀態，指定名單活動驗證僅受邀者。測試資料程式只在本輪隔離 MySQL 補入兩個已驗證的測試帳號。
+
+`AT-08` 以獨立會員及 Admin 工作階段驗收檢舉、結案、刪文、下架、停用選項和會員更正，包含下架後原參與者唯讀查閱已核准報名的 `AT-08-01`。測試資料程式在本輪隔離 MySQL 指定示範 Admin，並為評論案例準備已結束且已簽到的活動。
+
+`AT-09` 以獨立角色工作階段驗收下架後停權、恢復、提名回覆與獨立移轉。`AT-10` 驗收原主辦直接復開、移轉後獨立復開，以及原截止、提前截止、到期候補、復開判定、主辦資格和原訂結束時間邊界。
 
 ## 逐套執行
 

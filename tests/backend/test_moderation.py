@@ -451,7 +451,7 @@ def test_reopen_rejects_when_approved_and_reserved_seats_exceed_capacity(app, cl
     assert not notification_recipients(app, eid, '活動已重新開啟')
 
 
-def test_reopen_rejects_at_original_end_and_keeps_successful_transfer(app, client):
+def test_reopen_rejects_at_original_end_and_keeps_successful_transfer(app, client, monkeypatch):
     eid = prepared(app, client)
     accepted_transfer(app, client, eid)
     at = now()
@@ -459,7 +459,9 @@ def test_reopen_rejects_at_original_end_and_keeps_successful_transfer(app, clien
         conn.execute(text('UPDATE event SET start_at=DATE_SUB(:at,INTERVAL 1 HOUR),end_at=:at,'
                           'registration_start_at=DATE_SUB(:at,INTERVAL 2 DAY),'
                           'registration_end_at=DATE_SUB(:at,INTERVAL 3 HOUR) WHERE event_id=:id'), {'at': at, 'id': eid})
-    reopen(client, eid, expected=409)
+    # Exercise equality in the real reopen transaction, independent of HTTP scheduling.
+    monkeypatch.setattr("app.governance.now", lambda: at)
+    assert reopen(client, eid, expected=409)["message"] == "活動已到原訂結束時間，不能復開"
     assert scalar(app, 'SELECT owner_id FROM event WHERE event_id=:id', id=eid) == 'zoro'
     assert scalar(app, 'SELECT status FROM event WHERE event_id=:id', id=eid) == 'TAKEN_DOWN'
     assert sorted(row.user_id for row in notification_recipients(app, eid, '主辦權已移轉')) == ['luffy', 'zoro']
@@ -485,18 +487,23 @@ def test_successor_permissions_and_early_close_preserved(app,client):
     post(client,f'/events/{eid}/cancel',{'reason':'合法取消','confirmed':True})
 
 
-def test_reopen_settles_expired_offers_without_reviving_qualifications(app,client):
+def test_reopen_settles_expired_offers_without_reviving_qualifications(app, client, monkeypatch):
     eid=create_event(client,capacity=1); cohost(app,eid)
     login(client,'sanji'); rid=post(client,f'/events/{eid}/registrations',expected=201)['id']
+    expires_at = now() + timedelta(hours=1)
     with app.state.db.engine.begin() as conn:
         conn.execute(text("UPDATE registration SET status='WAITLISTED' WHERE registration_id=:id"),dict(id=rid))
         conn.execute(text("INSERT INTO waitlist_offer (offer_id,event_id,invitee_id,registration_id,offer_type,status,issued_at,expires_at) VALUES (:id,:eid,'sanji',:rid,'WAITLIST','OFFERED',:issued,:expires)"),
-                     dict(id=str(uuid.uuid4()),eid=eid,rid=rid,issued=now()-timedelta(hours=13),expires=now()-timedelta(hours=1)))
+                     dict(id=str(uuid.uuid4()), eid=eid, rid=rid, issued=expires_at-timedelta(hours=12), expires=expires_at))
     admin(app,client); post(client,'/admin/members/luffy/prepare-suspension',VALUES); post(client,'/admin/members/luffy/suspend',VALUES)
     accepted_transfer(app, client, eid)
+    assert scalar(app, "SELECT status FROM waitlist_offer WHERE registration_id=:id", id=rid) == "OFFERED"
+    # Only the reopen decision sees the deadline; the background sweep still sees a future offer.
+    monkeypatch.setattr("app.governance.now", lambda: expires_at)
     reopen(client, eid)
     assert scalar(app,'SELECT status FROM registration WHERE registration_id=:id',id=rid)=='CANCELLED'
     assert scalar(app,'SELECT closed_result FROM registration WHERE registration_id=:id',id=rid)=='OFFER_EXPIRED'
+    assert scalar(app, "SELECT resolved_at FROM waitlist_offer WHERE registration_id=:id", id=rid) == expires_at
     assert scalar(app,"SELECT COUNT(*) FROM waitlist_offer WHERE event_id=:id AND status='OFFERED'",id=eid)==0
     assert scalar(app,"SELECT COUNT(*) FROM notification WHERE event_id=:id AND user_id='sanji' AND title='活動已重新開啟'",id=eid)==0
 

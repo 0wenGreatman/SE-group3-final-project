@@ -8,7 +8,11 @@ if (!python || database.protocol !== "mysql+pymysql:" || database.hostname !== "
   throw new Error("Start the isolated stack through tests/run_local.py --acceptance.");
 }
 
-const baseURL = "http://127.0.0.1:5185";
+const port = Number(process.env.JOINPAL_ACCEPTANCE_PORT || "5185");
+if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+  throw new Error("Invalid loopback port for Playwright acceptance.");
+}
+const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: "./acceptance",
   workers: 1,
@@ -18,7 +22,7 @@ export default defineConfig({
   reporter: [["list", { printSteps: true }]],
   use: { baseURL, browserName: "chromium", headless: true, trace: "on" },
   webServer: {
-    command: `"${python}" -m uvicorn app.main:app --host 127.0.0.1 --port 5185`,
+    command: `"${python}" -m uvicorn app.main:app --host 127.0.0.1 --port ${port}`,
     cwd: fileURLToPath(new URL("../../code/backend/", import.meta.url)),
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,

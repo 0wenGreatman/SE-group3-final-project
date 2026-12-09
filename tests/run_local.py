@@ -15,6 +15,7 @@ import sys
 import time
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
+from zipfile import ZipFile
 
 
 TESTS = Path(__file__).resolve().parent
@@ -29,8 +30,12 @@ ACCEPTANCE_CASES = {
     "AT-02": "受限活動存取",
     "AT-03": "時間調查轉活動草稿",
     "AT-04": "簽到與活動後分享",
-    "AT-08": "下架後保留已核准報名歷史（AT-08-01）",
-    "AT-09": "主辦權移轉與獨立復開（AT-09／AT-10）",
+    "AT-05": "帳號驗證與密碼重設",
+    "AT-06": "取消報名、候補遞補與活動管理",
+    "AT-07": "收藏、公告與通知",
+    "AT-08": "檢舉、行政處置與稽核",
+    "AT-09": "停復權與主辦權移轉",
+    "AT-10": "獨立復開與活動期限",
 }
 
 
@@ -89,6 +94,33 @@ def sanitize(output, password):
 
 def has_skipped_cases(output):
     return re.search(r"(?m)^(?:ℹ )?skipped [1-9]\d*$|\b[1-9]\d* skipped\b|\bskipped=[1-9]\d*\b", output)
+
+
+def redact_acceptance_traces(artifacts):
+    source = (FRONTEND / "src" / "domain.js").read_bytes()
+    demo_password = re.search(rb'DEMO_PASSWORD\s*=\s*"([^"]+)"', source).group(1)
+    cookie_pattern = re.compile(rb'(?:joinpal_session=|"name"\s*:\s*"joinpal_session"\s*,\s*"value"\s*:\s*")([\w-]{43})')
+    for trace in artifacts.rglob("trace.zip"):
+        temporary = trace.with_suffix(".redacted.zip")
+        with ZipFile(trace) as original, ZipFile(temporary, "w") as redacted:
+            credentials = {demo_password}
+            for entry in original.namelist():
+                if entry.endswith(".network"):
+                    credentials.update(cookie_pattern.findall(original.read(entry)))
+            for entry in original.infolist():
+                data = original.read(entry)
+                for credential in credentials:
+                    data = data.replace(credential, b"*" * len(credential))
+                redacted.writestr(entry, data)
+        # Windows can briefly hold a handle to a newly closed trace archive.
+        for attempt in range(5):
+            try:
+                temporary.replace(trace)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.25 * (attempt + 1))
 
 
 def probe(command):
@@ -164,6 +196,8 @@ class Run:
             elapsed = "—" if duration is None else f"{duration:.2f} 秒"
             evidence = "—" if log is None else f"[執行紀錄](../test-runs/{self.run_id}/{log.name})"
             lines.append(f"| {name} | `{result}` | {detail.replace('|', '/')} | {elapsed} | {evidence} |")
+        if any((self.logs / "playwright").rglob("trace.zip")):
+            lines.extend(["", f"[Playwright trace 與附件](../test-runs/{self.run_id}/playwright/)"])
         lines.extend(["", "## 執行指令", ""])
         for name, _, _, _, _, cwd, command in self.rows:
             if command is not None:
@@ -268,7 +302,7 @@ def seed_governance_admin(password):
             raise RuntimeError("Expected one seeded account for the governance scenario")
 
 
-def acceptance(run, case_id):
+def acceptance(run, case_id, port):
     case = f"{case_id} {ACCEPTANCE_CASES[case_id]}"
     built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND)
     if not built:
@@ -283,8 +317,9 @@ def acceptance(run, case_id):
             run.record(case, "BLOCKED", "隔離 MySQL／Mailpit 尚未就緒")
             return
         password = env["MYSQL_ROOT_PASSWORD"]
+        origin = f"http://127.0.0.1:{port}"
         env.update(DATABASE_URL=f"mysql+pymysql://root:{password}@127.0.0.1:13307/joinpal",
-                   FRONTEND_URL="http://127.0.0.1:5185", ALLOWED_ORIGINS="http://127.0.0.1:5185",
+                   FRONTEND_URL=origin, ALLOWED_ORIGINS=origin,
                    MAIL_TRANSPORT="smtp", SMTP_HOST="127.0.0.1", SMTP_PORT="11025",
                    SMTP_STARTTLS="false", SMTP_USERNAME="", SMTP_PASSWORD="",
                    SMTP_FROM="JoinPal <noreply@joinpal.test>", MAILPIT_URL="http://127.0.0.1:18025")
@@ -293,13 +328,17 @@ def acceptance(run, case_id):
             if not ready:
                 run.record(case, "BLOCKED", f"{task}失敗")
                 return
-        if case_id in {"AT-08", "AT-09"}:
-            seed_governance_admin(env["MYSQL_ROOT_PASSWORD"])
+        if case_id == "AT-10":
+            seed_governance_admin(password)
             run.record("設定本次治理驗收的管理員帳號", "PASS", "已授權本次專用的示範帳號")
         env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable, JOINPAL_ACCEPTANCE_CASE=case_id,
+                   JOINPAL_ACCEPTANCE_PORT=str(port),
                    JOINPAL_ACCEPTANCE_ARTIFACTS=str(run.logs / "playwright"))
         run.run(case, [NPM, "run", "test:acceptance", "--", f"{case_id.lower()}[.]spec[.]js$"],
-                FRONTEND, env, timeout=480 if case_id == "AT-04" else 240, test_suite=True)
+                FRONTEND, env, timeout=480 if case_id in {"AT-04", "AT-05", "AT-06", "AT-08", "AT-09", "AT-10"} else 240,
+                test_suite=True, block_on="Process from config.webServer was not able to start")
+        if case_id in {"AT-08", "AT-09", "AT-10"}:
+            redact_acceptance_traces(run.logs / "playwright")
 
 
 def browser_regression(run):
@@ -314,10 +353,13 @@ def main():
     modes.add_argument("--browser-only", action="store_true", help="Run and report only the mocked Chromium regressions")
     modes.add_argument("--acceptance", nargs="?", const="AT-01", choices=ACCEPTANCE_CASES,
                        help="Run and report one full-stack Playwright acceptance scenario (default AT-01)")
+    parser.add_argument("--acceptance-port", type=int, help="Loopback port for Playwright acceptance (default 5185)")
     parser.add_argument("--backend-k", help="Filter MySQL/Mailpit integration cases using pytest -k")
     args = parser.parse_args()
     if args.backend_k and (args.acceptance or args.browser_only):
         parser.error("--backend-k applies only to local integration runs")
+    if args.acceptance_port is not None and (not args.acceptance or not 1024 <= args.acceptance_port <= 65535):
+        parser.error("--acceptance-port requires --acceptance and a port from 1024 to 65535")
     if args.acceptance:
         run = Run(args.acceptance, f"JoinPal {args.acceptance} 真實堆疊驗收報告")
     elif args.browser_only:
@@ -327,7 +369,7 @@ def main():
     pytest = [sys.executable, "-m", "pytest", "-v", "--tb=short"]
     try:
         if args.acceptance:
-            acceptance(run, args.acceptance)
+            acceptance(run, args.acceptance, args.acceptance_port or 5185)
         elif args.browser_only:
             browser_regression(run)
         else:
