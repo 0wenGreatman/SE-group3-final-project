@@ -49,8 +49,8 @@ import { AdminEvents, AdminMembers } from "./pages/AdminMembers.jsx";
 import { Profile, PublicProfile } from "./pages/Profile.jsx";
 import { Polls, CreatePoll, PollDetail } from "./pages/Polls.jsx";
 
-function Shell({ route, children }) {
-  const { state, api, run } = useApp();
+function Shell({ route, requestDeparture, commitNavigation, children }) {
+  const { state, api, run, toast } = useApp();
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [route]);
   const unread = state.notifications.filter(
@@ -146,9 +146,13 @@ function Shell({ route, children }) {
               <button
                 className="icon-button"
                 aria-label="登出"
-                onClick={async () => {
-                  if (await run(() => api.logout(), "已登出")) go("/");
-                }}
+                onClick={() => requestDeparture(async (savedDestination) => {
+                  if (await run(() => api.logout(), "已登出")) commitNavigation("/");
+                  else if (savedDestination) {
+                    commitNavigation(savedDestination);
+                    toast("活動已儲存，登出未完成");
+                  }
+                })}
               >
                 <LogOut size={17} />
               </button>
@@ -206,6 +210,11 @@ function Shell({ route, children }) {
 }
 export default function App() {
   const [route, setRoute] = useState(() => location.hash.slice(1) || "/");
+  const editorGuard = useRef(null);
+  const activeLocation = useRef({
+    route,
+    index: history.state?.joinPalRouteIndex ?? 0,
+  });
   const [api] = useState(() => createRepository());
   const [state, setState] = useState(null);
   const [fatal, setFatal] = useState("");
@@ -248,16 +257,66 @@ export default function App() {
     } catch (e) {
       if (sequence !== refreshSequence.current) return;
       if (quiet) throw e;
+      if (editorGuard.current?.protecting) return;
       setFatal(e.message);
     } finally { fullRequests.current--; }
   };
+  const requestDeparture = (leave, stay) => {
+    if (!editorGuard.current?.requestLeave(leave, stay)) leave();
+  };
+  const currentHistoryIndex = () => {
+    const existing = history.state?.joinPalRouteIndex;
+    if (Number.isInteger(existing)) return existing;
+    // New hash entries start without state. Mark them so canceling Back or Forward
+    // can restore the editor without overwriting either entry.
+    const index = activeLocation.current.index + 1;
+    history.replaceState({ ...history.state, joinPalRouteIndex: index }, "");
+    return index;
+  };
+  const applyRoute = () => {
+    const nextRoute = location.hash.slice(1) || "/";
+    const previousRoute = activeLocation.current.route;
+    activeLocation.current = { route: nextRoute, index: currentHistoryIndex() };
+    if (nextRoute === previousRoute) return;
+    setRoute(nextRoute);
+    refresh();
+    window.scrollTo({ top: 0 });
+  };
+  const commitNavigation = (path) => {
+    go(path);
+    applyRoute();
+  };
   useEffect(() => {
+    history.replaceState({ ...history.state, joinPalRouteIndex: activeLocation.current.index }, "");
     refresh();
     const listener = () => refresh();
     const navigation = () => {
-      setRoute(location.hash.slice(1) || "/");
-      refresh();
-      window.scrollTo({ top: 0 });
+      const active = activeLocation.current;
+      const hash = location.hash;
+      if ((hash.slice(1) || "/") === active.route) {
+        applyRoute();
+        editorGuard.current?.returnedToEditor();
+        return;
+      }
+      currentHistoryIndex();
+      const restore = () => {
+        const offset = active.index - history.state?.joinPalRouteIndex;
+        if (offset) history.go(offset);
+      };
+      requestDeparture(() => {
+        if (location.hash !== hash) location.hash = hash;
+        applyRoute();
+      }, restore);
+    };
+    const onLink = (event) => {
+      if (!editorGuard.current?.protecting || event.defaultPrevented || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest?.('a[href^="#/"]');
+      if (!link || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+      const path = link.hash.slice(1);
+      if (path === activeLocation.current.route) return;
+      event.preventDefault();
+      requestDeparture(() => commitNavigation(path));
     };
     const timer = setInterval(() => {
       setNow(Date.now() + clockOffset.current);
@@ -265,12 +324,14 @@ export default function App() {
     const snapshotTimer = setInterval(() => { if (!fullRequests.current) refresh(); }, 15000);
     window.addEventListener("storage", listener);
     window.addEventListener("hashchange", navigation);
+    document.addEventListener("click", onLink);
     return () => {
       clearInterval(timer);
       clearInterval(snapshotTimer);
       clearTimeout(toastTimer.current);
       window.removeEventListener("storage", listener);
       window.removeEventListener("hashchange", navigation);
+      document.removeEventListener("click", onLink);
     };
   }, [api]);
   useEffect(() => {
@@ -442,9 +503,9 @@ export default function App() {
     );
   return (
     <Context.Provider
-      value={{ state, api, refresh, run, toast, now, markReadLocally }}
+      value={{ state, api, refresh, run, toast, now, markReadLocally, editorGuard, commitNavigation }}
     >
-      <Shell route={path}>
+      <Shell route={path} requestDeparture={requestDeparture} commitNavigation={commitNavigation}>
         <div key={/^\/(login|register|forgot|reset|verify)(\/|$)/.test(path) ? route : `${route}:${state.user?.id || "guest"}`}>{page}</div>
       </Shell>
       {message && (

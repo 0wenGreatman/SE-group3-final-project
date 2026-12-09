@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Announcements } from "../Announcements.jsx";
 import { CohostManagement } from "../CohostManagement.jsx";
+import { useRequestScope } from "../useRequestScope.js";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -1366,8 +1367,15 @@ const EDITOR_FIELDS = [
   ["approvalMode", "審核方式"],
 ];
 
+const editorFieldValue = (form, key) => {
+  if (key === "categories") return [...form.categories].sort().join(",");
+  if (key === "roomCode" && form.visibility !== "PRIVATE_ROOM") return "";
+  if (key === "capacity" && form.visibility === "INVITATION_ONLY") return "";
+  return String(form[key] ?? "");
+};
+
 export function EventEditor({ id }) {
-  const { state, now, api, refresh, toast } = useApp();
+  const { state, now, api, refresh, toast, editorGuard, commitNavigation } = useApp();
   const original = state.events.find((e) => e.id === id);
   const categoryOptions = state.options?.categories ?? CATEGORIES;
   const selectableCategories = categoryOptions.filter(c => c.active !== false || (original?.publishedAt && original.categories.includes(c.id)));
@@ -1404,16 +1412,53 @@ export function EventEditor({ id }) {
           regEndAt: "",
         },
   );
+  const [baseline, setBaseline] = useState(values);
+  const [departure, setDeparture] = useState(null);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const requestScope = useRequestScope();
   const [reviewing, setReviewing] = useState(false);
   // Another host saved first: offer to load their version instead of overwriting it.
   const [stale, setStale] = useState(false);
   const [reloading, setReloading] = useState(false);
+  const dirty = values !== baseline && EDITOR_FIELDS.some(([key]) =>
+    editorFieldValue(values, key) !== editorFieldValue(baseline, key),
+  );
+  const locked = !!original?.publishedAt;
+  useLayoutEffect(() => {
+    editorGuard.current = {
+      protecting: dirty || busy,
+      requestLeave(leave, stay) {
+        if (saving.current) {
+          stay?.();
+          return true;
+        }
+        if (!dirty) return false;
+        setDeparture({ leave, stay });
+        return true;
+      },
+      returnedToEditor() {
+        if (!saving.current) setDeparture((pending) => pending?.stay ? null : pending);
+      },
+    };
+    return () => { editorGuard.current = null; };
+  }, [busy, dirty, editorGuard]);
+  useEffect(() => {
+    if (!dirty && !busy) return;
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy, dirty]);
   useEffect(() => {
     if (!reloading || !original || original.version === values.version) return;
-    setValues(fromEvent(original));
+    const latest = fromEvent(original);
+    setValues(latest);
+    setBaseline(latest);
     setErrors({});
     setError("");
     setStale(false);
@@ -1423,7 +1468,7 @@ export function EventEditor({ id }) {
   const reload = async () => {
     setReloading(true);
     try {
-      await refresh();
+      await refresh({ quiet: true });
     } catch (e) {
       setReloading(false);
       setError(e.message);
@@ -1431,12 +1476,20 @@ export function EventEditor({ id }) {
   };
   const previewHeading = useRef(null);
   const publishButton = useRef(null);
+  const errorSummary = useRef(null);
+  const focusError = useRef(false);
   const previousReviewing = useRef(false);
   useEffect(() => {
     if (reviewing) previewHeading.current?.focus();
     else if (previousReviewing.current) publishButton.current?.focus();
     previousReviewing.current = reviewing;
   }, [reviewing]);
+  useEffect(() => {
+    if (focusError.current && errorSummary.current) {
+      focusError.current = false;
+      errorSummary.current.focus();
+    }
+  });
   const update = (k, v) => {
     setValues((s) => ({ ...s, [k]: v }));
     setErrors((s) => ({ ...s, [k]: "" }));
@@ -1450,15 +1503,23 @@ export function EventEditor({ id }) {
     setErrors((s) => ({ ...s, startAt: "", ...(deadline && { regEndAt: "" }) }));
     setError("");
   };
-  const save = async (publish) => {
+  const save = async (publish, pendingDeparture) => {
+    if (saving.current) return;
+    const sequence = requestScope.current.sequence;
+    const isCurrent = () => requestScope.current.active && requestScope.current.sequence === sequence;
+    saving.current = true;
     setBusy(true);
     setError("");
     try {
       const saved = await api.saveEvent(values, id, publish);
-      const eventId = saved.id;
-      await refresh();
+      if (!isCurrent()) return;
+      if (!pendingDeparture) {
+        // Normal save opens the detail or hosting page, which reads the snapshot.
+        await refresh({ quiet: true }).catch(() => {});
+        if (!isCurrent()) return;
+      }
       toast(
-        original?.publishedAt
+        locked
           ? "活動已更新"
           : publish
             ? "活動已發布，邀請大家一起參加吧"
@@ -1466,20 +1527,27 @@ export function EventEditor({ id }) {
               ? `草稿已儲存，但房間碼 ${values.roomCode.trim()} 已被使用，沒有保留；發布前請換一組。`
               : "草稿已儲存",
       );
-      go(publish || original?.publishedAt ? `/events/${eventId}` : "/hosting");
+      const savedDestination = publish || locked ? `/events/${saved.id}` : "/hosting";
+      setBaseline(values);
+      setDeparture(null);
+      if (pendingDeparture) pendingDeparture.leave(savedDestination);
+      else commitNavigation(savedDestination);
     } catch (e) {
+      if (!isCurrent()) return;
+      setDeparture(null);
+      pendingDeparture?.stay?.();
       setReviewing(false);
       setStale(e.status === 409 && !!e.fields?.version);
       setErrors(e.fields || {});
       setError(e.message);
       showError();
     } finally {
-      setBusy(false);
+      saving.current = false;
+      if (isCurrent()) setBusy(false);
     }
   };
   // The error sits next to the buttons, where the host just clicked, instead of at the top of a long form.
-  const showError = () =>
-    requestAnimationFrame(() => document.querySelector(".editor-error")?.focus());
+  const showError = () => { focusError.current = true; };
   const jumpTo = (key) => {
     const target =
       key === "categories"
@@ -1495,8 +1563,27 @@ export function EventEditor({ id }) {
       ![original.ownerId, ...original.cohostIds].includes(state.user?.id))
   )
     return <Empty title="無法編輯這場活動">你沒有此活動的編輯權限。</Empty>;
-  const locked = !!original?.publishedAt;
   const disabled = original && !canEdit(original, now);
+  const continueEditing = () => {
+    if (saving.current) return;
+    setDeparture(null);
+    departure.stay?.();
+  };
+  const leaveDialog = departure && (
+    <Dialog title="活動內容尚未儲存" onClose={continueEditing}>
+      <p>{locked ? "是否儲存變更後離開？" : "是否儲存草稿後離開？"}</p>
+      <div className="actions dialog-actions">
+        <Button secondary disabled={saving.current} onClick={continueEditing}>繼續編輯</Button>
+        <Button secondary disabled={saving.current} onClick={() => {
+          setDeparture(null);
+          departure.leave();
+        }}>放棄並離開</Button>
+        <Button disabled={busy} onClick={() => save(locked, departure)}>
+          {busy ? "儲存中…" : locked ? "儲存變更並離開" : "儲存草稿並離開"}
+        </Button>
+      </div>
+    </Dialog>
+  );
   const bind = (key) => ({
     value: values[key],
     onChange: (e) => update(key, e.target.value),
@@ -1511,7 +1598,7 @@ export function EventEditor({ id }) {
       {values.visibility === "INVITATION_ONLY" && <p>邀請名單：{state.invitations.filter(i => i.eventId === id && i.status !== "REVOKED").map(i => state.users.find(u => u.id === i.inviteeId)?.nickname).join("、") || "尚未加入邀請"}</p>}
       {values.visibility !== "INVITATION_ONLY" && !locked && state.invitations.some(i => i.eventId === id && i.status !== "REVOKED") && <Notice>這份草稿先前加入的邀請名單只適用於指定名單活動，以目前的存取模式發布後會作廢，受邀者不會收到通知。</Notice>}
       <div className="actions"><Button secondary disabled={busy} onClick={() => setReviewing(false)}>返回編輯</Button><Button disabled={busy} onClick={() => save(true)}>確認資訊並發布</Button></div>
-    </section></>;
+    </section>{leaveDialog}</>;
   return (
     <>
       <Back href="#/hosting">返回主辦工作台</Back>
@@ -1782,7 +1869,7 @@ export function EventEditor({ id }) {
             </section>
             <div className="editor-actions">
               {(error || problems.length > 0) && (
-                <div className="editor-error" tabIndex={-1}>
+                <div ref={errorSummary} className="editor-error" tabIndex={-1}>
                   <Notice error>
                     {error || "還有欄位需要修正。"}
                     {problems.length > 0 && (
@@ -1858,6 +1945,7 @@ export function EventEditor({ id }) {
           </div>
         </aside>
       </div>
+      {leaveDialog}
     </>
   );
 }
