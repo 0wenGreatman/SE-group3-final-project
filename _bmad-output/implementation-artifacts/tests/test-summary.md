@@ -104,3 +104,18 @@ All four Chromium cases passed against FastAPI, isolated MySQL and Mailpit. The 
 Missing or invalid reopening decisions were rejected. An ineligible owner and an event at its end time both prevented reopening while preserving the completed transfer. The original registration deadline and early closure remained in effect. Expired waitlist offers stayed closed and their recipients received no reopening notice. All 26 backend integration cases passed, including clock-controlled equality checks for the event end and the offer expiry. The AT-08-01 follow-up remains tracked separately under issue #64.
 
 [AT-10 tests](../../../tests/frontend/acceptance/at-10.spec.js) · [Acceptance report](../../../output/documents/JoinPal-AT-10-local-20261207-232713-b0bb25.md) · [Integration boundary verification](../../../output/documents/JoinPal-LOCAL-INTEGRATION-local-20261207-232910-cf5258.md)
+
+## Person B final acceptance progress
+
+On 2026-12-10, one of the 17 assigned case IDs passed at the local full scale. Five case IDs are blocked at the acceptance level because they require an isolated cloud target, and 11 still need their local run or backend additions. The first ST-01 attempt failed and is retained. The successful rerun sets the local result.
+
+| Cases | Status | Evidence |
+| --- | --- | --- |
+| SMK-01–03 | Cloud `BLOCKED` | All three existing checks passed against the local FastAPI build and MySQL. The isolated revision, HTTPS endpoint, and invocation access are pending. [Local preflight](../../../output/documents/JoinPal-SMOKE-LOCAL-local-20261210-212344-081970.md) · [Cloud preflight](../../../output/documents/JoinPal-CLOUD-PREFLIGHT-cloud-preflight-20261210-212754-bd473f.md) |
+| SYS-04 | `BLOCKED` | The isolated source instance, backup policy, independent restore target, and access are pending. [Cloud preflight](../../../output/documents/JoinPal-CLOUD-PREFLIGHT-cloud-preflight-20261210-212754-bd473f.md) |
+| PF-01 | Local `NOT_RUN`, cloud `BLOCKED` | The isolated cloud run supplies the primary acceptance evidence. Share the run ID, revision, recipient and event mapping, clock, and steady window with Person A for PF-02. [Person A scope](https://github.com/0wenGreatman/SE-group3-final-project/issues/71) |
+| ST-01 | Local `PASS`, cloud `BLOCKED` | All 1,000 applications overlapped before the first response and returned HTTP 201 on rerun. MySQL confirmed 100 approvals, 900 waitlisted members, ranks 1–900, unique applications, and 2,000 correctly attributed notifications. The first attempt hit the client's 10-second observation limit. [Rerun](../../../output/documents/JoinPal-ST-01-local-20261210-213020-803bf8.md) · [First attempt](../../../output/documents/JoinPal-ST-01-local-20261210-212838-9ee037.md) |
+| ST-04–06 | Local `NOT_RUN`, cloud `BLOCKED` | Implementation and execution are pending. Reserve a separate window from Person A's SYS-03 on shared environments. |
+| UT-09–10, IT-01/06/09/12–14 additions | `NOT_RUN` | Existing tests are listed in plan §§3–4. The requested additional assertions and reruns are pending. |
+
+SYS-01 passed on the designated public deployment on December 8. Recheck on the isolated revision if the final review requires that evidence. [SYS-01 result](https://github.com/0wenGreatman/SE-group3-final-project/issues/65#issuecomment-7518889929)
