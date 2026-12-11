@@ -340,7 +340,7 @@ ST-01～04 的並行實作先完成登入與 fixture，設定固定同步起點�
 | --- | --- | --- |
 | SMK-01～03 | 雲端 `BLOCKED` | 本機同源預跑 3／3 通過。待確認隔離 HTTPS 入口、指定修訂版及呼叫權限。 [本機報告](JoinPal-SMOKE-LOCAL-local-20261210-212344-081970.md) · [雲端盤點](JoinPal-CLOUD-PREFLIGHT-cloud-preflight-20261210-212754-bd473f.md) |
 | SYS-04 | `BLOCKED` | 待取得隔離來源的備份清單與保留設定、獨立還原目的地和權限。 [雲端盤點](JoinPal-CLOUD-PREFLIGHT-cloud-preflight-20261210-212754-bd473f.md) |
-| PF-01 | 本機 `NOT_RUN`，雲端 `BLOCKED` | 本機預跑待執行。正式輪次與 A 對齊 `run_id`、修訂版、收件人／事件、時鐘、維持區間及背景探針。 [分工 #71](https://github.com/0wenGreatman/SE-group3-final-project/issues/71) |
+| PF-01 | 本機短輪次 `PASS`，完整量測 `BLOCKED`，雲端 `BLOCKED` | 短輪次 60 筆查詢和 2 筆發布皆成功。兩次完整規模嘗試因 loopback 連線錯誤無法維持發送節奏。重跑用獨立 MySQL 核對 1,000 個已驗證工作階段與 200 筆種子活動，首波發布未落地。雲端主要輪次與 PF-02 在同一維持區間取證。 [短輪次報告](JoinPal-PF-01-local-20261211-123700-6935f9.md) · [完整規模重跑](JoinPal-PF-01-local-20261211-123832-e30228.md) |
 | ST-01 | 本機 `PASS`，雲端 `BLOCKED` | 重跑 1,000 筆皆回 HTTP 201，MySQL 恰有 100 核准、900 候補，順位、唯一性及通知對帳通過。首輪工具的 10 秒收件上限使 948 筆逾時，結果保留。 [重跑報告](JoinPal-ST-01-local-20261210-213020-803bf8.md) · [首輪報告](JoinPal-ST-01-local-20261210-212838-9ee037.md) |
 | ST-04 | 本機 `FAIL`，雲端 `BLOCKED` | 完整輪次 10／12 通過。Auto 新報名與擴容／減容競合時，兩筆主辦編輯各回 HTTP 503，該兩場各增加一次 MySQL 死鎖。原斷言及重現方式保留。 [完整報告](JoinPal-ST-04-local-20261210-220522-328794.md) |
 | ST-05／06 | 本機 `NOT_RUN`，雲端 `BLOCKED` | 自動化及取證依序進行。共用環境與 A 的 SYS-03 分時，正式 ST-06 卸載探測後再用乾淨資料同輪複驗 PF-01／02。 |

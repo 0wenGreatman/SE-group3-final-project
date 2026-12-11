@@ -8,7 +8,7 @@
 | `backend/` | pytest 單元、隔離測試與 MySQL／Mailpit 整合測試 |
 | `database/` | 在獨立 MySQL 容器中驗證 schema 與約束 |
 | `smoke/` | 獨立驗證部署後的 API／MySQL 健康、前端靜態資源與訪客活動快照。見 [部署冒煙測試](../output/documents/JoinPal-TEST-PLAN.md#6-smoke-testing-部署冒煙測試)。 |
-| `system/` | 以實際 HTTP 和隔離 MySQL 驗證 ST-01 併發報名，以及 ST-04 的取消、遞補、截止與容量競合。 |
+| `system/` | 以實際 HTTP 和隔離 MySQL 驗證 ST-01 併發報名、ST-04 交易競合，以及 PF-01 查詢與發布負載。 |
 
 ## 本機整合測試與報告
 
@@ -75,6 +75,21 @@ npx.cmd playwright install chromium --only-shell
 冒煙預跑先建置前端，再跑原有的 Node.js 冒煙測試。ST-01 預跑用 20 人搶 5 席，完整輪次用 1,000 人搶 100 席。會員與工作階段使用虛構資料及正式的工作階段建立邏輯準備。所有申請用同一排定起點，報告保留實際送出時點、收到首筆回應前已送出的數量、HTTP 與 MySQL 對帳。候補先依報名時間排列，同時間依計畫只檢查名次連續與唯一。報告在 `output/documents/`，去敏逐筆樣本及資料對帳在 `output/test-runs/<run_id>/`。正式部署冒煙仍須在已確認的隔離 HTTPS 修訂版執行。
 
 ST-04 的 runner 只在本機隔離堆疊為 FastAPI 與其背景 worker 控制台北時鐘，檢查截止前一秒、恰到及後一秒。同步輪次先鎖該活動的 MySQL 資料列，讓請求重疊後放行。每種競合使用新活動，執行紀錄保存送達時間、HTTP 結果、MySQL 死鎖計數，以及報名、遞補、取消、通知和稽核對帳。
+
+## PF-01 本機預跑
+
+PF-01 沿用隔離 Compose 與 FastAPI，並使用 `psutil` 記錄本機 App 和負載產生器的 CPU／記憶體。從 repo 根目錄準備及執行。
+
+```powershell
+.\code\backend\.venv\Scripts\python.exe -m pip install --target output/test-runs/.person-b-deps psutil==7.2.2
+.\code\backend\.venv\Scripts\python.exe -m pip install --target output/test-runs/.pf01-deps aiohttp==3.13.3
+.\code\backend\.venv\Scripts\python.exe tests\run_person_b.py PF-01 --pilot
+.\code\backend\.venv\Scripts\python.exe tests\run_person_b.py PF-01
+```
+
+短輪次用 200 筆活動、20 個會員、5 秒升載、15 秒維持及 2 筆發布驗證取樣。完整本機輪次用 200 筆活動、1,000 個會員、60 秒升載、300 秒維持及 5 波共 50 筆發布。每 5 秒排定一次查詢，40%／30%／30% 分別核對列表、搜尋與詳情，三者共用 `/api/state`。維持區間依實際送出時點統計。產生器驗證容許全區間查詢量及跨界／漏送各偏離 1%，每個 5 秒區間偏離 5%（短輪次最少容差 2 筆），並要求全部預定身分實際送出。
+
+執行報告連到逐筆去敏 HTTP、排程與時鐘、逐秒發送量、主機／App／Docker MySQL 資源、DB 連線與鎖等待、App 連線池及 MySQL 發布對帳。額外的 `/api/health` 探測另存資源紀錄。連線池取得時間含可能的連線建立及 pre-ping。
 
 ## SYS-01 雲端部署驗收
 

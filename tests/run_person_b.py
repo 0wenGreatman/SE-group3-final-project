@@ -36,7 +36,7 @@ def app_server(run, env, port):
             else:
                 yield None
                 return
-            yield command
+            yield command, server.pid
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -65,6 +65,8 @@ def local(run, args):
                    JOINPAL_B_RUN=run.run_id, JOINPAL_B_ARTIFACTS=str(run.logs))
         if args.case == "ST-04":
             env.update(JOINPAL_B_FACTORY="st04_app:make_app", PYTHONPATH=str(ROOT / "tests/system"))
+        if args.case == "PF-01":
+            env.update(JOINPAL_B_FACTORY="pf01_monitor:make_app", PYTHONPATH=str(ROOT / "tests/system"))
         migrated, _ = run.run("隔離 MySQL 遷移", [sys.executable, "-m", "app.cli", "migrate"], BACKEND, env)
         if not migrated:
             run.record(args.case, "BLOCKED", "遷移失敗")
@@ -74,10 +76,11 @@ def local(run, args):
             if not built:
                 run.record(args.case, "BLOCKED", "前端 build 失敗")
                 return
-        with app_server(run, env, args.port) as command:
-            if command is None:
+        with app_server(run, env, args.port) as server:
+            if server is None:
                 run.record(args.case, "BLOCKED", "FastAPI 尚未就緒，見 fastapi.log")
                 return
+            command, pid = server
             if args.case == "SMOKE-LOCAL":
                 env.pop("JOINPAL_SMOKE_ID_TOKEN", None)
                 run.run("SMK-01～03（本機預跑）", ["node", "--test", "tests/smoke/deployment.test.mjs"],
@@ -87,7 +90,8 @@ def local(run, args):
                 cmd = [sys.executable, str(driver), args.case]
                 if args.pilot:
                     cmd.append("--pilot")
-                run.run(args.case, cmd, env=env, timeout=180)
+                run.run(args.case, cmd, env={**env, "JOINPAL_B_APP_PID": str(pid)},
+                        timeout=540 if args.case == "PF-01" else 180)
             run.extra.extend([f"- 本機 FastAPI `{' '.join(command[1:])}`，入口 `{origin}`。",
                               f"- [FastAPI 日誌](../test-runs/{run.run_id}/fastapi.log)"])
 
@@ -95,7 +99,7 @@ def local(run, args):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["SMOKE-LOCAL", "ST-01", "ST-04"])
+    parser.add_argument("case", choices=["SMOKE-LOCAL", "ST-01", "ST-04", "PF-01"])
     parser.add_argument("--port", type=int, default=15185)
     parser.add_argument("--pilot", action="store_true", help="短輪次預跑，不作正式判定")
     args = parser.parse_args()
