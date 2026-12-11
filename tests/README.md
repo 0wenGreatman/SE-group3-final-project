@@ -76,6 +76,52 @@ npx.cmd playwright install chromium --only-shell
 
 ST-04 的 runner 只在本機隔離堆疊為 FastAPI 與其背景 worker 控制台北時鐘，檢查截止前一秒、恰到及後一秒。同步輪次先鎖該活動的 MySQL 資料列，讓請求重疊後放行。每種競合使用新活動，執行紀錄保存送達時間、HTTP 結果、MySQL 死鎖計數，以及報名、遞補、取消、通知和稽核對帳。
 
+## SYS-01 雲端部署驗收
+
+在 `code/frontend` 執行 `npm.cmd ci` 與 `npx.cmd playwright install chromium`，再從 repo 根目錄執行。完整模式需要互動式終端機、可開啟瀏覽器的桌面、PowerShell 7、已登入的 Google Cloud CLI、測試站的 Cloud Run 服務網址，以及兩個尚未註冊且可收信的測試地址（可用同一個 Gmail 的兩個別名）。程式會建立兩個帳號與一筆標記為 SYS-01 的公開活動，並寄送驗收信件。
+
+```powershell
+$sys01Url = 'https://YOUR-JOINPAL-TEST-HOST'
+$sys01Project = 'YOUR-GCP-PROJECT'
+$sys01Region = 'asia-east1'
+$sys01Service = 'YOUR-CLOUD-RUN-SERVICE'
+
+# 用 GET 檢查 HTTPS 同源、健康端點及開發工具設定
+node tests/frontend/sys-01.mjs --url $sys01Url
+
+# 將兩個地址改成自己可收件的測試地址
+node tests/frontend/sys-01.mjs --url $sys01Url --run --host-email 'YOUR-HOST-TEST-ADDRESS' --member-email 'YOUR-MEMBER-TEST-ADDRESS' `
+  --project $sys01Project --region $sys01Region --service $sys01Service
+```
+
+GET 模式不建立 SYS-01 測試資料。`/api/state` 含站台例行的到期狀態更新。
+
+1. 看到程式提示後，從 Gmail 開兩封註冊驗證信，確認網址、驗證成功，以及在有效期內重開同一連結會被拒絕。程式會核對兩個帳號的驗證狀態和登入 Cookie。
+2. 程式會透過 API 建立活動、送出報名及核准，並讓 Playwright 在通知頁等待「報名已核准」自動出現。
+3. 停在重啟提示時，由部署人員在另一個終端機以同一映像與執行設定建立新修訂版。確認新修訂健康後切換流量，再回原終端機輸入 `YES`。程式會用 Cloud Run 資料核對映像 digest、執行設定及承接 100% 流量的修訂版，並重新登入比對帳號、活動、核准報名與通知。
+4. 從 Gmail 開 Host 的密碼重設信並設定新密碼。在有效期內重開原連結，提交另一個符合長度規則的新密碼，確認畫面顯示連結無效、已使用或已過期。最後在程式開啟的 Playwright 登入視窗，用第一次成功設定的新密碼登入。密碼只需輸入網頁。程式會核對新登入的帳號，並檢查原密碼已遭拒。
+
+### 重啟測試站
+
+部署人員在第二個 PowerShell 終端機設定同一組 `$sys01Project`、`$sys01Region`、`$sys01Service` 和 `$sys01Url`，先建立新修訂。若服務在測試中收到其他部署，請中止本次驗收。
+
+```powershell
+$sys01Cloud = @('--project', $sys01Project, '--region', $sys01Region)
+$sys01Before = .\tests\frontend\sys-01-revision.ps1 -Project $sys01Project -Region $sys01Region -Service $sys01Service -SiteUrl $sys01Url | ConvertFrom-Json
+$sys01Image = gcloud run revisions describe $sys01Before.revision @sys01Cloud '--format=value(spec.containers[0].image)'
+$sys01Tag = 'sys01-' + (Get-Date -Format 'MMddHHmmss')
+$sys01New = "$sys01Service-$sys01Tag"
+gcloud run deploy $sys01Service @sys01Cloud --image $sys01Image --revision-suffix $sys01Tag --no-traffic --tag $sys01Tag
+```
+
+在部署輸出中找到該標籤的 URL。加上 `/api/health` 應回 HTTP 200 並回報 MySQL。確認原修訂仍承接 100% 流量後，再執行切換並移除臨時標籤。
+
+```powershell
+gcloud run services update-traffic $sys01Service @sys01Cloud --to-revisions "$sys01New=100" --remove-tags $sys01Tag
+```
+
+程式會輸出各步驟結果與測試資料 ID。記錄 Cloud Run 修訂版和 commit 來源。若中途停止，請以全新的受控地址重跑。站台管理者可按終端機的測試帳號標記和活動 ID 處理本次測試資料。 [2026-12-08 SYS-01 報告](../output/documents/JoinPal-SYS-01-cloud-20261208.md)
+
 ## 逐套執行
 
 | 工作目錄 | 指令 |
