@@ -127,6 +127,7 @@ class ParticipationWorkflows:
     def apply(self, token, event_id):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
+            self.hold_owner_account(conn, event_id)
             event = self.event_locked(conn, event_id)
             # Settle passed deadlines first: an offer that just expired must go to the next waitlisted
             # registration, not to a newcomer who arrives before the background sweep (BR-020 to BR-022).

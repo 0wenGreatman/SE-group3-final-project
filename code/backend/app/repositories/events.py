@@ -17,6 +17,10 @@ class EventRepository:
         stmt = select(events).where(events.c.event_id == event_id, events.c.deleted_at.is_(None))
         return conn.execute(stmt.with_for_update()).mappings().first()
 
+    def owner_id(self, conn, event_id):
+        events = self.table("event")
+        return conn.scalar(select(events.c.owner_id).where(events.c.event_id == event_id))
+
     def by_id(self, conn, event_id):
         events = self.table("event")
         return conn.execute(select(events).where(events.c.event_id == event_id)).mappings().one()

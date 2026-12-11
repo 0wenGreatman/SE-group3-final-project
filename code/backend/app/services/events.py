@@ -15,6 +15,12 @@ class EventWorkflows:
         require(row, "找不到活動", 404)
         return row
 
+    def hold_owner_account(self, conn, event_id):
+        """Call before event_locked when the owner is notified later: the notification's foreign key locks their account.
+
+        Host edits lock the account first and then the event; the opposite order deadlocks with them."""
+        self.accounts.share_lock_user(conn, self.events.owner_id(conn, event_id))
+
     def has_access(self, conn, user, event):
         # Checked on every request: knowing an event ID never grants access by itself.
         if event["visibility"] == "PUBLIC" or user["user_id"] in self.host_ids(conn, event):
