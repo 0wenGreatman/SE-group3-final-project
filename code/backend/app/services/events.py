@@ -1,6 +1,7 @@
 import secrets
 
 from ..domain import Problem, can_review, event_status, event_values, require
+from ..governance import retry_deadlock
 from .credentials import digest, uid
 from .invitations import LIVE_INVITATION
 
@@ -61,6 +62,7 @@ class EventWorkflows:
                                             digest(secrets.token_urlsafe(32)), self._now())
             return new_id
 
+    @retry_deadlock
     def save_event(self, token, values, publish, event_id=None, version=None):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)

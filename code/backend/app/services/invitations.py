@@ -73,6 +73,7 @@ class InvitationWorkflows:
             self.invitations.respond(conn, invitation_id, status, self._now())
             self.notices.mark_read(conn, user["user_id"], self._now(), source=f"invitation:{invitation_id}")
 
+    @retry_deadlock
     def revoke_invitation(self, token, invitation_id):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
