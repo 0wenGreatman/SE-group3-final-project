@@ -342,10 +342,13 @@ ST-01～04 的並行實作先完成登入與 fixture，設定固定同步起點�
 | SYS-04 | `BLOCKED` | 待取得隔離來源的備份清單與保留設定、獨立還原目的地和權限。 [雲端盤點](JoinPal-CLOUD-PREFLIGHT-cloud-preflight-20261210-212754-bd473f.md) |
 | PF-01 | 本機 `NOT_RUN`，雲端 `BLOCKED` | 本機預跑待執行。正式輪次與 A 對齊 `run_id`、修訂版、收件人／事件、時鐘、維持區間及背景探針。 [分工 #71](https://github.com/0wenGreatman/SE-group3-final-project/issues/71) |
 | ST-01 | 本機 `PASS`，雲端 `BLOCKED` | 重跑 1,000 筆皆回 HTTP 201，MySQL 恰有 100 核准、900 候補，順位、唯一性及通知對帳通過。首輪工具的 10 秒收件上限使 948 筆逾時，結果保留。 [重跑報告](JoinPal-ST-01-local-20261210-213020-803bf8.md) · [首輪報告](JoinPal-ST-01-local-20261210-212838-9ee037.md) |
-| ST-04／05／06 | 本機 `NOT_RUN`，雲端 `BLOCKED` | 自動化及取證依序進行。共用環境與 A 的 SYS-03 分時，正式 ST-06 卸載探測後再用乾淨資料同輪複驗 PF-01／02。 |
+| ST-04 | 本機 `FAIL`，雲端 `BLOCKED` | 完整輪次 10／12 通過。Auto 新報名與擴容／減容競合時，兩筆主辦編輯各回 HTTP 503，該兩場各增加一次 MySQL 死鎖。原斷言及重現方式保留。 [完整報告](JoinPal-ST-04-local-20261210-220522-328794.md) |
+| ST-05／06 | 本機 `NOT_RUN`，雲端 `BLOCKED` | 自動化及取證依序進行。共用環境與 A 的 SYS-03 分時，正式 ST-06 卸載探測後再用乾淨資料同輪複驗 PF-01／02。 |
 | UT-09～10、IT-01／06／09／12～14 | `NOT_RUN` | 此狀態適用本輪指定補強。沿用 §3～4 的既有案例與執行紀錄。 |
 
 SYS-01 已有指定公開站的通過紀錄。若期末驗收要求隔離修訂版證據，待該版 SMK-01～03 通過後重驗。 [SYS-01 公開站報告](https://github.com/0wenGreatman/SE-group3-final-project/issues/65#issuecomment-7518889929)
+
+隔離 GCP 目標、存取權限及執行時段已請人員 A 協助確認。 [#71 雲端協作事項](https://github.com/0wenGreatman/SE-group3-final-project/issues/71#issuecomment-7588461050)
 
 ## 9. 需求追溯索引
 

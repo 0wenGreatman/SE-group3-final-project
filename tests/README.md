@@ -8,7 +8,7 @@
 | `backend/` | pytest 單元、隔離測試與 MySQL／Mailpit 整合測試 |
 | `database/` | 在獨立 MySQL 容器中驗證 schema 與約束 |
 | `smoke/` | 獨立驗證部署後的 API／MySQL 健康、前端靜態資源與訪客活動快照。見 [部署冒煙測試](../output/documents/JoinPal-TEST-PLAN.md#6-smoke-testing-部署冒煙測試)。 |
-| `system/` | 以實際 HTTP 和隔離 MySQL 驗證 ST-01 的併發報名、候補順位及通知。 |
+| `system/` | 以實際 HTTP 和隔離 MySQL 驗證 ST-01 併發報名，以及 ST-04 的取消、遞補、截止與容量競合。 |
 
 ## 本機整合測試與報告
 
@@ -60,7 +60,7 @@ npx.cmd playwright install chromium --only-shell
 
 `AT-09` 以獨立角色工作階段驗收下架後停權、恢復、提名回覆與獨立移轉。`AT-10` 驗收原主辦直接復開、移轉後獨立復開，以及原截止、提前截止、到期候補、復開判定、主辦資格和原訂結束時間邊界。
 
-## 人員 B 的本機冒煙與 ST-01
+## 人員 B 的本機冒煙與併發測試
 
 從 repo 根目錄執行。沿用本機隔離 Compose，請保留測試資料服務的三個埠與 FastAPI 的 `15185`。可用 `--port` 改用另一個 loopback 埠。
 
@@ -68,9 +68,13 @@ npx.cmd playwright install chromium --only-shell
 .\code\backend\.venv\Scripts\python.exe tests\run_person_b.py SMOKE-LOCAL
 .\code\backend\.venv\Scripts\python.exe tests\run_person_b.py ST-01 --pilot
 .\code\backend\.venv\Scripts\python.exe tests\run_person_b.py ST-01
+.\code\backend\.venv\Scripts\python.exe tests\run_person_b.py ST-04 --pilot
+.\code\backend\.venv\Scripts\python.exe tests\run_person_b.py ST-04
 ```
 
 冒煙預跑先建置前端，再跑原有的 Node.js 冒煙測試。ST-01 預跑用 20 人搶 5 席，完整輪次用 1,000 人搶 100 席。會員與工作階段使用虛構資料及正式的工作階段建立邏輯準備。所有申請用同一排定起點，報告保留實際送出時點、收到首筆回應前已送出的數量、HTTP 與 MySQL 對帳。候補先依報名時間排列，同時間依計畫只檢查名次連續與唯一。報告在 `output/documents/`，去敏逐筆樣本及資料對帳在 `output/test-runs/<run_id>/`。正式部署冒煙仍須在已確認的隔離 HTTPS 修訂版執行。
+
+ST-04 的 runner 只在本機隔離堆疊為 FastAPI 與其背景 worker 控制台北時鐘，檢查截止前一秒、恰到及後一秒。同步輪次先鎖該活動的 MySQL 資料列，讓請求重疊後放行。每種競合使用新活動，執行紀錄保存送達時間、HTTP 結果、MySQL 死鎖計數，以及報名、遞補、取消、通知和稽核對帳。
 
 ## 逐套執行
 

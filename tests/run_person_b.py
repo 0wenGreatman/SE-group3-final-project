@@ -16,7 +16,8 @@ from run_local import BACKEND, FRONTEND, NPM, ROOT, Run, local_docker, local_sta
 @contextmanager
 def app_server(run, env, port):
     origin = f"http://127.0.0.1:{port}"
-    command = [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory",
+    factory = env.get("JOINPAL_B_FACTORY", "app.main:create_app")
+    command = [sys.executable, "-m", "uvicorn", factory, "--factory",
                "--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
     with (run.logs / "fastapi.log").open("wb") as log:
         server = subprocess.Popen(command, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -62,6 +63,8 @@ def local(run, args):
                    SMTP_STARTTLS="false", SMTP_USERNAME="", SMTP_PASSWORD="",
                    MAILPIT_URL="http://127.0.0.1:18025",
                    JOINPAL_B_RUN=run.run_id, JOINPAL_B_ARTIFACTS=str(run.logs))
+        if args.case == "ST-04":
+            env.update(JOINPAL_B_FACTORY="st04_app:make_app", PYTHONPATH=str(ROOT / "tests/system"))
         migrated, _ = run.run("隔離 MySQL 遷移", [sys.executable, "-m", "app.cli", "migrate"], BACKEND, env)
         if not migrated:
             run.record(args.case, "BLOCKED", "遷移失敗")
@@ -92,7 +95,7 @@ def local(run, args):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["SMOKE-LOCAL", "ST-01"])
+    parser.add_argument("case", choices=["SMOKE-LOCAL", "ST-01", "ST-04"])
     parser.add_argument("--port", type=int, default=15185)
     parser.add_argument("--pilot", action="store_true", help="短輪次預跑，不作正式判定")
     args = parser.parse_args()

@@ -75,23 +75,27 @@ class Fixture:
             ])
             return [User(id_, f"{id_}@joinpal.test", self.service.session(conn, id_)) for id_ in ids]
 
-    def event_row(self, owner, title, capacity):
-        start = self.at + timedelta(days=3)
+    def event_row(self, owner, title, capacity, mode="AUTO", start=None):
+        start = (start or self.at + timedelta(days=3)).replace(second=0)
         return dict(event_id=uid(), title=title, owner_id=owner.id, created_by=owner.id,
                     description="JoinPal synthetic acceptance fixture", region="臺北市", location="QA",
-                    event_type="SOCIAL", visibility="PUBLIC", approval_mode="AUTO", status="OPEN",
+                    event_type="SOCIAL", visibility="PUBLIC", approval_mode=mode, status="OPEN",
                     capacity=capacity, published_at=self.at - timedelta(days=1),
                     start_at=start, end_at=start + timedelta(hours=2),
-                    registration_start_at=self.at - timedelta(days=1),
+                    registration_start_at=self.at.replace(second=0) - timedelta(days=1),
                     registration_end_at=start - timedelta(minutes=90))
 
-    def event(self, owner, title, capacity):
-        row = self.event_row(owner, title, capacity)
+    def event(self, owner, title, capacity, mode="AUTO", start=None):
+        row = self.event_row(owner, title, capacity, mode, start)
         events, categories = self.db.table("event"), self.db.table("event_category")
         with self.db.engine.begin() as conn:
             conn.execute(events.insert(), row)
             conn.execute(categories.insert(), dict(event_id=row["event_id"], category_id="CAT-006"))
         return row["event_id"]
+
+    def insert(self, table, rows):
+        with self.db.engine.begin() as conn:
+            conn.execute(self.db.table(table).insert(), rows)
 
     def client(self, connections, timeout):
         return httpx.AsyncClient(base_url=self.origin, trust_env=False, follow_redirects=False, timeout=timeout,
@@ -214,12 +218,16 @@ async def st01(fixture, pilot):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["ST-01"])
+    parser.add_argument("case", choices=["ST-01", "ST-04"])
     parser.add_argument("--pilot", action="store_true")
     args = parser.parse_args()
     fixture = Fixture()
     try:
-        result = asyncio.run(st01(fixture, args.pilot))
+        if args.case == "ST-04":
+            from st04 import st04
+            result = asyncio.run(st04(fixture, args.pilot))
+        else:
+            result = asyncio.run(st01(fixture, args.pilot))
         result["pass"] = bool(result["checks"]) and all(result["checks"].values())
         fixture.write("result.json", result)
         print(json.dumps(result, ensure_ascii=False, default=str))
