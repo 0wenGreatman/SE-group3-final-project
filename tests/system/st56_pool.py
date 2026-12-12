@@ -16,11 +16,18 @@ from sqlalchemy import event
 from app.main import create_app
 
 
+def mark_health(row, stage, **details):
+    if row is not None and "_health_mark" in row:
+        row["_health_mark"](stage, **details)
+
+
 class RequestTrace:
-    def __init__(self, app, current, output):
+    def __init__(self, app, current, output, health_output):
         self.app = app
         self.current = current
         self.output = output
+        self.health_output = health_output
+        self.health_lock = Lock()
 
     async def __call__(self, scope, receive, send):
         trace_id = next((value for key, value in scope.get("headers", ())
@@ -34,12 +41,22 @@ class RequestTrace:
                    pool_acquisitions=0, pool_seconds=0.0, pool_max_seconds=0.0, sql_count=0, sql_execute_seconds=0.0)
         if scope["path"] == "/api/state":
             row.update(snapshot_queries=[], connection_holds=[])
+        elif scope["path"] == "/api/health":
+            def mark(stage, **details):
+                entry = dict(request_id=row["request_id"], stage=stage, utc=time.time(),
+                             elapsed_seconds=time.monotonic() - started, **details)
+                with self.health_lock:
+                    self.health_output.write(json.dumps(entry) + "\n")
+
+            row["_health_mark"] = mark
+            mark("received")
         token = self.current.set(row)
 
         async def measured_send(message):
             if message["type"] == "http.response.start":
                 row["response_status"] = message["status"]
                 row["headers_seconds"] = time.monotonic() - started
+                mark_health(row, "http_headers", status=message["status"])
             elif message["type"] == "http.response.body":
                 row["body_bytes"] += len(message.get("body", b""))
             await send(message)
@@ -49,6 +66,8 @@ class RequestTrace:
         finally:
             self.current.reset(token)
             row["elapsed_seconds"] = time.monotonic() - started
+            mark_health(row, "app_done", status=row["response_status"])
+            row.pop("_health_mark", None)
             self.output.write(json.dumps(row) + "\n")
 
 
@@ -88,6 +107,7 @@ def trace_service(app, current):
             context.st56_query = dict(origin=origin, fingerprint=blake2s(template.encode(), digest_size=8).hexdigest(),
                                       stage=row.get("snapshot_stage"))
         context.st56_started = time.monotonic()
+        mark_health(row, "sql_start")
 
     @event.listens_for(engine, "after_cursor_execute")
     def after_execute(conn, cursor, statement, parameters, context, executemany):
@@ -96,6 +116,7 @@ def trace_service(app, current):
             elapsed = time.monotonic() - context.st56_started
             row["sql_count"] += 1
             row["sql_execute_seconds"] += elapsed
+            mark_health(row, "sql_done", execute_seconds=elapsed)
             if "snapshot_queries" in row:
                 row["snapshot_queries"].append(dict(context.st56_query, seconds=elapsed, rows=cursor.rowcount))
 
@@ -134,17 +155,25 @@ def make_app():
     def measured_connect():
         nonlocal acquiring, peak
         start = time.monotonic()
+        row = current.get() if diagnose else None
+        if row is not None and "_health_mark" in row:
+            mark_health(row, "pool_start", checked_out=pool.checkedout())
         with lock:
             acquiring += 1
             peak = max(peak, acquiring)
         try:
-            return connect()
+            connection = connect()
+        except Exception as error:
+            mark_health(row, "pool_failed", error=type(error).__name__)
+            raise
+        else:
+            mark_health(row, "pool_acquired", acquire_seconds=time.monotonic() - start)
+            return connection
         finally:
             elapsed = time.monotonic() - start
             with lock:
                 acquiring -= 1
                 waits.append(elapsed)
-            row = current.get() if diagnose else None
             if row is not None:
                 row["pool_acquisitions"] += 1
                 row["pool_seconds"] += elapsed
@@ -183,5 +212,6 @@ def make_app():
     if diagnose:
         trace_service(app, current)
         output = open("/tmp/st56-app-http.jsonl", "w", encoding="utf-8", buffering=1)
-        app.add_middleware(RequestTrace, current=current, output=output)
+        health_output = open("/tmp/st56-app-health.jsonl", "w", encoding="utf-8", buffering=1)
+        app.add_middleware(RequestTrace, current=current, output=output, health_output=health_output)
     return app

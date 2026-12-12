@@ -99,6 +99,8 @@ docker build --tag "joinpal-local-st56:$st56Commit" $st56Context
 
 `/api/state` 的 `snapshot_queries` 另記錄程式呼叫位置、SQL 指紋、執行秒數與列數，不含 SQL 原文或參數。`connection_holds` 由 SQLAlchemy checkout／checkin 計時，分開標記 `sweep` 和快照階段。連線取得時間原值仍含排隊、連線建立或 pre-ping 等成本。
 
+診斷模式另以同一個 `request_id` 串接 `http.jsonl` 的健康監控樣本與 `app-health.jsonl`，逐步記錄 App 接收、連線取得、`SELECT 1` 和回應。App 每完成一步就寫入紀錄，便於判讀客戶端逾時後仍在處理的請求。
+
 若要比對閒置連線關閉的影響，可在相同診斷指令加 `--diagnose-keep-alive 15`，只覆寫本輪本機 FastAPI 的 Uvicorn 閒置秒數。診斷過程的單筆 HTTP 觀測上限仍為 10 秒。
 
 ## SYS-01 雲端部署驗收

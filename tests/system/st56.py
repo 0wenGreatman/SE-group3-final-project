@@ -80,6 +80,13 @@ class Load:
         self.stop_window = None
         self.last_probe_error = False
 
+    def request_trace(self):
+        if not self.diagnose:
+            return {}, None
+        self.sequence += 1
+        return (dict(request_id=self.sequence, sent_utc=time.time()),
+                {"X-JoinPal-ST56-Trace": str(self.sequence)})
+
     def record(self, row):
         self.rows.append(row)
         self.fixture.samples.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -153,11 +160,7 @@ class Scenario(HttpUser):
         began, code, data = time.monotonic(), None, {}
         outcome = "Timeout"
         name = f"{self.role}:{op}"
-        trace, headers = {}, None
-        if self.load.diagnose:
-            self.load.sequence += 1
-            trace = dict(request_id=self.load.sequence, sent_utc=time.time())
-            headers = {"X-JoinPal-ST56-Trace": str(self.load.sequence)}
+        trace, headers = self.load.request_trace()
         try:
             with gevent.Timeout(10):
                 with self.client.request(method, path, json=payload, headers=headers, timeout=10, allow_redirects=False,
@@ -328,13 +331,22 @@ def health_watch(load):
     with requests.Session() as client:
         client.trust_env = False
         while load.phase in {"warmup", "ramp", "steady"}:
+            began, code = time.monotonic(), None
+            phase = load.phase
+            trace, headers = load.request_trace()
             try:
                 with gevent.Timeout(3):
-                    healthy = client.get(load.fixture.origin + "/api/health", timeout=3).status_code == 200
-            except (requests.RequestException, gevent.Timeout):
-                healthy = False
-            load.record(dict(phase="monitor", operation="health", finished=time.monotonic(),
-                             outcome="ok" if healthy else "unreachable"))
+                    code = client.get(load.fixture.origin + "/api/health", headers=headers, timeout=3).status_code
+            except (requests.RequestException, gevent.Timeout) as error:
+                if trace:
+                    trace["transport_errors"] = transport_errors(error)
+            healthy = code == 200
+            finished = time.monotonic()
+            if trace:
+                trace.update(sent=began, finished_utc=time.time(), load_phase=phase,
+                             http=code, latency=finished - began)
+            load.record(dict(phase="monitor", operation="health", finished=finished,
+                             outcome="ok" if healthy else "unreachable", **trace))
             if not healthy and load.last_probe_error and load.phase in {"ramp", "steady"}:
                 load.fail("service_unreachable")
             load.last_probe_error = not healthy

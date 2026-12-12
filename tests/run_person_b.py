@@ -100,6 +100,8 @@ def stress(run, args, docker, env):
         if args.diagnose and (run.logs / "environment.json").is_file():
             run.run("擷取 App 請求時間線", [*docker, "cp", f"{container}:/tmp/st56-app-http.jsonl",
                                      str(run.logs / "app-http.jsonl")], env=env)
+            run.run("擷取 App 健康探測時間線", [*docker, "cp", f"{container}:/tmp/st56-app-health.jsonl",
+                                       str(run.logs / "app-health.jsonl")], env=env)
         run.run("FastAPI 日誌", [*docker, "logs", container], env=env)
         run.run("清理本輪 FastAPI 容器", [*docker, "rm", "-f", container],
                 env=env, accept_missing_container=True)
