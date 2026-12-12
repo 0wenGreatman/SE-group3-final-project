@@ -65,16 +65,16 @@ class Fixture:
         with self.db.engine.connect() as conn:
             return [dict(row) for row in conn.execute(text(query), values).mappings()]
 
-    def users(self, amount):
+    def users(self, amount, email_domain="joinpal.test"):
         table = self.db.table("user")
         ids = [uid() for _ in range(amount)]
         with self.db.engine.begin() as conn:
             conn.execute(table.insert(), [
-                dict(user_id=id_, email=f"{id_}@joinpal.test", real_name="QA Member",
+                dict(user_id=id_, email=f"{id_}@{email_domain}", real_name="QA Member",
                      display_name=f"QA {id_[:8]}", gender="OTHER", birth_date=date(2000, 1, 1),
                      email_verified_at=self.at, password_hash=self.password_hash) for id_ in ids
             ])
-            return [User(id_, f"{id_}@joinpal.test", self.service.session(conn, id_)) for id_ in ids]
+            return [User(id_, f"{id_}@{email_domain}", self.service.session(conn, id_)) for id_ in ids]
 
     def event_row(self, owner, title, capacity, mode="AUTO", start=None):
         start = (start or self.at + timedelta(days=3)).replace(second=0)
