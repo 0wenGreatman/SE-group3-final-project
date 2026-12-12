@@ -6,5 +6,5 @@
 
 | 隔離服務 | 最大執行個體 | 正式輪狀態 |
 | --- | ---: | --- |
-| `joinpal-final-qa-pf-scale2` | 2 | 執行中 |
-| `joinpal-final-qa-pf-scale4` | 4 | 依序等待兩台輪結束 |
+| `joinpal-final-qa-pf-scale2` | 2 | PF-01、PF-02 均 `FAIL`。60,000 筆查詢全數送出，0 筆在客戶端完成；56,220 筆 429。 [基準輪](JoinPal-PF-01-02-local-20261212-230727-7895e5.md) |
+| `joinpal-final-qa-pf-scale4` | 4 | 執行中 |
