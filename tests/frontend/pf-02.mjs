@@ -12,7 +12,7 @@ function validate(config) {
   const url = new URL(config.origin);
   const { events, pilot, runId, revision, clock } = config;
   if (url.origin !== config.origin ||
-      !(url.protocol === "https:" || (pilot && url.protocol === "http:" && url.hostname === "127.0.0.1"))) {
+      !(url.protocol === "https:" || ((pilot || config.coordinated) && url.protocol === "http:" && url.hostname === "127.0.0.1"))) {
     throw new Error("PF-02 requires the fixed HTTPS revision origin (loopback for the pilot).");
   }
   if (!runId || !revision || !clock || !Array.isArray(events) ||
@@ -40,7 +40,7 @@ function session(origin, token) {
     secure: origin.startsWith("https:"), sameSite: "Lax" };
 }
 
-async function prepare(browser, origin, event, gatewayToken) {
+async function prepare(browser, origin, event, gatewayToken, staticAssets) {
   const context = await browser.newContext({ baseURL: origin });
   let stage = "navigation";
   try {
@@ -48,11 +48,28 @@ async function prepare(browser, origin, event, gatewayToken) {
     if (gatewayToken) {
       // Authenticate only same-origin requests. Do not forward the IAM token across redirects.
       await context.route("**/*", async (route) => {
-        if (new URL(route.request().url()).origin !== origin) {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) {
           await route.abort();
           return;
         }
         try {
+          if (url.pathname.startsWith("/assets/") && route.request().method() === "GET") {
+            if (!staticAssets.has(url.href)) {
+              const download = route.fetch({
+                headers: { Authorization: `Bearer ${gatewayToken}` }, maxRedirects: 0,
+              }).then(async (response) => {
+                if (!response.ok()) throw new Error("Static asset was unavailable.");
+                return { contentType: response.headers()["content-type"], body: await response.body() };
+              }).catch((error) => {
+                staticAssets.delete(url.href);
+                throw error;
+              });
+              staticAssets.set(url.href, download);
+            }
+            await route.fulfill(await staticAssets.get(url.href));
+            return;
+          }
           const response = await route.fetch({
             headers: { ...await route.request().allHeaders(), Authorization: `Bearer ${gatewayToken}` },
             maxRedirects: 0,
@@ -145,9 +162,10 @@ async function run(config, output) {
   const operator = await browser.newContext();
   try {
     const targets = [];
+    const staticAssets = new Map();
     for (let offset = 0; offset < config.events.length; offset += 5) {
       targets.push(...await Promise.all(
-        config.events.slice(offset, offset + 5).map((event) => prepare(browser, config.origin, event, gatewayToken)),
+        config.events.slice(offset, offset + 5).map((event) => prepare(browser, config.origin, event, gatewayToken, staticAssets)),
       ));
     }
     const health = await operator.request.get(config.origin + "/api/health", {
@@ -156,12 +174,17 @@ async function run(config, output) {
       timeout: 20_000,
     });
     if (!health.ok() || (await health.json()).database !== "mysql") throw new Error("Operator health check failed.");
-    const start = config.pilot ? Date.now() + 500 : Date.parse(config.windowStart);
-    const end = config.pilot ? start + 25_000 : Date.parse(config.windowEnd);
+    const start = config.pilot ? Date.now() + 500
+      : config.coordinated ? Date.now() + 80_000 : Date.parse(config.windowStart);
+    const end = config.pilot ? start + 25_000 : config.coordinated ? start + 300_000 : Date.parse(config.windowEnd);
     if (!Number.isFinite(start) || end - start !== (config.pilot ? 25_000 : 300_000)) {
       throw new Error("The official measurement window must match the 300-second PF-01 hold.");
     }
     const preparedAt = Date.now();
+    if (config.coordinated) {
+      console.log(JSON.stringify({ windowStart: start, windowEnd: end,
+        readyContexts: targets.filter((item) => !item.setupFailure).length }));
+    }
     const samples = await Promise.all(config.events.map(async (event, index) => {
       const scheduledAt = start + (config.pilot ? index * 3500 : index * 4800);
       if (!config.pilot && preparedAt >= start) {

@@ -2,9 +2,11 @@
 
 import argparse
 import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -16,6 +18,7 @@ from sqlalchemy.engine import make_url
 from person_a import st02, st03
 from person_b import Fixture, st01
 from pf02_pilot import pilot
+from st04 import st04
 from sys04_cloud import DATABASE, PROJECT, REGION, SOURCE, cloud, instance, utc
 from run_local import Run
 from google.cloud.sql.connector import Connector
@@ -27,9 +30,15 @@ from app.service import Service, hasher
 
 
 class CloudFixture(Fixture):
-    def __init__(self, run):
+    def __init__(self, run, performance_run=None):
         instance(SOURCE)
         service_name = "joinpal-final-qa"
+        database = DATABASE
+        if performance_run is not None:
+            if not re.fullmatch(r"[a-z][a-z0-9]{0,10}", performance_run):
+                raise ValueError("Invalid isolated performance run identifier.")
+            service_name += f"-pf-{performance_run}"
+            database = f"joinpal_pf_{performance_run}"
         service = json.loads(cloud("run", "services", "describe", service_name, f"--region={REGION}", "--format=json"))
         project_number = cloud("projects", "describe", PROJECT, "--format=value(projectNumber)")
         if not project_number.isdecimal():
@@ -54,8 +63,8 @@ class CloudFixture(Fixture):
                           headers={"Authorization": self.authorization}) as client:
             if client.get("/api/health").json() != {"status": "ok", "database": "mysql"}:
                 raise ValueError("The isolated revision is not healthy.")
-        secret = make_url(cloud("secrets", "versions", "access", "latest", "--secret=joinpal-final-qa-db-url"))
-        if secret.database != DATABASE or secret.query.get("unix_socket") != f"/cloudsql/{expected}":
+        secret = make_url(cloud("secrets", "versions", "access", "latest", f"--secret={service_name}-db-url"))
+        if secret.database != database or secret.query.get("unix_socket") != f"/cloudsql/{expected}":
             raise ValueError("The fixture database secret does not match the isolated instance.")
         token = cloud("auth", "print-access-token")
         expiry = utc().replace(tzinfo=None) + timedelta(minutes=35)
@@ -66,7 +75,7 @@ class CloudFixture(Fixture):
             @event.listens_for(self.db.engine, "do_connect")
             def connect(dialect, record, args, parameters):
                 return self.connector.connect(expected, "pymysql", user=secret.username,
-                                              password=secret.password, db=DATABASE)
+                                              password=secret.password, db=database)
 
             self.db.reflect()
             self.service = Service(self.db, settings)
@@ -83,6 +92,27 @@ class CloudFixture(Fixture):
         client.headers["Authorization"] = self.authorization
         return client
 
+    @asynccontextmanager
+    async def registration_clients(self, size, timeout):
+        # Keep each HTTP/2 connection well below Cloud Run's 100-stream limit.
+        shard_size = 25
+        async with AsyncExitStack() as stack:
+            shards = [
+                await stack.enter_async_context(httpx.AsyncClient(
+                    base_url=self.origin, http2=True, timeout=timeout, trust_env=False,
+                    limits=httpx.Limits(max_connections=1, max_keepalive_connections=1, keepalive_expiry=45),
+                    headers={"Authorization": self.authorization, "X-JoinPal-Request": "1", "Origin": self.origin},
+                ))
+                for _ in range((size + shard_size - 1) // shard_size)
+            ]
+            for offset in range(0, len(shards), 5):
+                responses = await asyncio.gather(*(client.get("/api/health") for client in shards[offset:offset + 5]))
+                if any(response.status_code != 200 or response.http_version != "HTTP/2" for response in responses):
+                    raise RuntimeError("Preflight could not establish the verified HTTP/2 connections.")
+            self.write("transport.json", {"protocol": "HTTP/2", "warm_connections": len(shards),
+                                          "registrations_per_connection": shard_size})
+            yield [shards[index // shard_size] for index in range(size)], shards[0]
+
     def close(self):
         try:
             super().close()
@@ -93,7 +123,7 @@ class CloudFixture(Fixture):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["ST-01", "ST-02", "ST-03", "PF-02-PILOT"])
+    parser.add_argument("case", choices=["ST-01", "ST-02", "ST-03", "ST-04", "PF-02-PILOT"])
     parser.add_argument("--pilot", action="store_true", help="Run the 20-member ST-01 pilot")
     parser.add_argument("--warm", action="store_true", help="Temporarily warm two instances on the same ST-01 revision")
     args = parser.parse_args()
@@ -124,6 +154,9 @@ def main():
             clock = dict(monotonic=time.monotonic(), utc=utc().isoformat())
             if args.case == "ST-01":
                 results = {"mass-registration": asyncio.run(st01(fixture, args.pilot, lock_start=True))}
+            elif args.case == "ST-04":
+                fixture.live_clock = True
+                results = {"concurrency-and-boundaries": asyncio.run(st04(fixture, False))}
             else:
                 results = asyncio.run({"ST-02": st02, "ST-03": st03}[args.case](fixture))
             passed = all(all(result["checks"].values()) for result in results.values())

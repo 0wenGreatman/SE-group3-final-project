@@ -94,6 +94,21 @@ python tests/system/st_cloud.py ST-01
 python tests/system/st_cloud.py ST-02
 python tests/system/st_cloud.py ST-03
 python tests/system/st_cloud.py PF-02-PILOT
+python tests/system/st_cloud.py ST-04
+```
+
+ST-01 雲端千人輪次使用預先建立的 HTTP/2 連線。請先在驗收虛擬環境安裝 `httpx[http2]`。通過輪次的修訂版每容器併發上限是 512。
+
+```powershell
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Deploy -PerformanceRun pfa
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Smoke -PerformanceRun pfa
+python tests/system/pf_joint.py --performance-run pfa
+python tests/run_person_a.py PF-01-02
+
+# 已安裝 Locust 2.43.3 的驗收虛擬環境
+python tests/system/st_mixed.py --count 10
+python tests/system/st_mixed.py --count 100
+python tests/system/gcp_metrics.py <run_id> --service joinpal-final-qa
 
 # 一次性建立 SYS-04 的專用還原目的地與 runtime。
 pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage CreateSql -RestoreTarget

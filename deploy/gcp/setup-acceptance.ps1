@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Stage,
     [string]$Commit = 'b023d4af66afa147587c2d4071ce590cd1ffbf17',
-    [switch]$RestoreTarget
+    [switch]$RestoreTarget,
+    [ValidatePattern('^[a-z][a-z0-9]{0,10}$')]
+    [string]$PerformanceRun
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,12 +19,23 @@ $databaseUser = 'joinpal_qa_app'
 $runtimeName = 'joinpal-final-qa-run'
 $runtime = "$runtimeName@$project.iam.gserviceaccount.com"
 $secret = 'joinpal-final-qa-db-url'
+$containerConcurrency = 40
 if ($RestoreTarget) {
     $service = 'joinpal-final-qa-restore'
     $instance = 'joinpal-final-qa-restore-db'
     $runtimeName = 'joinpal-final-qa-restore-run'
     $runtime = "$runtimeName@$project.iam.gserviceaccount.com"
     $secret = 'joinpal-final-qa-restore-db-url'
+}
+if ($PerformanceRun) {
+    if ($RestoreTarget -or $Stage -notin @('Deploy', 'Smoke')) {
+        throw 'Performance runs use a separate schema on the existing acceptance instance.'
+    }
+    $service = "joinpal-final-qa-pf-$PerformanceRun"
+    $database = "joinpal_pf_$PerformanceRun"
+    $databaseUser = "joinpal_pf_$PerformanceRun"
+    $secret = "$service-db-url"
+    $containerConcurrency = 512
 }
 $connection = "${project}:${region}:${instance}"
 $mailpit = 'docker.io/axllent/mailpit@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68'
@@ -245,7 +258,7 @@ spec:
         run.googleapis.com/container-dependencies: '{"app":["mailpit"]}'
     spec:
       serviceAccountName: $runtime
-      containerConcurrency: 40
+      containerConcurrency: $containerConcurrency
       containers:
         - name: app
           image: $registryImage@$digest

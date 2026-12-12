@@ -37,7 +37,7 @@ def local(run, case, port):
         if not migrated:
             run.record(case, "BLOCKED", "遷移失敗")
             return
-        if case == "PF-02-PILOT":
+        if case in {"PF-02-PILOT", "PF-01-02"}:
             built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND, env)
             if not built:
                 run.record(case, "BLOCKED", "前端 build 失敗")
@@ -49,11 +49,12 @@ def local(run, case, port):
             if command is None:
                 run.record(case, "BLOCKED", "FastAPI 尚未就緒，見 fastapi.log")
                 return
-            driver = (["tests/system/pf02_pilot.py"] if case == "PF-02-PILOT"
-                      else ["tests/system/person_a.py", case])
+            drivers = {"PF-02-PILOT": ["tests/system/pf02_pilot.py"], "PF-01-02": ["tests/system/pf_joint.py"]}
+            driver = drivers.get(case, ["tests/system/person_a.py", case])
             completed = False
             try:
-                completed, _ = run.run(case, [sys.executable, *driver], env=env, timeout=180)
+                completed, _ = run.run(case, [sys.executable, *driver], env=env,
+                                       timeout=1200 if case == "PF-01-02" else 180)
             finally:
                 if case == "SYS-03" and not completed:
                     recover_fault_services(run, docker, env)
@@ -69,7 +70,7 @@ def local(run, case, port):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["ST-02", "ST-03", "SYS-03", "PF-02-PILOT"])
+    parser.add_argument("case", choices=["ST-02", "ST-03", "SYS-03", "PF-02-PILOT", "PF-01-02"])
     parser.add_argument("--port", type=int, default=15186)
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:

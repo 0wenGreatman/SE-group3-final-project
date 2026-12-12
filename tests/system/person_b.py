@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -103,6 +103,11 @@ class Fixture:
                                  limits=httpx.Limits(max_connections=connections, max_keepalive_connections=connections),
                                  headers={"X-JoinPal-Request": "1", "Origin": self.origin})
 
+    @asynccontextmanager
+    async def registration_clients(self, size, timeout):
+        async with self.client(size + 1, timeout) as client:
+            yield [client] * size, client
+
     async def request(self, client, label, method, path, *, user=None, payload=None, scheduled=None,
                       timeout=60, validate=lambda code, body: 200 <= code < 300):
         if scheduled is not None:
@@ -172,7 +177,7 @@ async def st01(fixture, pilot, *, lock_start=False):
     before = fixture.event_evidence(event)
     clock = dict(monotonic=time.monotonic(), utc=datetime.now(timezone.utc).isoformat())
     timeout = 60
-    async with fixture.client(size + 1, timeout) as client:
+    async with fixture.registration_clients(size, timeout) as (clients, owner_client):
         gate = fixture.db.engine.begin() if lock_start else nullcontext()
         with gate as connection:
             if connection is not None:
@@ -182,12 +187,12 @@ async def st01(fixture, pilot, *, lock_start=False):
                 fixture.request(client, "apply", "POST", f"/api/events/{event}/registrations", user=user,
                                 scheduled=start, validate=lambda code, body: code == 201 and
                                 body.get("status") in {"APPROVED", "WAITLISTED"} and bool(body.get("id")))
-                for user in users
+                for client, user in zip(clients, users, strict=True)
             ))
             if connection is not None:
                 await asyncio.sleep(2 if pilot else 6)
         samples = await pending
-        _, snapshot = await fixture.request(client, "host_ranks", "GET", "/api/state", user=owner)
+        _, snapshot = await fixture.request(owner_client, "host_ranks", "GET", "/api/state", user=owner)
     after = fixture.event_evidence(event)
     results = [sample for sample, _ in samples]
     db_rows = after["registrations"]
