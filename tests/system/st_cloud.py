@@ -41,6 +41,7 @@ class CloudFixture(Fixture):
         expected = f"{PROJECT}:{REGION}:{SOURCE}"
         traffic = [item for item in service["status"]["traffic"] if item.get("percent", 0) > 0]
         self.revision = service["status"]["latestReadyRevisionName"]
+        self.minimum = service["metadata"].get("annotations", {}).get("run.googleapis.com/minScale", "default")
         app, = [container for container in cloud_template["spec"]["containers"] if container["name"] == "app"]
         configured = {value["name"]: value.get("value") for value in app["env"]}
         if (cloud_template["metadata"]["annotations"]["run.googleapis.com/cloudsql-instances"] != expected
@@ -94,13 +95,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=["ST-01", "ST-02", "ST-03", "PF-02-PILOT"])
     parser.add_argument("--pilot", action="store_true", help="Run the 20-member ST-01 pilot")
+    parser.add_argument("--warm", action="store_true", help="Temporarily warm two instances on the same ST-01 revision")
     args = parser.parse_args()
-    if args.pilot and args.case != "ST-01":
-        parser.error("--pilot applies only to ST-01")
-    run = Run(f"{args.case}-CLOUD", f"JoinPal {args.case} 隔離雲端複測（測試計畫 v1.4）")
+    if (args.pilot or args.warm) and args.case != "ST-01":
+        parser.error("--pilot and --warm apply only to ST-01")
+    qualifier = " 預跑" if args.pilot else " 預熱複測" if args.warm else ""
+    run = Run(f"{args.case}-CLOUD", f"JoinPal {args.case} 隔離雲端複測{qualifier}（測試計畫 v1.4）")
     fixture = None
+    warm_setup = None
     try:
         fixture = CloudFixture(run)
+        if args.warm:
+            warm_setup = ["gcloud.cmd" if sys.platform == "win32" else "gcloud", "run", "services", "update",
+                          "joinpal-final-qa", f"--project={PROJECT}", f"--region={REGION}", "--quiet"]
+            ready, _ = run.run("預熱兩個隔離 Cloud Run 執行個體", [*warm_setup, "--min=2"], timeout=120)
+            if not ready:
+                raise RuntimeError("Cloud Run prewarming could not be configured.")
+            time.sleep(25)
+            revision = cloud("run", "services", "describe", "joinpal-final-qa", f"--region={REGION}",
+                             "--format=value(status.latestReadyRevisionName)")
+            if revision != fixture.revision:
+                raise ValueError("The acceptance revision changed during prewarming.")
         if args.case == "PF-02-PILOT":
             env = {**os.environ, "JOINPAL_PF02_ID_TOKEN": fixture.authorization.removeprefix("Bearer ")}
             passed = pilot(fixture, fixture.revision, env) == 0
@@ -108,13 +123,14 @@ def main():
         else:
             clock = dict(monotonic=time.monotonic(), utc=utc().isoformat())
             if args.case == "ST-01":
-                results = {"mass-registration": asyncio.run(st01(fixture, args.pilot))}
+                results = {"mass-registration": asyncio.run(st01(fixture, args.pilot, lock_start=True))}
             else:
                 results = asyncio.run({"ST-02": st02, "ST-03": st03}[args.case](fixture))
             passed = all(all(result["checks"].values()) for result in results.values())
             fixture.write("result.json", dict(run_id=run.run_id, case=args.case, clock=clock,
                                               origin=fixture.origin, revision=fixture.revision,
-                                              instance=SOURCE, scenarios=results, passed=passed))
+                                              instance=SOURCE, warm_instances=2 if args.warm else None,
+                                              scenarios=results, passed=passed))
             count = len(results)
         run.record(args.case, "PASS" if passed else "FAIL", f"{count} 子案例，修訂版 {fixture.revision}")
     except KeyboardInterrupt:
@@ -122,11 +138,14 @@ def main():
     except Exception as error:
         run.record(args.case, "BLOCKED", f"隔離雲端測試未完成（{type(error).__name__}）")
     finally:
+        if warm_setup is not None:
+            run.run("恢復隔離 Cloud Run 原本的最低執行個體設定",
+                    [*warm_setup, f"--min={fixture.minimum}"], timeout=120)
         if fixture:
             fixture.close()
         status = run.write_report()
         with run.report.open("a", encoding="utf-8") as report:
-            suffix = " --pilot" if args.pilot else ""
+            suffix = (" --pilot" if args.pilot else "") + (" --warm" if args.warm else "")
             report.write(f"\n- 重跑指令 `python tests/system/st_cloud.py {args.case}{suffix}`。\n")
             for path in sorted(run.logs.iterdir()):
                 if path.suffix in {".json", ".jsonl", ".png"}:
