@@ -171,8 +171,12 @@ def stress(run, args, docker, env):
                 "SMTP_HOST", "SMTP_PORT", "SMTP_STARTTLS", "SMTP_FROM"]
     for key in settings:
         start.extend(["-e", key])
+    if args.diagnose:
+        start.extend(["-e", "JOINPAL_ST56_DIAGNOSE=1"])
     start += [image, "uvicorn", "st56_pool:make_app", "--factory", "--host", "0.0.0.0",
               "--port", "8080", "--workers", "1", "--no-access-log", "--no-proxy-headers"]
+    if args.diagnose_keep_alive is not None:
+        start.extend(["--timeout-keep-alive", str(args.diagnose_keep_alive)])
     app_env = {**env, "DATABASE_URL": env["DATABASE_URL"].replace("127.0.0.1:13307", "mysql:3306"),
                "SMTP_HOST": "mailpit", "SMTP_PORT": "1025"}
     if not run.run("部署映像可用", [*docker, "image", "inspect", "--format", "{{.Id}}", image],
@@ -198,10 +202,17 @@ def stress(run, args, docker, env):
         cmd = [sys.executable, "tests/system/st56.py", "--users", str(args.users), "--round", str(args.round)]
         if args.pilot:
             cmd.append("--pilot")
+        if args.diagnose:
+            cmd.append("--diagnose")
         run.run("ST-05 負載與 ST-06 恢復探測", cmd, timeout=820,
                 env={**env, "JOINPAL_B_APP_CONTAINER": container},
                 block_on="ST56 fixture unavailable")
     finally:
+        if args.diagnose and (run.logs / "environment.json").is_file():
+            run.run("擷取 App 請求時間線", [*docker, "cp", f"{container}:/tmp/st56-app-http.jsonl",
+                                     str(run.logs / "app-http.jsonl")], env=env)
+            run.run("擷取 App 健康探測時間線", [*docker, "cp", f"{container}:/tmp/st56-app-health.jsonl",
+                                       str(run.logs / "app-health.jsonl")], env=env)
         run.run("FastAPI 日誌", [*docker, "logs", container], env=env)
         run.run("清理本輪 FastAPI 容器", [*docker, "rm", "-f", container],
                 env=env, accept_missing_container=True)
@@ -261,6 +272,9 @@ def main():
     parser.add_argument("case", choices=["SMOKE-LOCAL", "ST-01", "ST-04", "ST-05"])
     parser.add_argument("--port", type=int, default=15185)
     parser.add_argument("--pilot", action="store_true", help="短輪次預跑，不作正式判定")
+    parser.add_argument("--diagnose", action="store_true", help="另存 ST-05 本機診斷時間線")
+    parser.add_argument("--diagnose-keep-alive", type=int, metavar="SECONDS",
+                        help="本機診斷時覆寫 Uvicorn keep-alive 閒置秒數")
     parser.add_argument("--users", choices=(100, 200, 300, 400, 500, 1000), type=int, default=100)
     parser.add_argument("--round", choices=(1, 2, 3), type=int, default=1)
     parser.add_argument("--workers", type=int, default=1, choices=range(1, 17), metavar="1-16",
@@ -268,6 +282,10 @@ def main():
     args = parser.parse_args()
     if args.case == "ST-05" and args.workers > 1:
         parser.error("ST-05 的 FastAPI 容器固定以 1 個程序執行，不使用 --workers")
+    if args.diagnose and args.case != "ST-05":
+        parser.error("--diagnose is available only for ST-05")
+    if args.diagnose_keep_alive is not None and (not args.diagnose or args.diagnose_keep_alive < 1):
+        parser.error("--diagnose-keep-alive requires --diagnose and a positive timeout")
     run = Run(args.case, f"JoinPal {args.case} 人員 B 執行報告")
     run.extra = []
     try:
@@ -283,12 +301,17 @@ def main():
                  for item in sorted(run.logs.iterdir()) if item.suffix in {".json", ".jsonl", ".csv"}]
         with run.report.open("a", encoding="utf-8") as report:
             report.write("\n## 驗收依據與取證\n\n")
+            keep_alive = (f" --diagnose-keep-alive {args.diagnose_keep_alive}"
+                          if args.diagnose_keep_alive is not None else "")
             report.write(f"- 測試計畫 v1.4（2026-12-09），本機工作區基線。\n"
                          f"- 入口 `python {entry.as_posix()} {args.case} --port {args.port}"
                          f"{f' --users {args.users} --round {args.round}' if args.case == 'ST-05' else ''}"
-                         f"{' --pilot' if args.pilot else ''}{f' --workers {args.workers}' if args.workers > 1 else ''}`。\n")
+                         f"{' --pilot' if args.pilot else ''}{' --diagnose' if args.diagnose else ''}{keep_alive}"
+                         f"{f' --workers {args.workers}' if args.workers > 1 else ''}`。\n")
             if args.pilot or args.case == "SMOKE-LOCAL":
                 report.write("- 本報告記錄預跑。正式結果依計畫環境及門檻判定。\n")
+            if args.diagnose:
+                report.write("- 本報告另存診斷時間線，診斷輪用於定位瓶頸。\n")
             report.write("\n".join(run.extra + files) + "\n")
             result = run.logs / "result.json"
             if result.is_file():

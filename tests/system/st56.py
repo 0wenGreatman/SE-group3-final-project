@@ -47,17 +47,45 @@ def short_digest(data):
     return {key: data[key] for key in ("id", "status", "checkedAt") if key in data}
 
 
+def transport_errors(error):
+    """Capture exception types and OS codes without logging request or exception text."""
+    pending, seen, details = deque([error]), set(), []
+    while pending:
+        item = pending.popleft()
+        if not isinstance(item, BaseException) or id(item) in seen:
+            continue
+        seen.add(id(item))
+        row = {"type": type(item).__name__}
+        for key in ("errno", "winerror"):
+            code = getattr(item, key, None)
+            if isinstance(code, int):
+                row[key] = code
+        details.append(row)
+        pending.extend((item.__cause__, item.__context__, getattr(item, "reason", None), *item.args))
+    return details
+
+
 class Load:
-    def __init__(self, fixture, actors, pilot):
+    def __init__(self, fixture, actors, pilot, diagnose):
         self.fixture = fixture
         self.available = {role: deque(group) for role, group in actors.items()}
         self.pilot = pilot
+        self.diagnose = diagnose
+        self.sequence = 0
         self.phase = "warmup"
         self.rows = []
         self.timeline = []
         self.recent = deque()
         self.stop_reason = None
+        self.stop_window = None
         self.last_probe_error = False
+
+    def request_trace(self):
+        if not self.diagnose:
+            return {}, None
+        self.sequence += 1
+        return (dict(request_id=self.sequence, sent_utc=time.time()),
+                {"X-JoinPal-ST56-Trace": str(self.sequence)})
 
     def record(self, row):
         self.rows.append(row)
@@ -72,8 +100,12 @@ class Load:
     def check_recent(self, now):
         while self.recent and self.recent[0]["finished"] <= now - 30:
             self.recent.popleft()
-        if len(self.recent) >= 100 and sum(row["outcome"] != "ok" for row in self.recent) / len(self.recent) >= .05:
-            self.fail("rolling_30s_fail_rate_at_least_5_percent")
+        requests = len(self.recent)
+        if requests >= 100:
+            failures = sum(row["outcome"] != "ok" for row in self.recent)
+            if failures / requests >= .05:
+                self.stop_window = dict(checked_at=now, seconds=30, requests=requests, failures=failures)
+                self.fail("rolling_30s_fail_rate_at_least_5_percent")
 
 
 class Scenario(HttpUser):
@@ -128,9 +160,10 @@ class Scenario(HttpUser):
         began, code, data = time.monotonic(), None, {}
         outcome = "Timeout"
         name = f"{self.role}:{op}"
+        trace, headers = self.load.request_trace()
         try:
             with gevent.Timeout(10):
-                with self.client.request(method, path, json=payload, timeout=10, allow_redirects=False,
+                with self.client.request(method, path, json=payload, headers=headers, timeout=10, allow_redirects=False,
                                          name=name, catch_response=True) as response:
                     code = response.status_code or None
                     if code in (200, 201):
@@ -143,17 +176,21 @@ class Scenario(HttpUser):
                         outcome = self.validate(op, target, code, data)
                     else:
                         outcome = f"http_{code}" if code is not None else type(response.error).__name__
+                        if trace and code is None:
+                            trace["transport_errors"] = transport_errors(response.error)
                     if outcome != "ok":
                         response.failure(outcome)
         except gevent.Timeout:
             self.environment.events.request.fire(request_type=method, name=name, response_time=10000,
                                                  response_length=0, exception=RuntimeError("Timeout"), context={})
         finished = time.monotonic()
+        if trace:
+            trace["finished_utc"] = time.time()
         self.load.record(dict(phase=phase, role=self.role, operation=op, account=self.actor.user.id,
                               method=method, path=path, sent=began, finished=finished, http=code,
                               latency=10 if outcome == "Timeout" or "Timeout" in outcome else finished - began,
                               outcome=outcome, target=asdict(target) if target else None,
-                              response=short_digest(data)))
+                              response=short_digest(data), **trace))
 
     def validate(self, op, target, code, data):
         user_id = self.actor.user.id
@@ -294,13 +331,24 @@ def health_watch(load):
     with requests.Session() as client:
         client.trust_env = False
         while load.phase in {"warmup", "ramp", "steady"}:
+            began, code = time.monotonic(), None
+            phase = load.phase
+            trace, headers = load.request_trace()
             try:
                 with gevent.Timeout(3):
-                    healthy = client.get(load.fixture.origin + "/api/health", timeout=3).status_code == 200
-            except (requests.RequestException, gevent.Timeout):
-                healthy = False
-            load.record(dict(phase="monitor", operation="health", finished=time.monotonic(),
-                             outcome="ok" if healthy else "unreachable"))
+                    response = client.get(load.fixture.origin + "/api/health", headers=headers,
+                                          timeout=3, allow_redirects=False)
+                    code = response.status_code
+            except (requests.RequestException, gevent.Timeout) as error:
+                if trace:
+                    trace["transport_errors"] = transport_errors(error)
+            healthy = code == 200
+            finished = time.monotonic()
+            if trace:
+                trace.update(sent=began, finished_utc=time.time(), load_phase=phase,
+                             http=code, latency=finished - began)
+            load.record(dict(phase="monitor", operation="health", finished=finished,
+                             outcome="ok" if healthy else "unreachable", **trace))
             if not healthy and load.last_probe_error and load.phase in {"ramp", "steady"}:
                 load.fail("service_unreachable")
             load.last_probe_error = not healthy
@@ -317,7 +365,7 @@ def metrics(series, duration):
                 successful_rps=(len(series) - failed) / duration if duration else 0)
 
 
-def run(fixture, count, round_number, pilot):
+def run(fixture, count, round_number, pilot, diagnose):
     seed_number = 20261212
     actors, probes, password, event_id, seeded, baseline = seed(fixture, count, seed_number)
     if baseline["verified_sessions"] != count + len(probes):
@@ -334,7 +382,7 @@ def run(fixture, count, round_number, pilot):
         containers=docker("inspect", "--format", "{{.Name}} {{.Image}} {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}", app, mysql).splitlines(),
         monotonic=time.monotonic(), utc=datetime.now(timezone.utc).isoformat()))
     fixture.write("seed.json", baseline)
-    load = Load(fixture, actors, pilot)
+    load = Load(fixture, actors, pilot, diagnose)
     env = Environment(user_classes=[Member, Host], host=fixture.origin, stop_timeout=11)
     env.st56 = load
     runner = env.create_local_runner()
@@ -422,9 +470,10 @@ def run(fixture, count, round_number, pilot):
     stable = (not load.stop_reason and not setup_invalid and achieved and duration >= steady_seconds
               and all(row["requests"] and row["p95_seconds"] <= 3 for row in tasks.values())
               and total["failure_rate"] is not None and total["failure_rate"] < .05 and invariant)
-    return dict(case="ST-05/06", pilot=pilot, users=count, round=round_number, actual_roles=roles,
+    return dict(case="ST-05/06", pilot=pilot, diagnose=diagnose, users=count, round=round_number, actual_roles=roles,
                 disposition="stable" if stable else "invalid" if setup_invalid else "unstable",
-                stop_reason=load.stop_reason, start=start, steady_start=steady_start, stopped=stopped,
+                stop_reason=load.stop_reason, stop_window=load.stop_window,
+                start=start, steady_start=steady_start, stopped=stopped,
                 warmup_seconds=warm_seconds, ramp_seconds=ramp_seconds,
                 requested_seconds=steady_seconds, observed_seconds=round(duration, 3), steady=total, operations=tasks,
                 phase_outcomes=dict(Counter(f"{row['phase']}/{row['outcome']}" for row in load.rows)),
@@ -439,10 +488,11 @@ def main():
     parser.add_argument("--users", type=int, choices=(100, 200, 300, 400, 500, 1000), required=True)
     parser.add_argument("--round", type=int, choices=(1, 2, 3), required=True)
     parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--diagnose", action="store_true")
     args = parser.parse_args()
     fixture = Fixture()
     try:
-        result = run(fixture, 10 if args.pilot else args.users, args.round, args.pilot)
+        result = run(fixture, 10 if args.pilot else args.users, args.round, args.pilot, args.diagnose)
         fixture.write("result.json", result)
         if result["disposition"] == "invalid":
             print("ST56 fixture unavailable")
