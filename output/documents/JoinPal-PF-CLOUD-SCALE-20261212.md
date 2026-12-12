@@ -1,10 +1,15 @@
 # JoinPal PF-01／02 隔離雲端擴容對照
 
-依測試計畫 v1.4，兩輪均使用應用程式基線 `b023d4af66afa147587c2d4071ce590cd1ffbf17` 和相同映像 digest。每個執行個體維持 1 vCPU、512 MiB，併發上限 512。兩輪用等價的合成會員與活動資料，Schema 各自獨立，共用原隔離 Cloud SQL 執行個體。部署冒煙都通過。 [兩台設定](JoinPal-SMK-cloud-smoke-20261212-230503-49515b.md) · [四台設定](JoinPal-SMK-cloud-smoke-20261212-230652-32d7d5.md)
+依測試計畫 v1.4，兩輪均使用應用程式基線 `b023d4af66afa147587c2d4071ce590cd1ffbf17` 和相同映像 digest。每個執行個體的 App 容器維持 1 vCPU、512 MiB，併發上限 512。兩輪用等價的合成會員與活動資料，Schema 各自獨立，共用原隔離 Cloud SQL 執行個體。部署冒煙都通過。 [兩台設定](JoinPal-SMK-cloud-smoke-20261212-230503-49515b.md) · [四台設定](JoinPal-SMK-cloud-smoke-20261212-230652-32d7d5.md)
 
 在本機先用 Go 1.27.5 的獨立程序校驗固定發送節奏。Loopback 端點用 250 ms 固定延遲回傳 200 筆合成資料，30 秒 6,000／6,000 筆收到正確回應，逐秒均為 200 筆。這項校驗只檢查發送工具。正式輪次另用獨立 Playwright 程序執行 60 個 Chrome 工作階段。 [校驗結果](../test-runs/pf-arrival-calibration-20261212-230649/calibration.json)
 
 | 隔離服務 | 最大執行個體 | 正式輪狀態 |
 | --- | ---: | --- |
 | `joinpal-final-qa-pf-scale2` | 2 | PF-01、PF-02 均 `FAIL`。60,000 筆查詢全數送出，0 筆在客戶端完成；56,220 筆 429。 [基準輪](JoinPal-PF-01-02-local-20261212-230727-7895e5.md) |
-| `joinpal-final-qa-pf-scale4` | 4 | 執行中 |
+| `joinpal-final-qa-pf-scale4` | 4 | 60,000 筆查詢全數送出，0 筆在客戶端完成；52,207 筆 429。39 個瀏覽器就緒，為初跑診斷。 [4 台初跑](JoinPal-PF-01-02-local-20261212-231715-859488.md) |
+| `joinpal-final-qa-pf-scale4r` | 4 | 重新佈建，等待 60 個瀏覽器就緒才啟動。 |
+
+兩組設定的實際 active 數會隨流量變動。在取樣分鐘內，2 台設定觀察到 3～4 個 active，4 台初跑觀察到 4～8 個 active。Google Cloud 說明突波期間可短暫超過修訂版上限，因此本報告以設定值命名各輪，並保留實際觀測。 [Cloud Run 擴容文件](https://docs.cloud.google.com/run/docs/about-instance-autoscaling#exceeding_maximum_instances_due_to_traffic_spikes)
+
+兩輪的 Cloud Run 分段指標均顯示，HTTP 200 樣本在 App 容器內花費的時間遠大於在 Cloud Run 路由等待接手的時間。2 台設定的標記查詢，伺服器最終回 200 的延遲中位數為 271 秒。這批查詢在客戶端已達 10 秒逾時上限，未達 3 秒驗收線。Cloud SQL 全域連線數單點未達上限，既有資源未啟用逐查詢統計，App 邏輯、SQL 執行與連線池等待的耗時還無法分開。 [Cloud Monitoring 分段指標](https://docs.cloud.google.com/run/docs/troubleshooting#latency-spikes-and-slow-responses)
