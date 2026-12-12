@@ -8,13 +8,15 @@
 | --- | --- | --- |
 | AT-04 基線 | `PASS` | React／FastAPI／MySQL 真實堆疊 3/3 子案例。 [報告](JoinPal-AT-04-local-20261212-134307-d5d21a.md) |
 | SYS-02 Windows Chrome | `PASS` | Windows 11、Chrome 158.0.8127.108。AT-01～04 各三輪，12/12 流程、21/21 Playwright 子案例。 [報告與 trace 索引](JoinPal-SYS-02-DESKTOP-local-20261212-134433-bb60da.md) |
-| SYS-02 Windows Edge | `BLOCKED` | 原輪次 12 輪均因 Edge 未安裝阻塞。Playwright 已下載 Microsoft Edge，Windows 安裝記錄顯示 1925，須由有系統管理員權限的操作人員完成安裝。 |
-| SYS-02 Android／iPhone | `NOT_RUN` | 需各用實體相機 3 次、獨立簽到資料、可從手機瀏覽器存取的測試入口、去敏畫面及 DB 對帳。 |
+| SYS-02 Windows Edge | `PASS`（人工） | 使用者回報親自測試，12/12 輪通過。先前本機 Playwright 因 Edge 安裝權限阻塞的紀錄仍保留。 [原自動化紀錄](JoinPal-SYS-02-DESKTOP-local-20261212-134433-bb60da.md) |
+| SYS-02 Android／iPhone | `PASS`（實機人工） | 使用者回報親自以 Android、iPhone 實機測試，Android 3/3、iPhone 3/3 通過。 |
 | SYS-03 | `PASS` | MySQL 暫停期間讀寫均返回可辨識 HTTP 503，恢復後確認原交易保留，失敗寫入無殘留。Mailpit 單獨中斷後交易保留，Outbox 達上限的郵件不再投遞、一般郵件恢復後投遞一次。背景逾期、通知及稽核對帳成功。既有交易回滾、回應遺失及 Gmail／Outbox 套件 31 項通過。 [重跑](JoinPal-SYS-03-local-20261212-135312-c915a3.md) |
 | ST-02 | `PASS` | 同會員 20 筆皆在首筆回應前送出，1 筆核准、19 筆重複拒絕，舊歷史保留。最後一席其中 1 筆核准、另 1 筆候補，通知無重複。 [首輪](JoinPal-ST-02-local-20261212-134619-4405fe.md) · [補強後](JoinPal-ST-02-local-20261212-135026-9f7222.md) |
 | ST-03 | `PASS` | 10 筆併送產生 1 筆自助簽到及 9 筆 ALREADY，原時間相同。人工／自助競跑仍只有 1 筆，重複人工回 409，未核准與逾期不寫入。 [首輪](JoinPal-ST-03-local-20261212-134648-8bf264.md) · [補強後](JoinPal-ST-03-local-20261212-135100-cc415a.md) |
 | PF-02 低負載 | `PASS` | 初跑人工核准 1,362 ms，遞補發邀 2,364 ms。2/2 通知由正常輪詢出現在各自收件者 DOM，MySQL 對帳成功。起點採提交請求時間的保守上界。 [預跑](JoinPal-PF-02-PILOT-local-20261212-135219-57bc03.md) · [補強選擇器後重跑](JoinPal-PF-02-PILOT-local-20261212-141222-4f3e17.md) |
 | PF-01／02 本機聯跑 | `BLOCKED` | 60 個瀏覽器工作階段備妥，58／60 則在 5 秒內顯示，59／60 則有 MySQL 紀錄。負載器在維持期沒有驗得正式查詢送出，畫面結果僅為本機對照。 [量測報告](JoinPal-PF-01-02-local-20261212-223402-d03171.md) · [本機堆疊執行紀錄](JoinPal-PF-01-02-local-20261212-223340-0c9610.md) |
+
+SYS-02 人工結果於 2026-12-12 依使用者回報補登。人工各輪的裝置與瀏覽器版本、逐輪截圖或 trace、手機簽到的資料庫對帳未隨回報提供。
 
 SYS-03 首輪的測試帳號使用 Email 驗證器拒絕的 `.test` 網域，註冊回 422。另有 10 筆既有整合測試因 fixture 種子要求 `DEV_TOOLS=true` 而未進入測試本身。重跑改用 `example.com`，僅讓既有 pytest fixture 啟用示範資料，真 HTTP 故障演練仍保持 `DEV_TOOLS=false`。 [保留首輪報告](JoinPal-SYS-03-local-20261212-134830-10e176.md)
 
