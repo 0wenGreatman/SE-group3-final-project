@@ -1,10 +1,14 @@
-"""run_person_b.app_server stops uvicorn with all of its workers, so the next round can start on the same port."""
+"""run_person_b.app_server stops uvicorn with all of its workers, so the next round can start on the same port, and
+starts no round on a port that another service still holds."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -101,13 +105,12 @@ def test_every_worker_stops_and_the_next_round_gets_the_port(server):
     assert server.recorded == []
 
 
-@pytest.mark.skipif(os.name == "nt", reason="taskkill /t reaches the workers through a live supervisor only")
 def test_workers_are_stopped_after_their_supervisor_was_killed(server):
-    # What Popen.terminate() does on Windows: the supervisor ends at once and stops none of its workers.
+    # The supervisor ends at once and stops none of its workers. On Windows, os.kill is TerminateProcess.
     with run_person_b.app_server(server.run, server.env, server.port, workers=2) as command:
         assert command
         rows = started_workers(server.pids, 2)
-        os.kill(rows[0][1], signal.SIGKILL)
+        os.kill(rows[0][1], getattr(signal, "SIGKILL", signal.SIGTERM))
     assert still_alive([pid for pid, _ in rows]) == []
     assert not accepts(server.port)
     assert server.recorded == []
@@ -117,7 +120,7 @@ def test_a_port_still_served_after_stopping_blocks_the_round(server, monkeypatch
     stop, listening = run_person_b.stop_server, run_person_b.listening
     left = []
     monkeypatch.setattr(run_person_b, "stop_server", left.append)  # The server is left running.
-    monkeypatch.setattr(run_person_b, "listening", lambda port: listening(port, wait=0))
+    monkeypatch.setattr(run_person_b, "listening", lambda port, wait=5: listening(port, wait=0))
     try:
         with run_person_b.app_server(server.run, server.env, server.port) as command:
             assert command
@@ -125,3 +128,30 @@ def test_a_port_still_served_after_stopping_blocks_the_round(server, monkeypatch
     finally:
         for process in left:
             stop(process)
+
+
+class Health(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({"status": "ok", "database": "mysql"}).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def test_a_port_another_service_holds_blocks_the_round_before_it_starts(server):
+    # Say a round before left a service behind: it answers the health check this round waits for.
+    other = ThreadingHTTPServer(("127.0.0.1", server.port), Health)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        with run_person_b.app_server(server.run, server.env, server.port, workers=2) as command:
+            assert command is None
+        assert [row[:2] for row in server.recorded] == [("啟動 FastAPI", "BLOCKED")]
+        assert not server.pids.exists()  # No uvicorn of this round started.
+        assert accepts(server.port)  # The other service is left alone.
+    finally:
+        other.shutdown()
+        other.server_close()

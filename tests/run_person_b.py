@@ -16,20 +16,90 @@ from run_local import BACKEND, FRONTEND, NPM, ROOT, Run, local_docker, local_sta
 
 WINDOWS = os.name == "nt"
 
+if WINDOWS:
+    import ctypes
+
+    class JobLimits(ctypes.Structure):
+        """JOBOBJECT_EXTENDED_LIMIT_INFORMATION, its nested structures written out in place."""
+        _fields_ = [("per_process_time", ctypes.c_int64), ("per_job_time", ctypes.c_int64),
+                    ("flags", ctypes.c_uint32), ("min_working_set", ctypes.c_size_t),
+                    ("max_working_set", ctypes.c_size_t), ("active_process_limit", ctypes.c_uint32),
+                    ("affinity", ctypes.c_size_t), ("priority_class", ctypes.c_uint32),
+                    ("scheduling_class", ctypes.c_uint32), ("io_counters", ctypes.c_uint64 * 6),
+                    ("process_memory", ctypes.c_size_t), ("job_memory", ctypes.c_size_t),
+                    ("peak_process_memory", ctypes.c_size_t), ("peak_job_memory", ctypes.c_size_t)]
+
+    class JobAccounting(ctypes.Structure):
+        """JOBOBJECT_BASIC_ACCOUNTING_INFORMATION."""
+        _fields_ = [("times", ctypes.c_int64 * 4), ("page_faults", ctypes.c_uint32),
+                    ("total_processes", ctypes.c_uint32), ("active_processes", ctypes.c_uint32),
+                    ("terminated_processes", ctypes.c_uint32)]
+
+    JOB_ACCOUNTING, JOB_LIMITS, KILL_ON_JOB_CLOSE, CREATE_SUSPENDED = 1, 9, 0x2000, 0x4
+    KERNEL32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    NTDLL = ctypes.WinDLL("ntdll")
+    KERNEL32.CreateJobObjectW.restype = ctypes.c_void_p
+    KERNEL32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    KERNEL32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    KERNEL32.QueryInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32,
+                                                   ctypes.c_void_p]
+    KERNEL32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    KERNEL32.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    KERNEL32.CloseHandle.argtypes = [ctypes.c_void_p]
+    NTDLL.NtResumeProcess.argtypes = [ctypes.c_void_p]
+    NTDLL.NtResumeProcess.restype = ctypes.c_long
+
+    def win_check(ok):
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def start_server(command, env, log):
+    """Start uvicorn so that stop_server ends every worker, however the supervisor went."""
+    if not WINDOWS:
+        # The server leads its own process group, and its workers stay in it after the supervisor is gone.
+        return subprocess.Popen(command, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    # taskkill /t finds workers through a live supervisor only. A job holds every process started inside it, so the
+    # supervisor starts suspended and runs only once it is in the job: no worker can start outside. Closing the job's
+    # last handle ends them all, should the runner itself die.
+    job = KERNEL32.CreateJobObjectW(None, None)
+    win_check(job)
+    try:
+        limits = JobLimits(flags=KILL_ON_JOB_CLOSE)
+        win_check(KERNEL32.SetInformationJobObject(job, JOB_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)))
+        server = subprocess.Popen(command, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                  creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED)
+    except BaseException:
+        KERNEL32.CloseHandle(job)
+        raise
+    try:
+        win_check(KERNEL32.AssignProcessToJobObject(job, int(server._handle)))
+        if NTDLL.NtResumeProcess(int(server._handle)) < 0:
+            raise OSError("uvicorn could not be resumed")
+    except BaseException:
+        server.kill()
+        server.wait()
+        KERNEL32.CloseHandle(job)
+        raise
+    server.job = job
+    return server
+
 
 def stop_server(server):
-    """Stop uvicorn and every worker it started. On Windows, Popen.terminate() is TerminateProcess: it ends only the
-    supervisor and runs none of its handlers, so with --workers the workers keep serving on the port."""
+    """Stop uvicorn and every worker it started, also when the supervisor has already exited."""
     if WINDOWS:
-        with suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(["taskkill.exe", "/pid", str(server.pid), "/t", "/f"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
-        if server.poll() is None:
-            server.kill()
+        KERNEL32.TerminateJobObject(server.job, 1)
+        accounting, deadline = JobAccounting(), time.monotonic() + 15
+        while (KERNEL32.QueryInformationJobObject(server.job, JOB_ACCOUNTING, ctypes.byref(accounting),
+                                                  ctypes.sizeof(accounting), None)
+               and accounting.active_processes and time.monotonic() < deadline):
+            time.sleep(0.1)
+        KERNEL32.CloseHandle(server.job)
         server.wait()
         return
-    # The server leads its own process group. SIGTERM lets uvicorn stop its workers; SIGKILL then ends whatever is
-    # left in the group, workers included, even when the supervisor is already gone.
+    # SIGTERM lets uvicorn stop its workers; SIGKILL then ends whatever is left in the group, workers included, even
+    # when the supervisor is already gone.
     with suppress(ProcessLookupError):
         os.killpg(server.pid, signal.SIGTERM)
     with suppress(subprocess.TimeoutExpired):
@@ -58,9 +128,13 @@ def app_server(run, env, port, workers=1):
     factory = env.get("JOINPAL_B_FACTORY", "app.main:create_app")
     command = [sys.executable, "-m", "uvicorn", factory, "--factory",
                "--host", "127.0.0.1", "--port", str(port), "--no-access-log", "--workers", str(workers)]
+    if listening(port, wait=0):
+        # Whatever holds the port would pass the health check for this round, and the tests would run against it.
+        run.record("啟動 FastAPI", "BLOCKED", f"埠 {port} 已有其他程序在監聽，可能是上一輪留下的服務；本輪未啟動")
+        yield None
+        return
     with (run.logs / "fastapi.log").open("wb") as log:
-        group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
-        server = subprocess.Popen(command, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT, **group)
+        server = start_server(command, env, log)
         try:
             opener = build_opener(ProxyHandler({}))
             deadline = time.monotonic() + 30
@@ -74,6 +148,7 @@ def app_server(run, env, port, workers=1):
                     pass
                 time.sleep(0.25)
             else:
+                run.record("啟動 FastAPI", "BLOCKED", "未在 30 秒內通過健康檢查或已提前結束，見 fastapi.log")
                 yield None
                 return
             yield command
@@ -164,7 +239,7 @@ def local(run, args):
                 return
         with app_server(run, env, args.port, args.workers) as command:
             if command is None:
-                run.record(args.case, "BLOCKED", "FastAPI 尚未就緒，見 fastapi.log")
+                run.record(args.case, "BLOCKED", "FastAPI 未就緒，未執行測試")
                 return
             if args.case == "SMOKE-LOCAL":
                 env.pop("JOINPAL_SMOKE_ID_TOKEN", None)
