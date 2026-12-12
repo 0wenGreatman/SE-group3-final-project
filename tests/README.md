@@ -95,6 +95,12 @@ docker build --tag "joinpal-local-st56:$st56Commit" $st56Context
 
 報告連到 Locust 統計與完整歷史 CSV、HTTP 逐筆樣本、每輪使用者數、資源與 App 連線池、探測及 MySQL 對帳。HTTP 樣本的送出時點取自 Locust 將操作交給 HTTP client 的時間，連線失敗也計入。六類延遲取自 HTTP 樣本，關鍵寫入另做獨立資料庫對帳。
 
+本機出現連線錯誤或延遲超標時，可加 `--diagnose` 另跑診斷輪。用 `request_id` 將 `http.jsonl` 的送出時間及 socket 錯誤碼與 `app-http.jsonl` 的接收時間、連線池取得、SQL 執行、`sweep()`、快照讀取與回應時間對齊。樣本僅保留錯誤類別、數值與時間，診斷輪保留原門檻並與正式階級輪次分開記錄。
+
+`/api/state` 的 `snapshot_queries` 另記錄程式呼叫位置、SQL 指紋、執行秒數與列數，不含 SQL 原文或參數。`connection_holds` 由 SQLAlchemy checkout／checkin 計時，分開標記 `sweep` 和快照階段。連線取得時間原值仍含排隊、連線建立或 pre-ping 等成本。
+
+若要比對閒置連線關閉的影響，可在相同診斷指令加 `--diagnose-keep-alive 15`，只覆寫本輪本機 FastAPI 的 Uvicorn 閒置秒數。診斷過程的單筆 HTTP 觀測上限仍為 10 秒。
+
 ## SYS-01 雲端部署驗收
 
 在 `code/frontend` 執行 `npm.cmd ci` 與 `npx.cmd playwright install chromium`，再從 repo 根目錄執行。完整模式需要互動式終端機、可開啟瀏覽器的桌面、PowerShell 7、已登入的 Google Cloud CLI、測試站的 Cloud Run 服務網址，以及兩個尚未註冊且可收信的測試地址（可用同一個 Gmail 的兩個別名）。程式會建立兩個帳號與一筆標記為 SYS-01 的公開活動，並寄送驗收信件。
