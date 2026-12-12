@@ -32,7 +32,7 @@ class User:
 
 
 class Fixture:
-    def __init__(self):
+    def __init__(self, *, mysql_port=13307):
         self.origin = os.environ["FRONTEND_URL"]
         self.run_id = os.environ["JOINPAL_B_RUN"]
         self.output = Path(os.environ["JOINPAL_B_ARTIFACTS"])
@@ -41,7 +41,7 @@ class Fixture:
         if (settings.environment != "development" or settings.dev_tools
                 or self.origin != f"http://127.0.0.1:{self.origin.rsplit(':', 1)[-1]}"
                 or (url.drivername, url.host, url.port, url.database, url.username)
-                != ("mysql+pymysql", "127.0.0.1", 13307, "joinpal", "root")
+                != ("mysql+pymysql", "127.0.0.1", mysql_port, "joinpal", "root")
                 or url.query or not url.password or url.password != os.environ.get("MYSQL_ROOT_PASSWORD")):
             raise ValueError("This runner requires its disposable loopback stack")
         settings.validate()

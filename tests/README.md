@@ -60,6 +60,50 @@ npx.cmd playwright install chromium --only-shell
 
 `AT-09` 以獨立角色工作階段驗收下架後停權、恢復、提名回覆與獨立移轉。`AT-10` 驗收原主辦直接復開、移轉後獨立復開，以及原截止、提前截止、到期候補、復開判定、主辦資格和原訂結束時間邊界。
 
+## 人員 A 期末驗收
+
+從 repo 根目錄執行。SYS-02 使用 Windows 實際安裝的 Chrome 和 Edge。每種瀏覽器依序執行 AT-01～04，每條流程三輪，每輪重建 Compose 測試資料。原結果、去敏 trace 和重跑可用各自的 `run_id` 查閱。
+
+```powershell
+python tests/run_local.py --acceptance AT-04
+python tests/run_local.py --sys-02-desktop
+python tests/run_local.py --sys-02-desktop --sys-02-channel msedge
+python tests/run_person_a.py SYS-03
+python tests/run_person_a.py ST-02
+python tests/run_person_a.py ST-03
+python tests/run_person_a.py PF-02-PILOT
+```
+
+人員 A 的系統與競合 runner 使用 MySQL `13308`、SMTP `11026`、Mailpit `18026` 與 FastAPI `15186`，同一組埠一次執行一個案例。SYS-03 分開暫停 MySQL 與 Mailpit，並保留交易回滾、回應遺失、背景作業及 Outbox 的結果。ST-02／03 利用隔離 MySQL 的目標資料列同步放行，保留實際送出、重疊請求及獨立連線對帳。
+
+PF-02 本機預跑產生一筆人工核准與一筆候補遞補，計時起點為操作者送出請求，終點為 Playwright 觀測到通知出現在可見 DOM。一般版輸入由 PF-01 同一輪的資料準備流程透過標準輸入傳給 `node tests/frontend/pf-02.mjs output/test-runs/<run_id>`。提供 JSON 的 `origin`、`runId`、`revision`、`clock`、`windowStart`、`windowEnd` 和 `events`。起迄時間使用含時區的 ISO 8601，間隔 300 秒。各事件包含 `action`（`approval` 或 `offer`）、`eventId`、`title`、`registrationId`、`recipientId`、`recipientSession` 和 `hostSession`。每種動作各 30 筆，收件者、活動辨識標題及報名 ID 要可逐筆分辨。私有 Cloud Run 的 IAM 權杖由 `JOINPAL_PF02_ID_TOKEN` 注入。同一輪保留兩份報告與共用時間區間，程式輸出逐筆去敏時間、HTTP 結果及代表性畫面。測試工作階段憑證只經標準輸入送入程式。
+
+### 隔離 GCP 與 SYS-04
+
+期末驗收服務 `joinpal-final-qa` 位於 `project-663e79c1-6672-4984-baf / asia-east1`，使用獨立的 `joinpal-final-qa-db / joinpal_qa`、Secret Manager 資料庫 URL 與只能連到該執行個體的 runtime 身分。Cloud Run 採 IAM 驗證。Mailpit 在同一 Cloud Run instance 的 sidecar 接收測試郵件。資料庫每日備份排程為台北時間 04:00，設定保留 14 份。Cloud Run 最多 2 個 instances，資料庫採與公開站相同的 MySQL 8.0、單區 db-f1-micro，使用獨立 10 GiB SSD。正式效能以該輪實測結果為準。
+
+```powershell
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage CreateSql
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage PrepareRuntime
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Deploy
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Smoke
+
+# 使用與應用相同的虛擬環境並安裝雲端 SQL 連線器。
+python -m pip install "cloud-sql-python-connector[pymysql]"
+python tests/system/st_cloud.py ST-01
+python tests/system/st_cloud.py ST-02
+python tests/system/st_cloud.py ST-03
+python tests/system/st_cloud.py PF-02-PILOT
+
+# 一次性建立 SYS-04 的專用還原目的地與 runtime。
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage CreateSql -RestoreTarget
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage PrepareRuntime -RestoreTarget
+python tests/system/sys04_cloud.py
+```
+
+SYS-04 的 runner 會以隨選備份覆寫已標記的專用 `joinpal-final-qa-restore-db`。測試資料都帶演練的 `run_id`，報告記錄備份前後差異、還原後 SQL 與登入／查詢／報名的 HTTP 結果。RPO 採備份開始時點的保守上界，RTO 從啟動還原算到功能恢復。展示時程確認後另做展示前備份，並確認第一份成功的自動備份。備份還原與 PF／ST 正式負載應排不同時段。
+
+
 ## 人員 B 的本機冒煙與併發測試
 
 從 repo 根目錄執行。沿用本機隔離 Compose，請保留測試資料服務的三個埠與 FastAPI 的 `15185`。可用 `--port` 改用另一個 loopback 埠。

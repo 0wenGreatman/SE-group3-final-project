@@ -1,0 +1,138 @@
+"""Repeat the concurrency cases or exercise the notification pilot on isolated Cloud Run."""
+
+import argparse
+import asyncio
+from datetime import timedelta
+import json
+import os
+import secrets
+import sys
+import time
+
+import httpx
+from sqlalchemy import event
+from sqlalchemy.engine import make_url
+
+from person_a import st02, st03
+from person_b import Fixture, st01
+from pf02_pilot import pilot
+from sys04_cloud import DATABASE, PROJECT, REGION, SOURCE, cloud, instance, utc
+from run_local import Run
+from google.cloud.sql.connector import Connector
+from google.oauth2.credentials import Credentials
+from app.config import Settings
+from app.db import Database
+from app.domain import now
+from app.service import Service, hasher
+
+
+class CloudFixture(Fixture):
+    def __init__(self, run):
+        instance(SOURCE)
+        service_name = "joinpal-final-qa"
+        service = json.loads(cloud("run", "services", "describe", service_name, f"--region={REGION}", "--format=json"))
+        project_number = cloud("projects", "describe", PROJECT, "--format=value(projectNumber)")
+        if not project_number.isdecimal():
+            raise ValueError("Could not resolve the isolated service's HTTPS origin.")
+        self.origin = f"https://{service_name}-{project_number}.{REGION}.run.app"
+        self.run_id = run.run_id
+        self.output = run.logs
+        cloud_template = service["spec"]["template"]
+        expected = f"{PROJECT}:{REGION}:{SOURCE}"
+        traffic = [item for item in service["status"]["traffic"] if item.get("percent", 0) > 0]
+        self.revision = service["status"]["latestReadyRevisionName"]
+        app, = [container for container in cloud_template["spec"]["containers"] if container["name"] == "app"]
+        configured = {value["name"]: value.get("value") for value in app["env"]}
+        if (cloud_template["metadata"]["annotations"]["run.googleapis.com/cloudsql-instances"] != expected
+                or configured.get("ALLOWED_ORIGINS") != self.origin
+                or service["status"]["latestCreatedRevisionName"] != self.revision
+                or len(traffic) != 1 or traffic[0]["percent"] != 100 or traffic[0]["revisionName"] != self.revision):
+            raise ValueError("The fixture requires one active revision on the isolated DB.")
+        self.authorization = f"Bearer {cloud('auth', 'print-identity-token')}"
+        with httpx.Client(base_url=self.origin, trust_env=False, timeout=25,
+                          headers={"Authorization": self.authorization}) as client:
+            if client.get("/api/health").json() != {"status": "ok", "database": "mysql"}:
+                raise ValueError("The isolated revision is not healthy.")
+        secret = make_url(cloud("secrets", "versions", "access", "latest", "--secret=joinpal-final-qa-db-url"))
+        if secret.database != DATABASE or secret.query.get("unix_socket") != f"/cloudsql/{expected}":
+            raise ValueError("The fixture database secret does not match the isolated instance.")
+        token = cloud("auth", "print-access-token")
+        expiry = utc().replace(tzinfo=None) + timedelta(minutes=35)
+        settings = Settings(database_url="mysql+pymysql://", dev_tools=False)
+        self.connector = Connector(credentials=Credentials(token=token, expiry=expiry), refresh_strategy="lazy")
+        self.db = Database(settings.database_url)
+        try:
+            @event.listens_for(self.db.engine, "do_connect")
+            def connect(dialect, record, args, parameters):
+                return self.connector.connect(expected, "pymysql", user=secret.username,
+                                              password=secret.password, db=DATABASE)
+
+            self.db.reflect()
+            self.service = Service(self.db, settings)
+            self.at = now()
+            self.password_hash = hasher.hash(secrets.token_urlsafe(24) + "Aa1!")
+            self.samples = (run.logs / "http.jsonl").open("a", encoding="utf-8")
+        except Exception:
+            self.db.engine.dispose()
+            self.connector.close()
+            raise
+
+    def client(self, connections, timeout):
+        client = super().client(connections, timeout)
+        client.headers["Authorization"] = self.authorization
+        return client
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self.connector.close()
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("case", choices=["ST-01", "ST-02", "ST-03", "PF-02-PILOT"])
+    parser.add_argument("--pilot", action="store_true", help="Run the 20-member ST-01 pilot")
+    args = parser.parse_args()
+    if args.pilot and args.case != "ST-01":
+        parser.error("--pilot applies only to ST-01")
+    run = Run(f"{args.case}-CLOUD", f"JoinPal {args.case} 隔離雲端複測（測試計畫 v1.4）")
+    fixture = None
+    try:
+        fixture = CloudFixture(run)
+        if args.case == "PF-02-PILOT":
+            env = {**os.environ, "JOINPAL_PF02_ID_TOKEN": fixture.authorization.removeprefix("Bearer ")}
+            passed = pilot(fixture, fixture.revision, env) == 0
+            count = 2
+        else:
+            clock = dict(monotonic=time.monotonic(), utc=utc().isoformat())
+            if args.case == "ST-01":
+                results = {"mass-registration": asyncio.run(st01(fixture, args.pilot))}
+            else:
+                results = asyncio.run({"ST-02": st02, "ST-03": st03}[args.case](fixture))
+            passed = all(all(result["checks"].values()) for result in results.values())
+            fixture.write("result.json", dict(run_id=run.run_id, case=args.case, clock=clock,
+                                              origin=fixture.origin, revision=fixture.revision,
+                                              instance=SOURCE, scenarios=results, passed=passed))
+            count = len(results)
+        run.record(args.case, "PASS" if passed else "FAIL", f"{count} 子案例，修訂版 {fixture.revision}")
+    except KeyboardInterrupt:
+        run.record(args.case, "BLOCKED", "執行中斷")
+    except Exception as error:
+        run.record(args.case, "BLOCKED", f"隔離雲端測試未完成（{type(error).__name__}）")
+    finally:
+        if fixture:
+            fixture.close()
+        status = run.write_report()
+        with run.report.open("a", encoding="utf-8") as report:
+            suffix = " --pilot" if args.pilot else ""
+            report.write(f"\n- 重跑指令 `python tests/system/st_cloud.py {args.case}{suffix}`。\n")
+            for path in sorted(run.logs.iterdir()):
+                if path.suffix in {".json", ".jsonl", ".png"}:
+                    report.write(f"- [{path.name}](../test-runs/{run.run_id}/{path.name})\n")
+    return int(status != "PASS")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

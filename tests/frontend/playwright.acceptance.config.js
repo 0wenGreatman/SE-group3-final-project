@@ -13,6 +13,10 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error("Invalid loopback port for Playwright acceptance.");
 }
 const baseURL = `http://127.0.0.1:${port}`;
+const channel = process.env.JOINPAL_ACCEPTANCE_CHANNEL;
+if (channel && !["chrome", "msedge"].includes(channel)) {
+  throw new Error("Unsupported acceptance browser channel.");
+}
 export default defineConfig({
   testDir: "./acceptance",
   workers: 1,
@@ -20,7 +24,7 @@ export default defineConfig({
   expect: { timeout: 8_000 },
   outputDir: process.env.JOINPAL_ACCEPTANCE_ARTIFACTS || "../../output/playwright/acceptance",
   reporter: [["list", { printSteps: true }]],
-  use: { baseURL, browserName: "chromium", headless: true, trace: "on" },
+  use: { baseURL, browserName: "chromium", channel, headless: true, trace: "on" },
   webServer: {
     command: `"${python}" -m uvicorn app.main:app --host 127.0.0.1 --port ${port}`,
     cwd: fileURLToPath(new URL("../../code/backend/", import.meta.url)),
