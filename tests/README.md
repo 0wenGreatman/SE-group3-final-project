@@ -134,7 +134,7 @@ $pfRun = "scale2"  # 用過後改為全新的後綴，另一輪改為 4
 $maxInstances = 2
 pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Deploy -PerformanceRun $pfRun -PerformanceMaxInstances $maxInstances
 pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Smoke -PerformanceRun $pfRun -PerformanceMaxInstances $maxInstances
-python tests/system/pf_joint.py --performance-run $pfRun --arrival-driver output/test-runs/tools/pf-arrival.exe
+python tests/system/pf_joint.py --performance-run $pfRun --arrival-driver output/test-runs/tools/pf-arrival.exe --require-all-ready
 ```
 
 兩輪序列執行。發送器的 `arrival-http.jsonl` 記錄排定時點、客戶端確認寫出請求的時點、HTTP 狀態及業務斷言。登入及 IAM 權杖經標準輸入送入執行程序。Cloud Run 請求記錄用本輪識別碼過濾，通知瀏覽器的背景流量另有自己的取樣。待 Cloud Logging 收到記錄後，以 `python tests/system/pf_ingress.py <run_id> --service joinpal-final-qa-pf-scale2` 擷取此次對照的服務端資料，再用 `gcp_metrics.py` 留存執行個體數與資源曲線。若改用新後綴，記錄腳本會依驗收服務名稱檢核範圍。
