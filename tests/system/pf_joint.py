@@ -146,7 +146,7 @@ async def measure(fixture, users, events, hold):
     return samples, phase_metrics(samples, hold, end)
 
 
-async def exercise(fixture, revision, run, driver=None):
+async def exercise(fixture, revision, run, driver=None, require_all_ready=False):
     if hasattr(fixture, "runtime_profile"):
         fixture.write("runtime-profile.json", fixture.runtime_profile)
     users, events, probe = seed(fixture)
@@ -155,7 +155,8 @@ async def exercise(fixture, revision, run, driver=None):
     if hasattr(fixture, "authorization"):
         env["JOINPAL_PF02_ID_TOKEN"] = fixture.authorization.removeprefix("Bearer ")
     metadata = dict(runId=fixture.run_id, origin=fixture.origin, pilot=False, revision=revision,
-                    coordinated=True, clock="Shared Windows UTC; HTTP elapsed times use monotonic clock", events=probe)
+                    coordinated=True, requireAllReady=require_all_ready,
+                    clock="Shared Windows UTC; elapsed times come from the request driver", events=probe)
     with (fixture.output / "pf-02.log").open("wb") as browser_log:
         browser = await asyncio.create_subprocess_exec(
             "node", "tests/frontend/pf-02.mjs", str(fixture.output / "pf-02"),
@@ -165,7 +166,7 @@ async def exercise(fixture, revision, run, driver=None):
             browser.stdin.write(json.dumps(metadata).encode())
             await browser.stdin.drain()
             browser.stdin.close()
-            header = await asyncio.wait_for(browser.stdout.readline(), 600)
+            header = await asyncio.wait_for(browser.stdout.readline(), 1200 if require_all_ready else 600)
             if not header:
                 raise RuntimeError("Browser did not publish the coordinated measurement window.")
             schedule = json.loads(header)
@@ -228,6 +229,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--performance-run")
     parser.add_argument("--arrival-driver", type=Path, help="Independent PF-01 executable")
+    parser.add_argument("--require-all-ready", action="store_true", help="Retry browser setup and require 60/60 before ramp")
     args = parser.parse_args()
     if args.arrival_driver and (not args.performance_run or not args.arrival_driver.is_file()):
         parser.error("The arrival driver requires an existing executable and a dedicated cloud performance run.")
@@ -239,7 +241,8 @@ def main():
             fixture.run_id, fixture.output = run.run_id, run.logs
             fixture.samples.close()
             fixture.samples = (run.logs / "http.jsonl").open("a", encoding="utf-8")
-        asyncio.run(exercise(fixture, getattr(fixture, "revision", run.revision), run, args.arrival_driver))
+        asyncio.run(exercise(fixture, getattr(fixture, "revision", run.revision), run, args.arrival_driver,
+                             args.require_all_ready))
     except (Exception, KeyboardInterrupt) as error:
         run.record("PF-01／02", "BLOCKED", f"正式量測未完成（{type(error).__name__}）")
     finally:

@@ -168,6 +168,25 @@ async function run(config, output) {
         config.events.slice(offset, offset + 5).map((event) => prepare(browser, config.origin, event, gatewayToken, staticAssets)),
       ));
     }
+    if (config.requireAllReady) {
+      const initialFailures = targets.flatMap((target, index) => target.setupFailure
+        ? [{ index, stage: target.setupFailure }] : []);
+      for (let retry = 0; retry < 2; retry++) {
+        const missing = targets.flatMap((target, index) => target.setupFailure ? [index] : []);
+        if (!missing.length) break;
+        for (let offset = 0; offset < missing.length; offset += 3) {
+          await Promise.all(missing.slice(offset, offset + 3).map(async (index) => {
+            targets[index] = await prepare(browser, config.origin, config.events[index], gatewayToken, staticAssets);
+          }));
+        }
+      }
+      const remaining = targets.flatMap((target, index) => target.setupFailure
+        ? [{ index, stage: target.setupFailure }] : []);
+      await writeFile(join(output, "setup.json"), JSON.stringify({
+        requested: targets.length, ready: targets.length - remaining.length, initialFailures, remaining,
+      }, null, 2) + "\n", { flag: "wx" });
+      if (remaining.length) throw new Error("The comparable round requires all recipients to be ready.");
+    }
     const health = await operator.request.get(config.origin + "/api/health", {
       headers: gatewayToken ? { Authorization: `Bearer ${gatewayToken}` } : {},
       maxRedirects: 0,
