@@ -183,7 +183,7 @@ def test_a_revoke_first_settles_a_request_whose_deadline_passed(app, client, clo
     assert cancel(client, registration_id, REASON)["result"] == "REQUESTED"
     request = request_of(client, registration_id)
     # The sweep has not run yet when the deadline passes and the host revokes.
-    monkeypatch.setattr(app.state.service, "sweep", lambda: 0)
+    monkeypatch.setattr(app.state.service, "sweep", lambda conn=None: 0)
     travel(client, clock, start_of(app, event_id) - timedelta(hours=26), who="luffy")
     post(client, f"/invitations/{invitation}/revoke")
     assert registration_row(app, registration_id)[1] == "CANCEL_AUTO_APPROVED"

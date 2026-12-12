@@ -22,6 +22,11 @@ class AccountRepository:
         stmt = select(users).where(users.c.user_id == user_id, users.c.account_status == "ACTIVE")
         return conn.execute(stmt.with_for_update()).mappings().first()
 
+    def share_lock_user(self, conn, user_id):
+        """Keeps the account from changing without blocking others that only reference it."""
+        users = self.table("user")
+        conn.execute(select(users.c.user_id).where(users.c.user_id == user_id).with_for_update(read=True))
+
     def lock_user(self, conn, user_id):
         users = self.table("user")
         stmt = select(users).where(users.c.user_id == user_id)

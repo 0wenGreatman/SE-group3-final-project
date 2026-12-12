@@ -47,7 +47,10 @@ CREATE TABLE IF NOT EXISTS api_schema_migration (
 
 class Database:
     def __init__(self, url):
-        self.engine = create_engine(url, pool_pre_ping=True, isolation_level="READ COMMITTED")
+        # Same cap as the default 5 + 10 overflow, but every connection stays open. Overflow connections close as soon as
+        # they are returned, so under steady load each request could pay for a new TLS connection, which slows the
+        # requests further until they time out.
+        self.engine = create_engine(url, pool_pre_ping=True, isolation_level="READ COMMITTED", pool_size=15, max_overflow=0)
 
         @event.listens_for(self.engine, "connect")
         def set_timezone(connection, _):

@@ -1,4 +1,5 @@
 from ..domain import Problem, can_review, clean, event_status, millis, require, share_values, text_error
+from ..governance import retry_deadlock
 from .credentials import uid
 
 
@@ -122,9 +123,11 @@ class ParticipationWorkflows:
     def reserved_count(self, conn, event_id, *, at=None):
         return self.participation.reserved_count(conn, event_id, at or self._now())
 
+    @retry_deadlock
     def apply(self, token, event_id):
         with self.db.engine.begin() as conn:
             user = self.current(conn, token, verified=True)
+            self.hold_owner_account(conn, event_id)
             event = self.event_locked(conn, event_id)
             # Settle passed deadlines first: an offer that just expired must go to the next waitlisted
             # registration, not to a newcomer who arrives before the background sweep (BR-020 to BR-022).
@@ -148,6 +151,7 @@ class ParticipationWorkflows:
             self.notify(conn, event["owner_id"], event_id, "收到新的報名", f"{user['display_name']} 已報名「{event['title']}」。", registration_id)
             return dict(id=registration_id, status=status)
 
+    @retry_deadlock
     def review(self, token, registration_id, decision, reason):
         require(decision in ("APPROVED", "REJECTED"), "不支援的審核結果", 422)
         if decision == "REJECTED" and (message := text_error(reason, 1, 500, True)):

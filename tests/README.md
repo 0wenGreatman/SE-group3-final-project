@@ -8,7 +8,7 @@
 | `backend/` | pytest 單元、隔離測試與 MySQL／Mailpit 整合測試 |
 | `database/` | 在獨立 MySQL 容器中驗證 schema 與約束 |
 | `smoke/` | 獨立驗證部署後的 API／MySQL 健康、前端靜態資源與訪客活動快照。見 [部署冒煙測試](../output/documents/JoinPal-TEST-PLAN.md#6-smoke-testing-部署冒煙測試)。 |
-| `system/` | 以實際 HTTP 和隔離 MySQL 驗證 ST-01 併發報名、ST-04 交易競合，以及 PF-01 查詢與發布負載。 |
+| `system/` | 以實際 HTTP 和隔離 MySQL 驗證 ST-01 併發報名、ST-04 交易競合、ST-05／06 混合負載與卸載恢復，以及 PF-01 查詢與發布負載。 |
 
 ## 本機整合測試與報告
 
@@ -76,9 +76,11 @@ npx.cmd playwright install chromium --only-shell
 
 ST-04 的 runner 只在本機隔離堆疊為 FastAPI 與其背景 worker 控制台北時鐘，檢查截止前一秒、恰到及後一秒。同步輪次先鎖該活動的 MySQL 資料列，讓請求重疊後放行。每種競合使用新活動，執行紀錄保存送達時間、HTTP 結果、MySQL 死鎖計數，以及報名、遞補、取消、通知和稽核對帳。
 
+`--workers N` 讓本機 FastAPI 以 N 個 Uvicorn 程序執行，預設 1。一個 Python 程序只用得到一顆 CPU，PR #79 以 4 個程序驗證每秒約 200 次查詢的 PF-01 負載；ST-05 的 FastAPI 容器固定 1 個程序。結束時連同所有 worker 一起停止，supervisor 提前退出也一樣（Windows 以 Job Object 追蹤整個程序樹）。每輪產生一個識別碼，本機 FastAPI 只在 `/api/health` 的回應標頭帶回，健康回應帶著本輪識別碼才算就緒；Windows 另確認測試埠上沒有本輪以外的程序同時監聽。啟動前測試埠已有程序監聽、健康檢查由其他服務回應，或結束後仍有程序監聽，報告都標為 BLOCKED。`/api/state` 的 `Server-Timing` 回應標頭依序記錄 `pool`、`sweep`、`sql`、`build`、`json` 各段毫秒數，可隨樣本一起收集。
+
 ## PF-01 本機預跑
 
-PF-01 沿用隔離 Compose 與 FastAPI，並使用 `psutil` 記錄本機 App 和負載產生器的 CPU／記憶體。從 repo 根目錄準備及執行。
+PF-01 沿用隔離 Compose 與單一 FastAPI 程序，並使用 `psutil` 記錄本機 App 和負載產生器的 CPU／記憶體。從 repo 根目錄準備及執行。
 
 ```powershell
 .\code\backend\.venv\Scripts\python.exe -m pip install --target output/test-runs/.person-b-deps psutil==7.2.2
@@ -90,6 +92,33 @@ PF-01 沿用隔離 Compose 與 FastAPI，並使用 `psutil` 記錄本機 App 和
 短輪次用 200 筆活動、20 個會員、5 秒升載、15 秒維持及 2 筆發布驗證取樣。完整本機輪次用 200 筆活動、1,000 個會員、60 秒升載、300 秒維持及 5 波共 50 筆發布。每 5 秒排定一次查詢，40%／30%／30% 分別核對列表、搜尋與詳情，三者共用 `/api/state`。維持區間依實際送出時點統計。產生器驗證容許全區間查詢量及跨界／漏送各偏離 1%，每個 5 秒區間偏離 5%（短輪次最少容差 2 筆），並要求全部預定身分實際送出。
 
 執行報告連到逐筆去敏 HTTP、排程與時鐘、逐秒發送量、主機／App／Docker MySQL 資源、DB 連線與鎖等待、App 連線池及 MySQL 發布對帳。額外的 `/api/health` 探測另存資源紀錄。連線池取得時間含可能的連線建立及 pre-ping。
+
+## ST-05／06 本機階梯與恢復
+
+從 repo 根目錄建立與目前 commit 對應的部署映像。既有本機 runner 會使用專用 Docker 網路、MySQL／Mailpit、資料與帳號。Locust、FastAPI、MySQL 與停載探測的紀錄以同一個 run ID 串接。
+
+```powershell
+$st56Commit = (git rev-parse --short=12 HEAD).Trim()
+$st56Package = node deploy/app/package.mjs
+$st56Context = $st56Package -replace '^.*allowlisted files: ', ''
+docker build --tag "joinpal-local-st56:$st56Commit" $st56Context
+
+.\code\backend\.venv\Scripts\python.exe -m pip install --target output/test-runs/.person-b-deps locust==2.43.3 psutil==7.2.2
+.\code\backend\.venv\Scripts\python.exe tests\run_person_b.py ST-05 --pilot
+.\code\backend\.venv\Scripts\python.exe tests\run_person_b.py ST-05 --users 100 --round 1
+```
+
+短輪次固定 10 人，依序覆蓋每種任務後使用正式權重。各正式輪次維持參與者／主辦 80%／20%，以 30 秒暖機、60 秒升載與 300 秒維持取證。正式階級依序為 100、200、300、400、500、1,000 人。每階三輪，任一有效輪未達門檻時保留結果並停止升階。各輪停載後立即啟動 ST-06，正式探測每 30 秒一次，5 分鐘內須有連續兩次成功並完成寫入、通知對帳。ST-06 結案另需用乾淨資料複跑 PF-01／02。
+
+報告連到 Locust 統計與完整歷史 CSV、HTTP 逐筆樣本、每輪使用者數、資源與 App 連線池、探測及 MySQL 對帳。HTTP 樣本的送出時點取自 Locust 將操作交給 HTTP client 的時間，連線失敗也計入。六類延遲取自 HTTP 樣本，關鍵寫入另做獨立資料庫對帳。
+
+本機出現連線錯誤或延遲超標時，可加 `--diagnose` 另跑診斷輪。用 `request_id` 將 `http.jsonl` 的送出時間及 socket 錯誤碼與 `app-http.jsonl` 的接收時間、連線池取得、SQL 執行、`sweep()`、快照讀取與回應時間對齊。樣本僅保留錯誤類別、數值與時間，診斷輪保留原門檻並與正式階級輪次分開記錄。
+
+`/api/state` 的 `snapshot_queries` 另記錄程式呼叫位置、SQL 指紋、執行秒數與列數，不含 SQL 原文或參數。`connection_holds` 由 SQLAlchemy checkout／checkin 計時，分開標記 `sweep` 和快照階段。連線取得時間原值仍含排隊、連線建立或 pre-ping 等成本。
+
+診斷模式另以同一個 `request_id` 串接 `http.jsonl` 的健康監控樣本與 `app-health.jsonl`，逐步記錄 App 接收、連線取得、`SELECT 1` 和回應。App 每完成一步就寫入紀錄，便於判讀客戶端逾時後仍在處理的請求。
+
+若要比對閒置連線關閉的影響，可在相同診斷指令加 `--diagnose-keep-alive 15`，只覆寫本輪本機 FastAPI 的 Uvicorn 閒置秒數。負載請求的單筆觀測上限為 10 秒，健康監控探針為 3 秒。
 
 ## SYS-01 雲端部署驗收
 
