@@ -5,7 +5,9 @@ param(
     [string]$Commit = 'b023d4af66afa147587c2d4071ce590cd1ffbf17',
     [switch]$RestoreTarget,
     [ValidatePattern('^[a-z][a-z0-9]{0,10}$')]
-    [string]$PerformanceRun
+    [string]$PerformanceRun,
+    [ValidateSet(2, 4)]
+    [int]$PerformanceMaxInstances = 2
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,6 +28,9 @@ if ($RestoreTarget) {
     $runtimeName = 'joinpal-final-qa-restore-run'
     $runtime = "$runtimeName@$project.iam.gserviceaccount.com"
     $secret = 'joinpal-final-qa-restore-db-url'
+}
+if (!$PerformanceRun -and $PerformanceMaxInstances -ne 2) {
+    throw 'Only performance services may use a different instance limit.'
 }
 if ($PerformanceRun) {
     if ($RestoreTarget -or $Stage -notin @('Deploy', 'Smoke')) {
@@ -252,7 +257,7 @@ spec:
   template:
     metadata:
       annotations:
-        autoscaling.knative.dev/maxScale: '2'
+        autoscaling.knative.dev/maxScale: '$PerformanceMaxInstances'
         run.googleapis.com/execution-environment: gen2
         run.googleapis.com/cloudsql-instances: $connection
         run.googleapis.com/container-dependencies: '{"app":["mailpit"]}'

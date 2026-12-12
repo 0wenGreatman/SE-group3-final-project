@@ -122,6 +122,23 @@ SYS-04 的 runner 會以隨選備份覆寫已標記的專用 `joinpal-final-qa-r
 
 雲端 Locust 輪次使用 Locust 2.43.3 和 Google 簽署的 Cloud SQL Auth Proxy 2.28.2。將驗證簽章後的 Windows x64 執行檔存為 `output/test-runs/tools/cloud-sql-proxy-2.28.2.exe`。腳本會啟動僅監聽 loopback 的程序，結束時關閉。每個正式輪次準備新的驗收資料庫及 `-PerformanceRun` 後綴，保留上一輪資料與證據。伺服器端連線池等待未由該雲端映像匯出，Cloud SQL 執行緒／鎖等待和 Cloud Monitoring 另存。 [Cloud SQL Auth Proxy](https://docs.cloud.google.com/sql/docs/mysql/connect-auth-proxy)
 
+### PF-01／02 隔離站擴容對照
+
+先編譯獨立的 Go 發送器，再以 loopback 合成回應確認固定發送節奏。正式輪次保留既有的 60 個真實 Chrome 工作階段、1,000 位測試會員、200 筆活動、60 秒升載、300 秒維持、50 筆發布和 60 筆通知。每輪使用新後綴，僅改 Cloud Run 最大執行個體數。
+
+```powershell
+go build -trimpath -o output/test-runs/tools/pf-arrival.exe tests/system/pf_arrival.go
+python tests/system/pf_arrival.py --calibrate output/test-runs/pf-arrival-calibration-new
+
+$pfRun = "scale2"  # 用過後改為全新的後綴，另一輪改為 4
+$maxInstances = 2
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Deploy -PerformanceRun $pfRun -PerformanceMaxInstances $maxInstances
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Smoke -PerformanceRun $pfRun -PerformanceMaxInstances $maxInstances
+python tests/system/pf_joint.py --performance-run $pfRun --arrival-driver output/test-runs/tools/pf-arrival.exe
+```
+
+兩輪序列執行。發送器的 `arrival-http.jsonl` 記錄排定時點、客戶端確認寫出請求的時點、HTTP 狀態及業務斷言。登入及 IAM 權杖經標準輸入送入執行程序。Cloud Run 請求記錄用本輪識別碼過濾，通知瀏覽器的背景流量另有自己的取樣。待 Cloud Logging 收到記錄後，以 `python tests/system/pf_ingress.py <run_id> --service joinpal-final-qa-pf-scale2` 擷取此次對照的服務端資料，再用 `gcp_metrics.py` 留存執行個體數與資源曲線。若改用新後綴，記錄腳本會依驗收服務名稱檢核範圍。
+
 ## 人員 B 的本機冒煙與併發測試
 
 從 repo 根目錄執行。沿用本機隔離 Compose，請保留測試資料服務的三個埠與 FastAPI 的 `15185`。可用 `--port` 改用另一個 loopback 埠。

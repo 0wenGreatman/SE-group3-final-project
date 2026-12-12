@@ -7,10 +7,12 @@ from datetime import timedelta
 import json
 import math
 import os
+from pathlib import Path
 import sys
 import time
 
 from person_b import Fixture
+from pf_arrival import measure_arrival
 from person_a_ports import MYSQL_PORT
 from st_cloud import CloudFixture
 from sys04_cloud import utc
@@ -144,7 +146,9 @@ async def measure(fixture, users, events, hold):
     return samples, phase_metrics(samples, hold, end)
 
 
-async def exercise(fixture, revision, run):
+async def exercise(fixture, revision, run, driver=None):
+    if hasattr(fixture, "runtime_profile"):
+        fixture.write("runtime-profile.json", fixture.runtime_profile)
     users, events, probe = seed(fixture)
     print(f"{fixture.run_id}: 200 events and 1,000 verified members prepared.", flush=True)
     env = dict(os.environ)
@@ -167,8 +171,13 @@ async def exercise(fixture, revision, run):
             schedule = json.loads(header)
             fixture.write("schedule.json", schedule)
             print(f"PF-02 prepared {schedule['readyContexts']}/60 browser contexts. Starting coordinated ramp.", flush=True)
-            hold = time.monotonic() + schedule["windowStart"] / 1000 - time.time()
-            samples, metrics = await measure(fixture, users, events, hold)
+            if driver:
+                hold = schedule["windowStart"] / 1000
+                samples = await measure_arrival(fixture, users, events, schedule["windowStart"], driver, publish_payload)
+                metrics = phase_metrics(samples, hold, hold + 300)
+            else:
+                hold = time.monotonic() + schedule["windowStart"] / 1000 - time.time()
+                samples, metrics = await measure(fixture, users, events, hold)
             stdout, _ = await asyncio.wait_for(browser.communicate(), 30)
             browser_log.write(stdout)
         finally:
@@ -218,7 +227,10 @@ async def exercise(fixture, revision, run):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--performance-run")
+    parser.add_argument("--arrival-driver", type=Path, help="Independent PF-01 executable")
     args = parser.parse_args()
+    if args.arrival_driver and (not args.performance_run or not args.arrival_driver.is_file()):
+        parser.error("The arrival driver requires an existing executable and a dedicated cloud performance run.")
     run = Run("PF-01-02", "JoinPal PF-01／02 同輪隔離效能驗收")
     fixture = None
     try:
@@ -227,7 +239,7 @@ def main():
             fixture.run_id, fixture.output = run.run_id, run.logs
             fixture.samples.close()
             fixture.samples = (run.logs / "http.jsonl").open("a", encoding="utf-8")
-        asyncio.run(exercise(fixture, getattr(fixture, "revision", run.revision), run))
+        asyncio.run(exercise(fixture, getattr(fixture, "revision", run.revision), run, args.arrival_driver))
     except (Exception, KeyboardInterrupt) as error:
         run.record("PF-01／02", "BLOCKED", f"正式量測未完成（{type(error).__name__}）")
     finally:
