@@ -3,6 +3,7 @@ import time
 from ..domain import ACTIVE, event_status, millis
 from ..hosting import EVENT_CANCELLED
 from ..registrations import HISTORY_RESULTS
+from .credentials import digest
 from .invitations import LIVE_INVITATION
 
 DEMO_ACCOUNTS = [
@@ -49,6 +50,11 @@ class SnapshotWorkflows:
         # Passed deadlines are applied first, so nobody sees an expired request or offer as still open.
         self._sweep_for_read()
         # Consistent snapshot prevents mismatched counts/rows if a review commits mid-read.
+        snap_engine = getattr(self.db, "snapshot_engine", None)
+        if snap_engine is not None:
+            with snap_engine.connect() as conn:
+                with conn.begin():
+                    return self._snapshot(conn, token)
         with self.db.engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
             with conn.begin():
                 return self._snapshot(conn, token)
@@ -76,14 +82,26 @@ class SnapshotWorkflows:
         lock = getattr(self, "_catalog_lock", None)
         if lock is None:
             return None
-        fp = self.snapshots.public_catalog_fingerprint(conn)
+        settings = getattr(self, "settings", None)
+        coalesce_prod = settings is not None and not settings.dev_tools and settings.environment == "production"
         sec = self._now().replace(microsecond=0)
+        mono = time.monotonic()
+        cache = self._catalog_cache
+        if cache is not None and coalesce_prod and cache["sec"] == sec and 0 <= mono - cache["checked_mono"] < 0.25:
+            return cache
+        fp = self.snapshots.public_catalog_fingerprint(conn)
         cache = self._catalog_cache
         if cache is not None and cache["fp"] == fp and cache["sec"] == sec:
+            if coalesce_prod and time.monotonic() - cache["checked_mono"] >= 0.25:
+                cache["checked_mono"] = time.monotonic()
             return cache
         with lock:
             cache = self._catalog_cache
+            sec = self._now().replace(microsecond=0)
+            if cache is not None and coalesce_prod and cache["sec"] == sec and 0 <= time.monotonic() - cache["checked_mono"] < 0.25:
+                return cache
             if cache is not None and cache["fp"] == fp and cache["sec"] == sec:
+                cache["checked_mono"] = time.monotonic()
                 return cache
             if cache is not None and cache["fp"] == fp:
                 raw_rows = cache["raw_rows"]
@@ -120,6 +138,7 @@ class SnapshotWorkflows:
             updated = {
                 "fp": fp,
                 "sec": sec,
+                "checked_mono": time.monotonic(),
                 "raw_rows": raw_rows,
                 "raw_by_id": raw_by_id,
                 "event_ids": event_ids,
@@ -135,49 +154,47 @@ class SnapshotWorkflows:
             return updated
 
     def _snapshot(self, conn, token):
-        user = self.current(conn, token) if token else None
+        user = self.snapshots.session_user_with_flags(conn, digest(token), self._now()) if token else None
         user_id = user["user_id"] if user else ""
         managed = set()
         drafts = set()
-        reg_rows = []
+        all_user_regs = []
         room_access = set()
-        inv_rows = []
+        inv_summary = []
         user_fav_ids = set()
-        offer_cnt = 0
-        note_cnt = 0
+        has_reg = bool(user and user["has_reg"])
+        has_inv = bool(user and user["has_inv"])
+        has_offer = bool(user and user["has_offer"])
+        has_note = bool(user and user["has_note"])
         if user:
-            for row in self.snapshots.user_summary(conn, user_id):
-                kind = row["kind"]
-                if kind == "owned" or kind == "cohost":
-                    managed.add(row["item_id"])
-                elif kind == "draft":
-                    drafts.add(row["item_id"])
-                elif kind == "reg":
-                    reg_rows.append(row)
-                elif kind == "room":
-                    room_access.add(row["item_id"])
-                elif kind == "inv":
-                    inv_rows.append(row)
-                elif kind == "fav":
-                    user_fav_ids.add(row["item_id"])
-                elif kind == "offer_cnt":
-                    offer_cnt = int(row["cnt"])
-                elif kind == "note_cnt":
-                    note_cnt = int(row["cnt"])
+            if user["has_owned"]:
+                managed |= self.snapshots.owned_event_ids(conn, user_id)
+            if user["has_cohost"]:
+                managed |= self.snapshots.cohost_event_ids(conn, user_id)
+            if user["has_draft"]:
+                drafts = self.snapshots.drafts_created_by(conn, user_id)
+            if has_reg:
+                all_user_regs = self.snapshots.registrations_by_user(conn, user_id)
+            if user["has_room"]:
+                room_access = self.snapshots.authorized_room_event_ids(conn, user_id)
+            if has_inv:
+                inv_summary = self.snapshots.user_invitations_with_visibility(conn, user_id)
+            if user["has_fav"]:
+                user_fav_ids = self.snapshots.user_favorite_ids(conn, user_id)
         # Drafts handed to a successor stay listed for their creator, who may only delete them (FR-019).
         handed_over = drafts - managed
         listed = managed | handed_over
         # Read-only history: registrations that closed or were rejected stay listed (FR-038).
-        history = [r for r in reg_rows if r["s1"] in ACTIVE or r["s1"] == "REJECTED" or r["s2"] in HISTORY_RESULTS]
-        participant_access = {r["item_id"] for r in history if r["s1"] in ACTIVE or r["s2"] == EVENT_CANCELLED}
+        history = [r for r in all_user_regs if r["status"] in ACTIVE or r["status"] == "REJECTED" or r["closed_result"] in HISTORY_RESULTS]
+        participant_access = {r["event_id"] for r in history if r["status"] in ACTIVE or r["closed_result"] == EVENT_CANCELLED}
         # Invitations grant visibility only on Invitation-only events; Private Room still needs its code.
-        live_inv_events = {r["item_id"] for r in inv_rows if r["s1"] in LIVE_INVITATION}
-        invited = {r["item_id"] for r in inv_rows if r["s1"] in LIVE_INVITATION and r["s2"] == "INVITATION_ONLY"}
+        live_inv_events = {r["event_id"] for r in inv_summary if r["status"] in LIVE_INVITATION}
+        invited = {r["event_id"] for r in inv_summary if r["status"] in LIVE_INVITATION and r["visibility"] == "INVITATION_ONLY"}
         # FR-029: a revoked invitation removes access to the event, even where older history (say, a rejected
         # registration) would otherwise keep it open. A new live invitation grants access again through `invited`.
-        revoked_access = {r["item_id"] for r in inv_rows
-                          if r["s1"] == "REVOKED" and r["s2"] == "INVITATION_ONLY" and r["item_id"] not in live_inv_events}
-        rooms = ({r["item_id"] for r in history} - revoked_access) | room_access | invited
+        revoked_access = {r["event_id"] for r in inv_summary
+                          if r["status"] == "REVOKED" and r["visibility"] == "INVITATION_ONLY" and r["event_id"] not in live_inv_events}
+        rooms = ({r["event_id"] for r in history} - revoked_access) | room_access | invited
 
         catalog = self._get_public_catalog(conn)
         fast_path = catalog is not None and rooms <= catalog["public_id_set"] and listed <= catalog["public_id_set"]
@@ -257,20 +274,14 @@ class SnapshotWorkflows:
             owner_public_users = {}
             options_payload = catalog["options"] if catalog is not None else self.option_rows(conn)
 
+        managed_visible_ids = managed & visible_id_set
+        has_managed_reg, has_managed_offer = self.snapshots.managed_activity_flags(conn, managed_visible_ids) if (user and managed_visible_ids) else (False, False)
         if not user:
             own_rows, hidden_rows = [], []
-        elif not managed:
-            if not reg_rows:
-                own_rows, hidden_rows = [], []
-            else:
-                all_user_regs = self.snapshots.registrations_by_user(conn, user_id)
-                own_rows = [r for r in all_user_regs if r["event_id"] in visible_id_set]
-                has_hidden = any(r["event_id"] not in visible_id_set for r in all_user_regs)
-                hidden_rows = (self.snapshots.registrations_on_hidden_events(conn, user_id, event_ids, revoked_access)
-                               if has_hidden else [])
         else:
-            own_rows = self.snapshots.visible_registrations(conn, event_ids, user_id, managed) if event_ids else []
-            has_hidden = any(r["item_id"] not in visible_id_set for r in reg_rows)
+            own_rows, has_hidden = self.snapshots.registrations_for_user_or_managed(
+                conn, user_id, visible_id_set, managed_visible_ids, has_reg, has_managed_reg, all_user_regs=all_user_regs
+            )
             hidden_rows = (self.snapshots.registrations_on_hidden_events(conn, user_id, event_ids, revoked_access)
                            if has_hidden else [])
         registration_ids = [row["registration_id"] for row in own_rows]
@@ -286,7 +297,7 @@ class SnapshotWorkflows:
             ranks = {}
         private_ids = {r["user_id"] for r in own_rows if r["event_id"] in managed}
         # The invitee's own rows stay readable after decline or revoke: the notification still points at them.
-        invitation_rows = self.snapshots.visible_invitations(conn, user_id, managed) if (user and (inv_rows or managed)) else []
+        invitation_rows = self.snapshots.visible_invitations(conn, user_id, managed) if (user and (has_inv or managed)) else []
         invitation_ids = [row["invitation_id"] for row in invitation_rows]
         used = self.snapshots.used_invitation_ids(conn, invitation_ids) if invitation_ids else set()
         if user:
@@ -303,13 +314,13 @@ class SnapshotWorkflows:
             for uid in sorted(needed) if uid in users_map
         ]
         request_rows = self.snapshots.cancellation_requests(conn, registration_ids) if registration_ids else []
-        if not user or not event_ids or (offer_cnt == 0 and not managed):
+        if not user or not event_ids:
             offer_rows = []
-        elif not managed:
-            offer_rows = [o for o in self.snapshots.offers_for_invitee(conn, user_id) if o["event_id"] in visible_id_set]
         else:
-            offer_rows = self.snapshots.visible_waitlist_offers(conn, event_ids, user_id, managed)
-        notifications = self.notices.for_user(conn, user_id) if (user and note_cnt > 0) else []
+            offer_rows = self.snapshots.offers_for_user_or_managed(
+                conn, user_id, visible_id_set, managed_visible_ids, has_offer, has_managed_offer
+            )
+        notifications = self.notices.for_user(conn, user_id) if has_note else []
         poll_extra = self.poll_note_fields(conn, notifications) if notifications else {}
         return dict(
             options=options_payload,

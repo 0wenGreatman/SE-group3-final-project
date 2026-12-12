@@ -80,17 +80,42 @@ CREATE TABLE IF NOT EXISTS api_schema_migration (
 
 class Database:
     def __init__(self, url):
+        pool_timeout = _env_int("DB_POOL_TIMEOUT", 10)
+        pool_recycle = _env_int("DB_POOL_RECYCLE", 300)
+        pool_pre_ping = _env_bool("DB_POOL_PRE_PING", False)
         self.engine = create_engine(
             url,
             pool_size=_env_int("DB_POOL_SIZE", 20),
             max_overflow=_env_int("DB_MAX_OVERFLOW", 25),
-            pool_timeout=_env_int("DB_POOL_TIMEOUT", 10),
-            pool_recycle=_env_int("DB_POOL_RECYCLE", 300),
-            pool_pre_ping=_env_bool("DB_POOL_PRE_PING", False),
+            pool_timeout=pool_timeout,
+            pool_recycle=pool_recycle,
+            pool_pre_ping=pool_pre_ping,
             isolation_level="READ COMMITTED",
         )
+        self.snapshot_engine = create_engine(
+            url,
+            pool_size=_env_int("DB_SNAPSHOT_POOL_SIZE", 6),
+            max_overflow=_env_int("DB_SNAPSHOT_MAX_OVERFLOW", 4),
+            pool_timeout=pool_timeout,
+            pool_recycle=pool_recycle,
+            pool_pre_ping=pool_pre_ping,
+            isolation_level="REPEATABLE READ",
+        )
+        self._instrument_engine(self.engine)
+        self._instrument_engine(self.snapshot_engine)
 
-        raw_connect = self.engine.pool.connect
+        raw_dispose = self.engine.dispose
+
+        def dispose_all(close=True):
+            self.snapshot_engine.dispose(close=close)
+            return raw_dispose(close=close)
+
+        self.engine.dispose = dispose_all
+
+        self.meta = MetaData()
+
+    def _instrument_engine(self, engine):
+        raw_connect = engine.pool.connect
 
         def timed_connect():
             timing = _request_timing.get()
@@ -102,14 +127,14 @@ class Database:
             finally:
                 timing["pool_ms"] += (time.perf_counter() - start) * 1000.0
 
-        self.engine.pool.connect = timed_connect
+        engine.pool.connect = timed_connect
 
-        @event.listens_for(self.engine, "before_cursor_execute")
+        @event.listens_for(engine, "before_cursor_execute")
         def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
             if _request_timing.get() is not None:
                 context._joinpal_sql_start = time.perf_counter()
 
-        @event.listens_for(self.engine, "after_cursor_execute")
+        @event.listens_for(engine, "after_cursor_execute")
         def after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
             timing = _request_timing.get()
             start = getattr(context, "_joinpal_sql_start", None)
@@ -117,12 +142,10 @@ class Database:
                 timing["sql_ms"] += (time.perf_counter() - start) * 1000.0
                 timing["queries"] += 1
 
-        @event.listens_for(self.engine, "connect")
+        @event.listens_for(engine, "connect")
         def set_timezone(connection, _):
             with connection.cursor() as cursor:
                 cursor.execute("SET time_zone = '+08:00'")
-
-        self.meta = MetaData()
 
     def reflect(self):
         self.meta.reflect(bind=self.engine)

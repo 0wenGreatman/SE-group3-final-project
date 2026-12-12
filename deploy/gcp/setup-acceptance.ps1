@@ -55,9 +55,13 @@ if ($PerformanceRun) {
             - name: UVICORN_WORKERS
               value: '2'
             - name: DB_POOL_SIZE
-              value: '12'
+              value: '4'
             - name: DB_MAX_OVERFLOW
-              value: '12'
+              value: '0'
+            - name: DB_SNAPSHOT_POOL_SIZE
+              value: '4'
+            - name: DB_SNAPSHOT_MAX_OVERFLOW
+              value: '0'
 "@
     if ($PerformanceMinInstances -gt 0) {
         $minScaleYaml = "`n        autoscaling.knative.dev/minScale: '$PerformanceMinInstances'"
