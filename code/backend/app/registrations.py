@@ -104,6 +104,7 @@ class RegistrationService:
         for host in self.host_ids(conn, event):
             self.notify(conn, host, event["event_id"], title, body, source)
 
+    @retry_deadlock
     def cancel_registration(self, token, registration_id, values):
         require(values.confirmed, "請確認要取消報名", 422)
         # Commit passed deadlines first: a refused request below must not roll them back.
@@ -151,6 +152,7 @@ class RegistrationService:
                               f"cancel-request:{request_id}")
             return dict(result="REQUESTED", deadlineAt=deadline.isoformat())
 
+    @retry_deadlock
     def resolve_cancel_request(self, token, request_id, values):
         # Commit passed deadlines first: a refused request below must not roll them back.
         self.sweep()
@@ -276,6 +278,7 @@ class RegistrationService:
                                         min(at + timedelta(hours=12), check_in_opens(event)))
             return dict(id=offer_id)
 
+    @retry_deadlock
     def respond_offer(self, token, offer_id, accept):
         # Commit passed deadlines first: a refused request below must not roll them back.
         self.sweep()
@@ -383,6 +386,7 @@ class RegistrationService:
             checking_in, offers.c.status == OFFER_OPEN)).all())
         return due
 
+    @retry_deadlock
     def sweep(self):
         """Background and pre-read pass: settle each event with a passed deadline in its own transaction."""
         with self.db.engine.connect() as conn:

@@ -52,6 +52,7 @@ def registration_service(monkeypatch):
     )
     monkeypatch.setattr(service, "current", lambda conn, token, **_: dict(user_id=token, display_name=token))
     monkeypatch.setattr(service, "event_locked", lambda conn, event_id: event)
+    monkeypatch.setattr(service, "hold_owner_account", lambda conn, event_id: None)
     # Integration tests cover deadline settlement using the full MySQL schema.
     monkeypatch.setattr(service, "settle_event", lambda conn, event: None)
     monkeypatch.setattr(service, "host_ids", lambda conn, event: [event["owner_id"]])

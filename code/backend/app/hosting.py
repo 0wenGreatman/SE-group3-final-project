@@ -3,6 +3,7 @@ import json
 import uuid
 from sqlalchemy import select
 from .domain import ACTIVE, Input, Problem, StrictBool, StrictStr, require, now, clean, text_error, event_status
+from .governance import retry_deadlock
 
 EVENT_CANCELLED = "EVENT_CANCELLED"
 CANCELLABLE = ("SCHEDULED", "OPEN", "CLOSED")
@@ -45,6 +46,7 @@ class HostingService:
             conn.execute(table.update().where(table.c.event_id == event_id).values(deleted_at=now()))
             self.audit(conn, user, event_id, "DELETE_DRAFT", {"deleted": True})
 
+    @retry_deadlock
     def cancel_event(self, token, event_id, values):
         if message := text_error(values.reason, 1, 500, True):
             raise Problem(message, 422, {"reason": message})
