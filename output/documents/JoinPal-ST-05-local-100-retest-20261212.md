@@ -1,8 +1,8 @@
-# JoinPal ST-05 本機 100 人正式重跑
+# JoinPal ST-05 本機 100 人補充複驗
 
 2026-12-12（Asia/Taipei）。依測試計畫 v1.4 §7，Git 基底 `9187fa4c24c243cedca11f82088505202eb32e46`，三輪使用同一 FastAPI 映像 `sha256:4e52c0ce519195f161e36f6bcf3eddd73a1fe10526082d2e2772efa7d83df32a`、預設 5 秒 Uvicorn keep-alive、Locust 2.43.3、獨立 MySQL 8.4／Mailpit 及等價種子。正式三輪未啟用逐條 SQL 探針。 [測試計畫](JoinPal-TEST-PLAN.md) · [SQL 與連線持有診斷](JoinPal-ST-05-local-20261212-180022-067ec7.md)
 
-**本次正式重跑 3／3 輪穩定，最高已驗證穩定階為本機 100 人。** 200、300、400、500、1,000 人仍為 `NOT_RUN`。
+**本次補充複驗 3／3 輪符合穩定門檻。** 這三輪在原階梯停測後另行執行，沿用原 FastAPI 映像與測試配置。原階梯以原第 3 輪的有效失敗為準，100 人是首個未達標階級，尚無已驗證穩定階。 [原階梯判定](JoinPal-ST-05-local-100-summary-20261212.md)
 
 ## 負載結果
 

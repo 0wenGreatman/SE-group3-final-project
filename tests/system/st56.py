@@ -336,7 +336,9 @@ def health_watch(load):
             trace, headers = load.request_trace()
             try:
                 with gevent.Timeout(3):
-                    code = client.get(load.fixture.origin + "/api/health", headers=headers, timeout=3).status_code
+                    response = client.get(load.fixture.origin + "/api/health", headers=headers,
+                                          timeout=3, allow_redirects=False)
+                    code = response.status_code
             except (requests.RequestException, gevent.Timeout) as error:
                 if trace:
                     trace["transport_errors"] = transport_errors(error)

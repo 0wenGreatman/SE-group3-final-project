@@ -101,7 +101,7 @@ docker build --tag "joinpal-local-st56:$st56Commit" $st56Context
 
 診斷模式另以同一個 `request_id` 串接 `http.jsonl` 的健康監控樣本與 `app-health.jsonl`，逐步記錄 App 接收、連線取得、`SELECT 1` 和回應。App 每完成一步就寫入紀錄，便於判讀客戶端逾時後仍在處理的請求。
 
-若要比對閒置連線關閉的影響，可在相同診斷指令加 `--diagnose-keep-alive 15`，只覆寫本輪本機 FastAPI 的 Uvicorn 閒置秒數。診斷過程的單筆 HTTP 觀測上限仍為 10 秒。
+若要比對閒置連線關閉的影響，可在相同診斷指令加 `--diagnose-keep-alive 15`，只覆寫本輪本機 FastAPI 的 Uvicorn 閒置秒數。負載請求的單筆觀測上限為 10 秒，健康監控探針為 3 秒。
 
 ## SYS-01 雲端部署驗收
 

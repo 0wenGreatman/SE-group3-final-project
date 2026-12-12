@@ -106,8 +106,8 @@ def trace_service(app, current):
             template = context.compiled.string if context.compiled is not None else statement
             context.st56_query = dict(origin=origin, fingerprint=blake2s(template.encode(), digest_size=8).hexdigest(),
                                       stage=row.get("snapshot_stage"))
-        context.st56_started = time.monotonic()
         mark_health(row, "sql_start")
+        context.st56_started = time.monotonic()
 
     @event.listens_for(engine, "after_cursor_execute")
     def after_execute(conn, cursor, statement, parameters, context, executemany):
@@ -154,21 +154,19 @@ def make_app():
 
     def measured_connect():
         nonlocal acquiring, peak
-        start = time.monotonic()
         row = current.get() if diagnose else None
         if row is not None and "_health_mark" in row:
             mark_health(row, "pool_start", checked_out=pool.checkedout())
         with lock:
             acquiring += 1
             peak = max(peak, acquiring)
+        failure = None
+        start = time.monotonic()
         try:
-            connection = connect()
-        except Exception as error:
-            mark_health(row, "pool_failed", error=type(error).__name__)
+            return connect()
+        except BaseException as error:
+            failure = type(error).__name__
             raise
-        else:
-            mark_health(row, "pool_acquired", acquire_seconds=time.monotonic() - start)
-            return connection
         finally:
             elapsed = time.monotonic() - start
             with lock:
@@ -178,6 +176,10 @@ def make_app():
                 row["pool_acquisitions"] += 1
                 row["pool_seconds"] += elapsed
                 row["pool_max_seconds"] = max(row["pool_max_seconds"], elapsed)
+            if failure is None:
+                mark_health(row, "pool_acquired", acquire_seconds=elapsed)
+            else:
+                mark_health(row, "pool_failed", error=failure)
 
     async def sample():
         nonlocal peak
@@ -213,5 +215,6 @@ def make_app():
         trace_service(app, current)
         output = open("/tmp/st56-app-http.jsonl", "w", encoding="utf-8", buffering=1)
         health_output = open("/tmp/st56-app-health.jsonl", "w", encoding="utf-8", buffering=1)
-        app.add_middleware(RequestTrace, current=current, output=output, health_output=health_output)
+        # Wrap FastAPI's error middleware so its generated 500 responses are traced.
+        return RequestTrace(app, current=current, output=output, health_output=health_output)
     return app
