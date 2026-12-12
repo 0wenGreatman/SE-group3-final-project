@@ -1,16 +1,55 @@
 """JoinPal v1.4 acceptance entry point for Person B."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import json
 import os
 from pathlib import Path
+import signal
+import socket
 import subprocess
 import sys
 import time
 from urllib.request import ProxyHandler, build_opener
 
 from run_local import BACKEND, FRONTEND, NPM, ROOT, Run, local_docker, local_stack
+
+WINDOWS = os.name == "nt"
+
+
+def stop_server(server):
+    """Stop uvicorn and every worker it started. On Windows, Popen.terminate() is TerminateProcess: it ends only the
+    supervisor and runs none of its handlers, so with --workers the workers keep serving on the port."""
+    if WINDOWS:
+        with suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["taskkill.exe", "/pid", str(server.pid), "/t", "/f"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        if server.poll() is None:
+            server.kill()
+        server.wait()
+        return
+    # The server leads its own process group. SIGTERM lets uvicorn stop its workers; SIGKILL then ends whatever is
+    # left in the group, workers included, even when the supervisor is already gone.
+    with suppress(ProcessLookupError):
+        os.killpg(server.pid, signal.SIGTERM)
+    with suppress(subprocess.TimeoutExpired):
+        server.wait(timeout=15)
+    with suppress(ProcessLookupError):
+        os.killpg(server.pid, signal.SIGKILL)
+    server.wait()
+
+
+def listening(port, wait=5):
+    """Whether something still accepts connections on the port after up to `wait` seconds."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        except OSError:
+            return False
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.25)
 
 
 @contextmanager
@@ -20,7 +59,8 @@ def app_server(run, env, port, workers=1):
     command = [sys.executable, "-m", "uvicorn", factory, "--factory",
                "--host", "127.0.0.1", "--port", str(port), "--no-access-log", "--workers", str(workers)]
     with (run.logs / "fastapi.log").open("wb") as log:
-        server = subprocess.Popen(command, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT)
+        group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
+        server = subprocess.Popen(command, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT, **group)
         try:
             opener = build_opener(ProxyHandler({}))
             deadline = time.monotonic() + 30
@@ -38,13 +78,9 @@ def app_server(run, env, port, workers=1):
                 return
             yield command
         finally:
-            if server.poll() is None:
-                server.terminate()
-                try:
-                    server.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    server.kill()
-                    server.wait()
+            stop_server(server)
+            if listening(port):
+                run.record("停止 FastAPI", "BLOCKED", f"結束後仍有程序在埠 {port} 監聽，下一輪可能連到這一輪的服務")
 
 
 def stress(run, args, docker, env):

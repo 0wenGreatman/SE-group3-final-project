@@ -132,3 +132,44 @@ def test_snapshot_matches_the_original_queries_for_every_member(app, client, mon
     assert next(e for e in state["events"] if e["id"] == joined)["categories"] == listed == ["CAT-002", "CAT-006"]
     assert any(o["eventId"] == hosted for o in state["offers"])
     assert any(r["eventId"] == hosted and r["rank"] == 1 for r in state["registrations"] if r["userId"] == "nami")
+
+
+
+def test_snapshot_reads_rows_stored_with_another_case_of_the_event_id(app, client):
+    # MySQL matches IDs without regard to case, so these requests succeed and their rows keep the URL's spelling.
+    full = create_event(client, capacity=1)  # luffy hosts all three events
+    seat = registered(client, full.upper(), "zoro")
+    assert client.put(f"/api/events/{full.upper()}/favorite").status_code == 200
+    first = registered(client, full, "nami")
+    second = registered(client, full.upper(), "sanji")
+    cohosted = create_event(client)
+    add_cohost(app, cohosted.upper(), "zoro")
+    joined = registered(client, cohosted, "nami")
+    taken_down = create_event(client)
+    hidden = registered(client, taken_down.upper(), "sanji")
+    with app.state.db.engine.begin() as conn:
+        # Same-second registrations tie-break on ID; spread them so the queue order is explicit.
+        for offset, rid in enumerate((seat, first, second)):
+            conn.execute(text("UPDATE registration SET registered_at = registered_at - INTERVAL :s SECOND WHERE registration_id=:id"),
+                         {"s": 10 - offset, "id": rid})
+        stored = dict(conn.execute(text("SELECT registration_id, event_id FROM registration WHERE registration_id IN (:a, :b, :c)"),
+                                   {"a": seat, "b": second, "c": hidden}).all())
+        assert stored == {seat: full.upper(), second: full.upper(), hidden: taken_down.upper()}
+        conn.execute(text("UPDATE event SET status='TAKEN_DOWN' WHERE event_id=:id"), {"id": taken_down})
+
+    def state_of(who):
+        login(client, who)
+        return client.get("/api/state").json()
+
+    zoro = state_of("zoro")
+    assert [r["eventId"] for r in zoro["registrations"] if r["id"] == seat] == [full]
+    assert next(e for e in zoro["events"] if e["id"] == full)["isFavorite"]
+    managed = next(e for e in zoro["events"] if e["id"] == cohosted)  # Co-host through the other spelling.
+    assert managed["cohostIds"] == ["zoro"] and managed["version"] is not None
+    assert [r["id"] for r in zoro["registrations"] if r["eventId"] == cohosted] == [joined]
+    sanji = state_of("sanji")
+    assert [(r["eventId"], r["rank"]) for r in sanji["registrations"] if r["id"] == second] == [(full, 2)]
+    assert [r["eventId"] for r in sanji["registrations"] if r["id"] == hidden] == [taken_down]
+    login(client, "zoro")
+    cancel(client, seat)  # Frees the seat: nami, first in line, gets an offer.
+    assert [o["eventId"] for o in state_of("nami")["offers"] if o["registrationId"] == first] == [full]
