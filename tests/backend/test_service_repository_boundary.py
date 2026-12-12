@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import MagicMock, call
+from unittest.mock import ANY, MagicMock, call
 
 import pytest
 from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, create_engine, select
@@ -170,6 +170,10 @@ def test_snapshot_query_keeps_drafts_and_restricted_events_scoped():
         Column("event_id", String, primary_key=True), Column("visibility", String),
         Column("status", String), Column("published_at", DateTime), Column("deleted_at", DateTime),
     )
+    registrations = Table("registration", metadata, Column("registration_id", String, primary_key=True),
+                          Column("event_id", String), Column("status", String))
+    categories = Table("event_category", metadata, Column("event_id", String, primary_key=True),
+                       Column("category_id", String, primary_key=True))
     metadata.create_all(engine)
     at = now()
     repo = SnapshotRepository(metadata.tables.__getitem__)
@@ -182,10 +186,21 @@ def test_snapshot_query_keeps_drafts_and_restricted_events_scoped():
                 dict(event_id="taken-down", visibility="PUBLIC", status="TAKEN_DOWN", published_at=at, deleted_at=None),
                 dict(event_id="deleted", visibility="PUBLIC", status="DRAFT", published_at=None, deleted_at=at),
             ])
+            conn.execute(registrations.insert(), [
+                dict(registration_id="a", event_id="public", status="APPROVED"),
+                dict(registration_id="b", event_id="public", status="APPROVED"),
+                dict(registration_id="c", event_id="public", status="WAITLISTED"),
+                dict(registration_id="d", event_id="private", status="APPROVED"),
+            ])
+            conn.execute(categories.insert(), [dict(event_id="public", category_id="CAT-002"),
+                                               dict(event_id="public", category_id="CAT-001")])
             public_rows = repo.visible_events(conn, set(), set())
             member_rows = repo.visible_events(conn, {"private"}, {"draft", "deleted"})
         assert {row["event_id"] for row in public_rows} == {"public"}
         assert {row["event_id"] for row in member_rows} == {"public", "private", "draft"}
+        totals = {row["event_id"]: (row["approved_count"], row["category_ids"]) for row in member_rows}
+        assert totals["private"] == (1, None) and totals["draft"] == (0, None)
+        assert totals["public"][0] == 2 and sorted(totals["public"][1].split(",")) == ["CAT-001", "CAT-002"]
     finally:
         engine.dispose()
 
@@ -225,7 +240,7 @@ def test_reserved_seats_count_toward_the_waitlist_threshold(monkeypatch):
 
 def test_snapshot_sweeps_before_opening_one_repeatable_read_transaction():
     operations = MagicMock()
-    connection = operations.engine.connect.return_value.execution_options.return_value.__enter__.return_value
+    connection = operations.engine.connect.return_value.__enter__.return_value
     workflow = SnapshotWorkflows()
     workflow.db = SimpleNamespace(engine=operations.engine)
     workflow.sweep = operations.sweep
@@ -233,13 +248,13 @@ def test_snapshot_sweeps_before_opening_one_repeatable_read_transaction():
 
     assert workflow.snapshot("session") is operations.read_snapshot.return_value
     assert operations.mock_calls == [
-        call.sweep(),
         call.engine.connect(),
-        call.engine.connect().execution_options(isolation_level="REPEATABLE READ"),
-        call.engine.connect().execution_options().__enter__(),
-        call.engine.connect().execution_options().__enter__().begin(),
-        call.engine.connect().execution_options().__enter__().begin().__enter__(),
-        call.read_snapshot(connection, "session"),
-        call.engine.connect().execution_options().__enter__().begin().__exit__(None, None, None),
-        call.engine.connect().execution_options().__exit__(None, None, None),
+        call.engine.connect().__enter__(),
+        call.sweep(connection),
+        call.engine.connect().__enter__().execution_options(isolation_level="REPEATABLE READ"),
+        call.engine.connect().__enter__().begin(),
+        call.engine.connect().__enter__().begin().__enter__(),
+        call.read_snapshot(connection, "session", ANY),
+        call.engine.connect().__enter__().begin().__exit__(None, None, None),
+        call.engine.connect().__exit__(None, None, None),
     ]

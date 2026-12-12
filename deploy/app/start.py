@@ -29,9 +29,14 @@ def main():
         print("Schema ready; existing data preserved.", flush=True)
     finally:
         db.engine.dispose()
+    # One Python process uses one CPU. Raise UVICORN_WORKERS only where the container has more than one,
+    # since each extra process can hold 15 more database connections.
+    workers = os.environ.get("UVICORN_WORKERS", "1")
+    if not workers.isdigit() or not 1 <= int(workers) <= 16:
+        raise RuntimeError("UVICORN_WORKERS must be a whole number from 1 to 16")
     os.execvp("uvicorn", ["uvicorn", "app.main:app", "--host", "0.0.0.0",
                          "--port", os.environ.get("PORT", "8080"),
-                         "--workers", "1", "--no-access-log", "--no-proxy-headers"])
+                         "--workers", workers, "--no-access-log", "--no-proxy-headers"])
 
 
 if __name__ == "__main__":
