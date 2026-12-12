@@ -100,9 +100,10 @@ python tests/system/st_cloud.py ST-04
 ST-01 雲端千人輪次使用預先建立的 HTTP/2 連線。請先在驗收虛擬環境安裝 `httpx[http2]`。通過輪次的修訂版每容器併發上限是 512。
 
 ```powershell
-pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Deploy -PerformanceRun pfa
-pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Smoke -PerformanceRun pfa
-python tests/system/pf_joint.py --performance-run pfa
+$pfRun = "pfc"  # 各輪改用從未寫入測試資料的唯一後綴
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Deploy -PerformanceRun $pfRun
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Smoke -PerformanceRun $pfRun
+python tests/system/pf_joint.py --performance-run $pfRun
 python tests/run_person_a.py PF-01-02
 
 # ST-05／06 正式雲端輪次沿用人員 B 的 Locust 測試

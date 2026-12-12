@@ -14,13 +14,14 @@
 | ST-02 | `PASS` | 同會員 20 筆皆在首筆回應前送出，1 筆核准、19 筆重複拒絕，舊歷史保留。最後一席其中 1 筆核准、另 1 筆候補，通知無重複。 [首輪](JoinPal-ST-02-local-20261212-134619-4405fe.md) · [補強後](JoinPal-ST-02-local-20261212-135026-9f7222.md) |
 | ST-03 | `PASS` | 10 筆併送產生 1 筆自助簽到及 9 筆 ALREADY，原時間相同。人工／自助競跑仍只有 1 筆，重複人工回 409，未核准與逾期不寫入。 [首輪](JoinPal-ST-03-local-20261212-134648-8bf264.md) · [補強後](JoinPal-ST-03-local-20261212-135100-cc415a.md) |
 | PF-02 低負載 | `PASS` | 初跑人工核准 1,362 ms，遞補發邀 2,364 ms。2/2 通知由正常輪詢出現在各自收件者 DOM，MySQL 對帳成功。起點採提交請求時間的保守上界。 [預跑](JoinPal-PF-02-PILOT-local-20261212-135219-57bc03.md) · [補強選擇器後重跑](JoinPal-PF-02-PILOT-local-20261212-141222-4f3e17.md) |
+| PF-01／02 本機聯跑 | `BLOCKED` | 60 個瀏覽器工作階段備妥，58／60 則在 5 秒內顯示，59／60 則有 MySQL 紀錄。負載器在維持期沒有驗得正式查詢送出，畫面結果僅為本機對照。 [量測報告](JoinPal-PF-01-02-local-20261212-223402-d03171.md) · [本機堆疊執行紀錄](JoinPal-PF-01-02-local-20261212-223340-0c9610.md) |
 
 SYS-03 首輪的測試帳號使用 Email 驗證器拒絕的 `.test` 網域，註冊回 422。另有 10 筆既有整合測試因 fixture 種子要求 `DEV_TOOLS=true` 而未進入測試本身。重跑改用 `example.com`，僅讓既有 pytest fixture 啟用示範資料，真 HTTP 故障演練仍保持 `DEV_TOOLS=false`。 [保留首輪報告](JoinPal-SYS-03-local-20261212-134830-10e176.md)
 
 ## 雲端隔離與驗收
 
 - 首次盤點時，gcloud 選用的舊專案 `silicon-monitor-468004-k6` 無法列出 Cloud Run／Cloud SQL。由使用者確認 `project-663e79c1-6672-4984-baf` 後，使用登入中的 JoinPal 身分於 `asia-east1` 建立期末資源。
-- 正式測試入口為 `joinpal-final-qa`，固定修訂版 `joinpal-final-qa-00001-bvq`。Cloud SQL 專用來源 `joinpal-final-qa-db`，資料庫 `joinpal_qa`，IAM runtime 只能連線到這個 instance。未帶 IAM 憑證的 HTTPS 健康請求獨立驗證為 403。
+- 隔離測試入口為 `joinpal-final-qa`。首輪使用 `joinpal-final-qa-00001-bvq`，目前 100% 流量在 `joinpal-final-qa-00002-nvv`。Cloud SQL 專用來源 `joinpal-final-qa-db`，資料庫 `joinpal_qa`，IAM runtime 只能連線到這個 instance。未帶 IAM 憑證的 HTTPS 健康請求獨立驗證為 403。
 - 使用 MySQL 8.0 Enterprise、單區 `db-f1-micro`、10 GiB SSD。來源每日 04:00（台北時間）排備份，保留 14 份，Cloud SQL 執行個體保護已開啟。Cloud Run 使用 Mailpit sidecar 接收測試 SMTP。
 - 佈建操作來源 `e4724102-03ab-452d-aa5b-21ac00000025`，還原目的地 `7ba42e8a-6b16-47e6-9adb-e7ae00000025`。原始 SQL 操作可用 GCP CLI 查閱。 [佈建與驗收程式](../../deploy/gcp/setup-acceptance.ps1)
 
@@ -33,13 +34,13 @@ SYS-03 首輪的測試帳號使用 Email 驗證器拒絕的 `.test` 網域，註
 | SYS-04 還原演練 | `PASS` | 隨選備份 `1797055842304` 還原至 `joinpal-final-qa-restore-db`。備份前的兩位會員與一筆活動完整復原，備份後新增的一筆活動未出現在還原資料。還原站兩角色可登入，會員可查詢及送出報名，Cloud SQL 確認唯一核准。RPO 上界 1 分 48 秒，RTO 14 分 5 秒，均合格。 [報告](JoinPal-SYS-04-RESTORE-local-20261212-141016-31e39c.md) |
 | SYS-04 追加隨選備份 | `PASS` | 驗收來源庫 `joinpal-final-qa-db` 的備份 `1797060031844` 於 2026-12-12 15:20:31 開始，15:21:52 完成（台北時間）。Cloud SQL 回報 `SUCCESSFUL`。 |
 | SYS-04 每日自動備份與展示時間 | `PENDING` | 已驗證每日 04:00（台北時間）排程與 14 份保留設定。12 月 12 日 22:16 查核時，兩份隨選備份均成功，首份每日自動備份待核對。展示時間仍待確認。 |
-| PF-01／02 同輪 | `BLOCKED` | 首次正式同輪已啟動，200 筆活動、1,000 名會員與 60 個瀏覽器工作階段均備妥。發送器未維持計畫節奏，已停止並保留資料。將以固定窗口與 HTTP/2 連線複測。 [首輪](JoinPal-PF-01-02-first-local-20261212-161624-f17800.md) |
+| PF-01／02 隔離雲端同輪 | `BLOCKED` | 兩次實跑均未維持正式節奏。第二輪用 HTTP/2，維持期只驗得 198／60,000 筆查詢已送出、0／50 筆發布，60 個畫面探針無一在 5 秒內確認，MySQL 有 1 則探針預期通知。兩輪均保留取樣證據。 [首輪](JoinPal-PF-01-02-first-local-20261212-161624-f17800.md) · [HTTP/2 複測](JoinPal-PF-01-02-local-20261212-222307-951dc1.md) |
 | ST-01 雲端複測 | `PASS` | 驗收站修訂版 `joinpal-final-qa-00002-nvv` 將每容器併發上限調至 512，測試器先建立 40 條 HTTP/2 連線，每條分配 25 筆。1,000 筆皆在首筆回應前送出，全部回 HTTP 201。MySQL 確認 100 筆核准、900 筆候補、順位 1～900 及 2,000 則正確歸屬的通知。P95 26.406 秒。測試結束後已恢復最低執行個體設定。 [通過輪次](JoinPal-ST-01-CLOUD-local-20261212-161212-798f7e.md) · [千人首輪](JoinPal-ST-01-CLOUD-local-20261212-142018-c03160.md) · [舊修訂預熱重跑](JoinPal-ST-01-CLOUD-local-20261212-142425-8dfbdd.md) |
 | ST-04 雲端複測 | `PASS` | 修訂版 `joinpal-final-qa-00002-nvv` 以資料庫即時時鐘排到期前、到期當秒和到期後請求。12/12 子案例通過，含取消、候補、容量改版競合與背景作業。 [雲端報告](JoinPal-ST-04-CLOUD-local-20261212-162857-b6ccd6.md) |
 | ST-05／06 雲端預跑 | `PASS` | 10 位會員，維持 30 秒，共 180 筆業務請求，全數成功，資料對帳通過。停載後 4.98 秒內完成兩次成功探測。正式輪另判。 [10 人預跑](JoinPal-ST-05-06-CLOUD-local-20261212-163101-9e4b76.md) |
 | ST-05／06 人員 B 腳本接線 | `PASS` | 接上已合併的 Locust 腳本與獨立 Cloud SQL，10 人預跑 79 筆，0 筆失敗，兩次恢復探測於停止後 6.016 秒內成功。較早使用短間隔的 100 人診斷輪保留，不列入正式階梯。 [預跑](JoinPal-ST-05-06-CLOUD-local-20261212-220951-193379.md) · [短間隔診斷](JoinPal-ST-05-CLOUD-invalid-local-20261212-220335-b316a5.md) |
 | ST-05 隔離雲端 100 人 | `FAIL` | 0/3 輪穩定。三輪分別升至 97、35、66 人時觸發停測，皆未進入維持期。依計畫停止進入 200～1,000 人。 [輪次與資源指標](JoinPal-ST-05-06-CLOUD-100-summary-20261212.md) |
-| ST-06 隔離雲端 | `PENDING` | 三輪均於 32 秒內完成兩次成功探測，七項 MySQL 對帳各輪通過。整體判定待乾淨資料的 PF-01／02 同輪複測。 [恢復探測與對帳](JoinPal-ST-05-06-CLOUD-100-summary-20261212.md) |
+| ST-06 隔離雲端 | 探測 `PASS`，結案 `BLOCKED` | 三輪均於 32 秒內完成兩次成功探測，七項 MySQL 對帳各輪通過。已用乾淨資料執行 PF-01／02，該輪負載完整性未達計畫條件。 [恢復探測與對帳](JoinPal-ST-05-06-CLOUD-100-summary-20261212.md) |
 | SYS-01 隔離版 | `NOT_RUN` | #71 將隔離版列為有額外簽核需求時執行。 [既有公開站紀錄](JoinPal-SYS-01-cloud-20261208.md) |
 
 ## 補強與既有對照
