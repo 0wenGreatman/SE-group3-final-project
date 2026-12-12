@@ -1,5 +1,5 @@
 """run_person_b.app_server stops uvicorn with all of its workers, so the next round can start on the same port, and
-starts no round on a port that another service still holds."""
+runs no round whose port another service holds, whenever that service took it."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -142,10 +142,16 @@ class Health(BaseHTTPRequestHandler):
         pass
 
 
+def serve_health(port):
+    """Another service on the port that answers the same health check as JoinPal, without this round's token."""
+    other = ThreadingHTTPServer(("127.0.0.1", port), Health)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    return other
+
+
 def test_a_port_another_service_holds_blocks_the_round_before_it_starts(server):
     # Say a round before left a service behind: it answers the health check this round waits for.
-    other = ThreadingHTTPServer(("127.0.0.1", server.port), Health)
-    threading.Thread(target=other.serve_forever, daemon=True).start()
+    other = serve_health(server.port)
     try:
         with run_person_b.app_server(server.run, server.env, server.port, workers=2) as command:
             assert command is None
@@ -155,3 +161,42 @@ def test_a_port_another_service_holds_blocks_the_round_before_it_starts(server):
     finally:
         other.shutdown()
         other.server_close()
+
+
+def test_a_port_taken_after_the_check_blocks_the_round_before_its_tests(server, monkeypatch):
+    # The port is free when app_server checks it, and another service takes it before uvicorn binds it.
+    start, others = run_person_b.start_server, []
+
+    def start_after_another(*args):
+        others.append(serve_health(server.port))
+        return start(*args)
+
+    monkeypatch.setattr(run_person_b, "start_server", start_after_another)
+    try:
+        with run_person_b.app_server(server.run, server.env, server.port, workers=2) as command:
+            assert command is None
+        assert [row[:2] for row in server.recorded] == [("啟動 FastAPI", "BLOCKED")]
+        assert accepts(server.port)  # The other service is left alone.
+    finally:
+        for other in others:
+            other.shutdown()
+            other.server_close()
+    rows = started_workers(server.pids, 0)
+    assert still_alive([pid for pid, _ in rows]) == []  # Whatever this round started is stopped.
+
+
+def test_loopback_listeners_reads_windows_netstat():
+    # Windows translates the state column, as this German one; the rows are read without it.
+    netstat = """
+Aktive Verbindungen
+
+  Proto  Lokale Adresse         Remoteadresse          Status           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              ABHÖREN         1032
+  TCP    0.0.0.0:15185          0.0.0.0:0              ABHÖREN         4120
+  TCP    127.0.0.1:15185        0.0.0.0:0              ABHÖREN         5236
+  TCP    127.0.0.1:15185        127.0.0.1:50311        HERGESTELLT     5236
+  TCP    127.0.0.1:50311        127.0.0.1:15185        WARTEND         0
+  TCP    127.0.0.1:151850       0.0.0.0:0              ABHÖREN         6100
+  TCP    192.168.1.5:15185      0.0.0.0:0              ABHÖREN         7000
+"""
+    assert run_person_b.loopback_listeners(netstat, 15185) == {4120, 5236}

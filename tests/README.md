@@ -76,7 +76,7 @@ npx.cmd playwright install chromium --only-shell
 
 ST-04 的 runner 只在本機隔離堆疊為 FastAPI 與其背景 worker 控制台北時鐘，檢查截止前一秒、恰到及後一秒。同步輪次先鎖該活動的 MySQL 資料列，讓請求重疊後放行。每種競合使用新活動，執行紀錄保存送達時間、HTTP 結果、MySQL 死鎖計數，以及報名、遞補、取消、通知和稽核對帳。
 
-`--workers N` 讓本機 FastAPI 以 N 個 Uvicorn 程序執行，預設 1。一個 Python 程序只用得到一顆 CPU，每秒約 200 次查詢的 PF-01 需要多個程序，本機驗證使用 4；ST-05 的 FastAPI 容器固定 1 個程序。結束時連同所有 worker 一起停止，supervisor 提前退出也一樣（Windows 以 Job Object 追蹤整個程序樹）。啟動前測試埠若已有程序監聽，本輪不啟動；結束後若仍有程序監聽，兩者報告都標為 BLOCKED。`/api/state` 的 `Server-Timing` 回應標頭依序記錄 `pool`、`sweep`、`sql`、`build`、`json` 各段毫秒數，可隨樣本一起收集。
+`--workers N` 讓本機 FastAPI 以 N 個 Uvicorn 程序執行，預設 1。一個 Python 程序只用得到一顆 CPU，每秒約 200 次查詢的 PF-01 需要多個程序，本機驗證使用 4；ST-05 的 FastAPI 容器固定 1 個程序。結束時連同所有 worker 一起停止，supervisor 提前退出也一樣（Windows 以 Job Object 追蹤整個程序樹）。每輪產生一個識別碼，本機 FastAPI 只在 `/api/health` 的回應標頭帶回，健康回應帶著本輪識別碼才算就緒；Windows 另確認測試埠上沒有本輪以外的程序同時監聽。啟動前測試埠已有程序監聽、健康檢查由其他服務回應，或結束後仍有程序監聽，報告都標為 BLOCKED。`/api/state` 的 `Server-Timing` 回應標頭依序記錄 `pool`、`sweep`、`sql`、`build`、`json` 各段毫秒數，可隨樣本一起收集。
 
 ## ST-05／06 本機階梯與恢復
 

@@ -2,19 +2,24 @@
 
 import argparse
 from contextlib import contextmanager, suppress
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
+import secrets
 import signal
 import socket
 import subprocess
 import sys
 import time
+from urllib.error import HTTPError
 from urllib.request import ProxyHandler, build_opener
 
 from run_local import BACKEND, FRONTEND, NPM, ROOT, Run, local_docker, local_stack
 
 WINDOWS = os.name == "nt"
+# The header person_b_instance adds to the health check of the server this round starts.
+INSTANCE_HEADER = "x-joinpal-b-instance"
 
 if WINDOWS:
     import ctypes
@@ -35,7 +40,11 @@ if WINDOWS:
                     ("total_processes", ctypes.c_uint32), ("active_processes", ctypes.c_uint32),
                     ("terminated_processes", ctypes.c_uint32)]
 
-    JOB_ACCOUNTING, JOB_LIMITS, KILL_ON_JOB_CLOSE, CREATE_SUSPENDED = 1, 9, 0x2000, 0x4
+    class JobProcesses(ctypes.Structure):
+        """JOBOBJECT_BASIC_PROCESS_ID_LIST, with room for a launcher, the supervisor and 16 workers, and to spare."""
+        _fields_ = [("assigned", ctypes.c_uint32), ("listed", ctypes.c_uint32), ("ids", ctypes.c_size_t * 64)]
+
+    JOB_ACCOUNTING, JOB_PROCESSES, JOB_LIMITS, KILL_ON_JOB_CLOSE, CREATE_SUSPENDED = 1, 3, 9, 0x2000, 0x4
     KERNEL32 = ctypes.WinDLL("kernel32", use_last_error=True)
     NTDLL = ctypes.WinDLL("ntdll")
     KERNEL32.CreateJobObjectW.restype = ctypes.c_void_p
@@ -109,6 +118,49 @@ def stop_server(server):
     server.wait()
 
 
+def loopback_listeners(netstat, port):
+    """PIDs that `netstat -ano -p TCP` shows listening on the port for 127.0.0.1. A listening row has the remote
+    address 0.0.0.0:0; its state is not read, as Windows translates it."""
+    return {int(fields[4]) for fields in map(str.split, netstat.splitlines())
+            if len(fields) == 5 and fields[0] == "TCP" and fields[2] == "0.0.0.0:0" and fields[4].isdigit()
+            and fields[1] in (f"127.0.0.1:{port}", f"0.0.0.0:{port}")}
+
+
+def strangers(server, port):
+    """PIDs outside this round's job that listen on the port too. Windows lets a socket with SO_REUSEADDR, as
+    uvicorn's is with --workers, bind a port another program already listens on; either may then take a connection.
+    Elsewhere the second bind fails and uvicorn exits."""
+    if not WINDOWS:
+        return set()
+    processes = JobProcesses()
+    win_check(KERNEL32.QueryInformationJobObject(server.job, JOB_PROCESSES, ctypes.byref(processes),
+                                                 ctypes.sizeof(processes), None))
+    netstat = subprocess.run(["netstat.exe", "-ano", "-p", "TCP"], capture_output=True, text=True, errors="replace",
+                             timeout=15, check=True).stdout
+    return loopback_listeners(netstat, port) - set(processes.ids[:processes.listed])
+
+
+def health(opener, origin, token):
+    """"ready" once this round's server passes the health check, "other" when something else answers it."""
+    try:
+        try:
+            response = opener.open(f"{origin}/api/health", timeout=1)
+        except HTTPError as error:
+            response = error
+        with response:
+            if response.headers.get(INSTANCE_HEADER) != token:
+                return "other"
+            status, body = response.status, response.read()
+    except OSError:
+        return None
+    except HTTPException:  # Not even HTTP.
+        return "other"
+    try:
+        return "ready" if status == 200 and json.loads(body) == {"status": "ok", "database": "mysql"} else None
+    except ValueError:
+        return None
+
+
 def listening(port, wait=5):
     """Whether something still accepts connections on the port after up to `wait` seconds."""
     deadline = time.monotonic() + wait
@@ -125,8 +177,13 @@ def listening(port, wait=5):
 @contextmanager
 def app_server(run, env, port, workers=1):
     origin = f"http://127.0.0.1:{port}"
-    factory = env.get("JOINPAL_B_FACTORY", "app.main:create_app")
-    command = [sys.executable, "-m", "uvicorn", factory, "--factory",
+    # Checking the port first leaves a gap until uvicorn binds it, so the health check must also come from the server
+    # this round starts: person_b_instance answers it with the round's token.
+    token = secrets.token_hex(16)
+    env = {**env, "JOINPAL_B_TARGET": env.get("JOINPAL_B_FACTORY", "app.main:create_app"),
+           "JOINPAL_B_INSTANCE": token,
+           "PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT / "tests/system"), env.get("PYTHONPATH")]))}
+    command = [sys.executable, "-m", "uvicorn", "person_b_instance:make_app", "--factory",
                "--host", "127.0.0.1", "--port", str(port), "--no-access-log", "--workers", str(workers)]
     if listening(port, wait=0):
         # Whatever holds the port would pass the health check for this round, and the tests would run against it.
@@ -135,26 +192,31 @@ def app_server(run, env, port, workers=1):
         return
     with (run.logs / "fastapi.log").open("wb") as log:
         server = start_server(command, env, log)
+        shared = False
         try:
             opener = build_opener(ProxyHandler({}))
-            deadline = time.monotonic() + 30
-            while server.poll() is None and time.monotonic() < deadline:
-                try:
-                    with opener.open(f"{origin}/api/health", timeout=1) as response:
-                        healthy = json.load(response) == {"status": "ok", "database": "mysql"}
-                    if healthy:
-                        break
-                except OSError:
-                    pass
-                time.sleep(0.25)
-            else:
-                run.record("啟動 FastAPI", "BLOCKED", "未在 30 秒內通過健康檢查或已提前結束，見 fastapi.log")
-                yield None
+            state, deadline = None, time.monotonic() + 30
+            while state is None and server.poll() is None and time.monotonic() < deadline:
+                state = health(opener, origin, token)
+                if state is None:
+                    time.sleep(0.25)
+            others = strangers(server, port) if state == "ready" else set()
+            shared = state == "other" or bool(others)
+            if state == "ready" and not others:
+                yield command
                 return
-            yield command
+            if state == "other":
+                reason = f"埠 {port} 的健康檢查由其他服務回應，不是本輪啟動的 FastAPI"
+            elif others:
+                reason = f"埠 {port} 另有本輪以外的程序同時監聽（PID {', '.join(map(str, sorted(others)))}）"
+            else:
+                reason = "未在 30 秒內通過健康檢查或已提前結束，見 fastapi.log"
+            run.record("啟動 FastAPI", "BLOCKED", reason)
+            yield None
         finally:
             stop_server(server)
-            if listening(port):
+            # Another service on the port is already reported, and would keep it busy after this round's server.
+            if not shared and listening(port):
                 run.record("停止 FastAPI", "BLOCKED", f"結束後仍有程序在埠 {port} 監聽，下一輪可能連到這一輪的服務")
 
 
