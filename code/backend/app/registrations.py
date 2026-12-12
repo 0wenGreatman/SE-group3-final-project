@@ -19,7 +19,7 @@ Waitlist (BR-020～024, BR-027):
 """
 from datetime import timedelta
 import uuid
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, text
 from .governance import retry_deadlock
 from .domain import ACTIVE, Input, Problem, StrictBool, StrictStr, require, now, clean, text_error
 
@@ -373,18 +373,27 @@ class RegistrationService:
                         f"checkin-closed:{row['registration_id']}")
 
     def due_event_ids(self, conn):
-        requests, regs, offers, events = (self.t(t) for t in ("cancellation_request", "registration", "waitlist_offer", "event"))
         at = now()
-        due = set(conn.scalars(select(regs.c.event_id).join(requests, regs.c.registration_id == requests.c.registration_id)
-                               .where(requests.c.status == REQUEST_OPEN, requests.c.deadline_at <= at)).all())
-        due.update(conn.scalars(select(offers.c.event_id).where(offers.c.status == OFFER_OPEN, offers.c.expires_at <= at)).all())
-        checking_in = and_(events.c.published_at.is_not(None), events.c.status != "CANCELLED",
-                           events.c.start_at <= at + timedelta(minutes=30))
-        due.update(conn.scalars(select(regs.c.event_id).join(events, events.c.event_id == regs.c.event_id).where(
-            checking_in, regs.c.status.in_(("PENDING", "WAITLISTED")), regs.c.closed_result.is_(None))).all())
-        due.update(conn.scalars(select(offers.c.event_id).join(events, events.c.event_id == offers.c.event_id).where(
-            checking_in, offers.c.status == OFFER_OPEN)).all())
-        return due
+        cutoff = at + timedelta(minutes=30)
+        stmt = text("""
+            SELECT r.event_id FROM cancellation_request cr
+            JOIN registration r ON r.registration_id = cr.registration_id
+            WHERE cr.status = :req_open AND cr.deadline_at <= :at
+            UNION
+            SELECT wo.event_id FROM waitlist_offer wo
+            WHERE wo.status = :offer_open AND wo.expires_at <= :at
+            UNION
+            SELECT r.event_id FROM registration r
+            JOIN event e ON e.event_id = r.event_id
+            WHERE e.published_at IS NOT NULL AND e.status != 'CANCELLED' AND e.start_at <= :cutoff
+              AND r.status IN ('PENDING', 'WAITLISTED') AND r.closed_result IS NULL
+            UNION
+            SELECT wo.event_id FROM waitlist_offer wo
+            JOIN event e ON e.event_id = wo.event_id
+            WHERE e.published_at IS NOT NULL AND e.status != 'CANCELLED' AND e.start_at <= :cutoff
+              AND wo.status = :offer_open
+        """)
+        return set(conn.scalars(stmt, {"req_open": REQUEST_OPEN, "offer_open": OFFER_OPEN, "at": at, "cutoff": cutoff}).all())
 
     @retry_deadlock
     def sweep(self):

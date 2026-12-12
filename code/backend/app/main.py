@@ -1,17 +1,21 @@
 import asyncio
 import logging
+import os
+import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+import anyio
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic_core import to_json
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from .config import Settings
 from .client_ip import client_ip
-from .db import Database
+from .db import Database, track_timing
 from .domain import Problem, require, RegistrationInput, LoginInput, MailInput, TokenInput, ResetInput, EventWrite, ReviewInput, RoomInput, ShareInput
 from .mail import deliver_pending
 from .service import Service
@@ -49,6 +53,11 @@ def create_app(settings=None):
 
     @asynccontextmanager
     async def lifespan(app):
+        limiter = anyio.to_thread.current_default_thread_limiter()
+        try:
+            limiter.total_tokens = max(1, int(os.environ.get("ANYIO_THREADPOOL_TOKENS", "128")))
+        except ValueError:
+            limiter.total_tokens = 128
         db.reflect()
         require({"api_session", "ownership_nomination"} <= db.meta.tables.keys(), "Run python -m app.cli migrate first", 503)
         worker = asyncio.create_task(mail_worker())
@@ -209,14 +218,28 @@ def create_app(settings=None):
         return service.save_option(token(request), kind, values, option_id)
 
     @app.get("/api/health")
-    def health():
-        with db.engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
+    def health(response: Response):
+        with track_timing() as timing:
+            with db.engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+        response.headers["Server-Timing"] = f"pool;dur={timing['pool_ms']:.2f}, sql;dur={timing['sql_ms']:.2f}"
         return {"status": "ok", "database": "mysql"}
 
     @app.get("/api/state")
     def state(request: Request):
-        return service.snapshot(token(request))
+        t0 = time.perf_counter()
+        with track_timing() as timing:
+            payload = service.snapshot(token(request))
+        t1 = time.perf_counter()
+        body = to_json(payload)
+        t2 = time.perf_counter()
+        header = (
+            f"pool;dur={timing['pool_ms']:.2f}, "
+            f"sql;dur={timing['sql_ms']:.2f};desc=\"q={timing['queries']}\", "
+            f"serialize;dur={(t2 - t1) * 1000.0:.2f}, "
+            f"app;dur={(t2 - t0) * 1000.0:.2f}"
+        )
+        return Response(content=body, media_type="application/json", headers={"Server-Timing": header})
 
     @app.post("/api/auth/register", status_code=201)
     def register(values: RegistrationInput, request: Request, response: Response):
@@ -409,7 +432,19 @@ def create_app(settings=None):
 
     @app.get("/api/notifications")
     def notifications(request: Request):
-        return service.notifications(token(request))
+        t0 = time.perf_counter()
+        with track_timing() as timing:
+            payload = service.notifications(token(request))
+        t1 = time.perf_counter()
+        body = to_json(payload)
+        t2 = time.perf_counter()
+        header = (
+            f"pool;dur={timing['pool_ms']:.2f}, "
+            f"sql;dur={timing['sql_ms']:.2f};desc=\"q={timing['queries']}\", "
+            f"serialize;dur={(t2 - t1) * 1000.0:.2f}, "
+            f"app;dur={(t2 - t0) * 1000.0:.2f}"
+        )
+        return Response(content=body, media_type="application/json", headers={"Server-Timing": header})
 
     @app.post("/api/admin/events/lookup")
     def admin_event_lookup(values: MemberReference, request: Request):

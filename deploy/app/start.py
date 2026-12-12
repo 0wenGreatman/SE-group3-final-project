@@ -29,9 +29,10 @@ def main():
         print("Schema ready; existing data preserved.", flush=True)
     finally:
         db.engine.dispose()
+    workers = os.environ.get("UVICORN_WORKERS", "1")
     os.execvp("uvicorn", ["uvicorn", "app.main:app", "--host", "0.0.0.0",
                          "--port", os.environ.get("PORT", "8080"),
-                         "--workers", "1", "--no-access-log", "--no-proxy-headers"])
+                         "--workers", workers, "--no-access-log", "--no-proxy-headers"])
 
 
 if __name__ == "__main__":

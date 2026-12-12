@@ -12,8 +12,8 @@ class NotificationWorkflows:
             self.notices.mark_read(conn, user["user_id"], self._now(), notification_id=notification_id)
 
     def notifications(self, token):
-        with self.db.engine.begin() as conn:
-            user = self.current(conn, token, verified=True)
+        with self.db.engine.connect() as conn:
+            user = self.current(conn, token, verified=True, lock=False)
             return dict(userId=user["user_id"], notifications=self.own_notifications(conn, user["user_id"]))
 
     def own_notifications(self, conn, user_id):

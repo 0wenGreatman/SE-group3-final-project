@@ -1,6 +1,6 @@
 """Reports and stable administrative options (F23–F25)."""
 import uuid
-from sqlalchemy import select
+from sqlalchemy import select, text
 from .domain import Input, StrictStr, StrictBool, require, clean, text_error, now, millis
 from .governance import retry_deadlock
 
@@ -26,12 +26,25 @@ class OptionInput(Input):
 
 class ModerationService:
     def option_rows(self, conn):
-        categories, reasons = self.t("category"), self.t("report_reason")
-        return dict(categories=[dict(id=r.category_id, name=r.name, active=bool(r.is_active))
-                    for r in conn.execute(select(categories).order_by(categories.c.name))],
-                    reasons=[dict(id=r.reason_id, name=r.title, active=bool(r.is_active),
-                    targets=(["EVENT"] if r.applies_to_event else []) + (["REVIEW"] if r.applies_to_review else []))
-                    for r in conn.execute(select(reasons).order_by(reasons.c.title))])
+        stmt = text("""
+            SELECT CAST('cat' AS CHAR(8)) AS kind, category_id AS id, name AS label,
+                   is_active AS active, 0 AS to_event, 0 AS to_review
+            FROM category
+            UNION ALL
+            SELECT 'reason', reason_id, title, is_active, applies_to_event, applies_to_review
+            FROM report_reason
+            ORDER BY kind, label
+        """)
+        categories, reasons = [], []
+        for r in conn.execute(stmt):
+            if r.kind == "cat":
+                categories.append(dict(id=r.id, name=r.label, active=bool(r.active)))
+            else:
+                reasons.append(dict(
+                    id=r.id, name=r.label, active=bool(r.active),
+                    targets=(["EVENT"] if r.to_event else []) + (["REVIEW"] if r.to_review else []),
+                ))
+        return dict(categories=categories, reasons=reasons)
 
     def options(self):
         with self.db.engine.connect() as conn:

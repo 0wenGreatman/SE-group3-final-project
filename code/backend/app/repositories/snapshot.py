@@ -1,9 +1,100 @@
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, bindparam, func, or_, select, text
 
 
 class SnapshotRepository:
     def __init__(self, table):
         self.table = table
+
+    def user_summary(self, conn, user_id):
+        stmt = text("""
+            SELECT CAST('reg' AS CHAR(16)) AS kind, event_id AS item_id, status AS s1, closed_result AS s2, 0 AS cnt
+            FROM registration WHERE user_id = :uid
+            UNION ALL
+            SELECT 'owned', event_id, NULL, NULL, 0
+            FROM event WHERE owner_id = :uid
+            UNION ALL
+            SELECT 'cohost', event_id, NULL, NULL, 0
+            FROM event_organizer WHERE user_id = :uid AND removed_at IS NULL
+            UNION ALL
+            SELECT 'draft', event_id, NULL, NULL, 0
+            FROM event WHERE created_by = :uid AND published_at IS NULL AND deleted_at IS NULL
+            UNION ALL
+            SELECT 'room', rc.event_id, NULL, NULL, 0
+            FROM room_access ra JOIN room_code rc ON rc.code = ra.code
+            WHERE ra.user_id = :uid AND rc.retired_at IS NULL AND rc.event_id IS NOT NULL
+            UNION ALL
+            SELECT 'inv', i.event_id, i.status, e.visibility, 0
+            FROM invitation i JOIN event e ON e.event_id = i.event_id
+            WHERE i.invitee_id = :uid
+            UNION ALL
+            SELECT 'fav', event_id, NULL, NULL, 0
+            FROM favorite WHERE user_id = :uid
+            UNION ALL
+            SELECT 'offer_cnt', NULL, NULL, NULL, COUNT(*)
+            FROM waitlist_offer WHERE invitee_id = :uid
+            UNION ALL
+            SELECT 'note_cnt', NULL, NULL, NULL, COUNT(*)
+            FROM notification WHERE user_id = :uid
+        """)
+        return conn.execute(stmt, {"uid": user_id}).mappings().all()
+
+    def visible_events_enriched(self, conn, rooms, listed):
+        clauses = ["(e.visibility = 'PUBLIC' AND e.published_at IS NOT NULL AND e.status != 'TAKEN_DOWN')"]
+        params = {}
+        expanding = []
+        if rooms:
+            clauses.append("(e.visibility != 'PUBLIC' AND e.published_at IS NOT NULL AND e.status != 'TAKEN_DOWN' AND e.event_id IN :rooms)")
+            params["rooms"] = list(rooms)
+            expanding.append(bindparam("rooms", expanding=True))
+        if listed:
+            clauses.append("(e.event_id IN :listed)")
+            params["listed"] = list(listed)
+            expanding.append(bindparam("listed", expanding=True))
+        where_or = " OR ".join(clauses)
+        stmt = text(f"""
+            SELECT e.*,
+                   u.user_id AS owner_user_id,
+                   u.display_name AS owner_display_name,
+                   u.bio AS owner_bio,
+                   u.city AS owner_city,
+                   u.real_name AS owner_real_name,
+                   u.email AS owner_email,
+                   u.gender AS owner_gender,
+                   COALESCE(ac.approved_count, 0) AS approved_count,
+                   ec.cat_csv AS cat_csv,
+                   eo.cohost_csv AS cohost_csv
+            FROM event e
+            JOIN `user` u ON u.user_id = e.owner_id
+            LEFT JOIN (
+                SELECT event_id, COUNT(*) AS approved_count
+                FROM registration
+                WHERE status = 'APPROVED'
+                GROUP BY event_id
+            ) ac ON ac.event_id = e.event_id
+            LEFT JOIN (
+                SELECT event_id, GROUP_CONCAT(category_id ORDER BY category_id SEPARATOR ',') AS cat_csv
+                FROM event_category
+                GROUP BY event_id
+            ) ec ON ec.event_id = e.event_id
+            LEFT JOIN (
+                SELECT event_id, GROUP_CONCAT(user_id ORDER BY organizer_id SEPARATOR ',') AS cohost_csv
+                FROM event_organizer
+                WHERE removed_at IS NULL
+                GROUP BY event_id
+            ) eo ON eo.event_id = e.event_id
+            WHERE e.deleted_at IS NULL AND ({where_or})
+        """)
+        if expanding:
+            stmt = stmt.bindparams(*expanding)
+        return conn.execute(stmt, params).mappings().all()
+
+    def registrations_by_user(self, conn, user_id):
+        regs = self.table("registration")
+        return conn.execute(select(regs).where(regs.c.user_id == user_id)).mappings().all()
+
+    def offers_for_invitee(self, conn, user_id):
+        waitlist_offers = self.table("waitlist_offer")
+        return conn.execute(select(waitlist_offers).where(waitlist_offers.c.invitee_id == user_id)).mappings().all()
 
     def managed_event_ids(self, conn, user_id):
         events = self.table("event")

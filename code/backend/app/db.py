@@ -1,6 +1,39 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
+import os
 from pathlib import Path
 import re
+import time
 from sqlalchemy import create_engine, event, inspect, MetaData, text
+
+_request_timing: ContextVar[dict | None] = ContextVar("joinpal_request_timing", default=None)
+
+
+@contextmanager
+def track_timing():
+    metrics = {"pool_ms": 0.0, "sql_ms": 0.0, "queries": 0}
+    token = _request_timing.set(metrics)
+    try:
+        yield metrics
+    finally:
+        _request_timing.reset(token)
+
+
+def _env_int(name, default):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _env_bool(name, default):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
 
 API_SCHEMA = """
 CREATE TABLE IF NOT EXISTS api_rolling_gate (
@@ -47,7 +80,42 @@ CREATE TABLE IF NOT EXISTS api_schema_migration (
 
 class Database:
     def __init__(self, url):
-        self.engine = create_engine(url, pool_pre_ping=True, isolation_level="READ COMMITTED")
+        self.engine = create_engine(
+            url,
+            pool_size=_env_int("DB_POOL_SIZE", 20),
+            max_overflow=_env_int("DB_MAX_OVERFLOW", 25),
+            pool_timeout=_env_int("DB_POOL_TIMEOUT", 10),
+            pool_recycle=_env_int("DB_POOL_RECYCLE", 300),
+            pool_pre_ping=_env_bool("DB_POOL_PRE_PING", False),
+            isolation_level="READ COMMITTED",
+        )
+
+        raw_connect = self.engine.pool.connect
+
+        def timed_connect():
+            timing = _request_timing.get()
+            if timing is None:
+                return raw_connect()
+            start = time.perf_counter()
+            try:
+                return raw_connect()
+            finally:
+                timing["pool_ms"] += (time.perf_counter() - start) * 1000.0
+
+        self.engine.pool.connect = timed_connect
+
+        @event.listens_for(self.engine, "before_cursor_execute")
+        def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+            if _request_timing.get() is not None:
+                context._joinpal_sql_start = time.perf_counter()
+
+        @event.listens_for(self.engine, "after_cursor_execute")
+        def after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+            timing = _request_timing.get()
+            start = getattr(context, "_joinpal_sql_start", None)
+            if timing is not None and start is not None:
+                timing["sql_ms"] += (time.perf_counter() - start) * 1000.0
+                timing["queries"] += 1
 
         @event.listens_for(self.engine, "connect")
         def set_timezone(connection, _):
@@ -96,7 +164,18 @@ class Database:
                 # Additive upgrade: edit version, so hosts editing at once cannot overwrite each other.
                 if "version" not in {c["name"] for c in inspector.get_columns("event")}:
                     conn.exec_driver_sql("ALTER TABLE event ADD COLUMN version INT NOT NULL DEFAULT 1")
+                # Additive upgrade: composite indexes for sweep() and snapshot() hot paths.
+                perf_indexes = (
+                    ("cancellation_request", "idx_cancellation_request_status_deadline", "status, deadline_at"),
+                    ("waitlist_offer", "idx_waitlist_offer_status_expires", "status, expires_at"),
+                    ("event", "idx_event_visibility_pub_status", "visibility, published_at, status"),
+                    ("registration", "idx_registration_status_event_reg", "status, event_id, registered_at, registration_id"),
+                )
+                for table_name, index_name, columns in perf_indexes:
+                    if index_name not in {i["name"] for i in inspector.get_indexes(table_name)}:
+                        conn.exec_driver_sql(f"CREATE INDEX {index_name} ON {table_name} ({columns})")
                 conn.execute(text("INSERT IGNORE INTO api_schema_migration VALUES ('001_week_one_api', NOW())"))
+                conn.execute(text("INSERT IGNORE INTO api_schema_migration VALUES ('002_perf_indexes', NOW())"))
                 conn.commit()
             finally:
                 conn.execute(text("SELECT RELEASE_LOCK('joinpal_schema_migration')"))
