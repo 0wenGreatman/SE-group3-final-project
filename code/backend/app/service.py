@@ -67,6 +67,8 @@ class Service(
         self._sweep_lock = threading.Lock()
         self._swept_second = None
         self._swept_mono = 0.0
+        self._catalog_lock = threading.Lock()
+        self._catalog_cache = None
 
     @staticmethod
     def _now():

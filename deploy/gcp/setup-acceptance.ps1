@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet('CreateSql', 'PrepareRuntime', 'Deploy', 'Smoke')]
     [Parameter(Mandatory = $true)]
     [string]$Stage,
@@ -7,7 +7,9 @@ param(
     [ValidatePattern('^[a-z][a-z0-9]{0,10}$')]
     [string]$PerformanceRun,
     [ValidateSet(2, 4)]
-    [int]$PerformanceMaxInstances = 2
+    [int]$PerformanceMaxInstances = 2,
+    [ValidateRange(0, 4)]
+    [int]$PerformanceMinInstances = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,9 +31,14 @@ if ($RestoreTarget) {
     $runtime = "$runtimeName@$project.iam.gserviceaccount.com"
     $secret = 'joinpal-final-qa-restore-db-url'
 }
-if (!$PerformanceRun -and $PerformanceMaxInstances -ne 2) {
+if (!$PerformanceRun -and ($PerformanceMaxInstances -ne 2 -or $PerformanceMinInstances -ne 0)) {
     throw 'Only performance services may use a different instance limit.'
 }
+$appCpu = '1'
+$appMemory = '512Mi'
+$startupPeriod = 5
+$perfEnvYaml = ''
+$minScaleYaml = ''
 if ($PerformanceRun) {
     if ($RestoreTarget -or $Stage -notin @('Deploy', 'Smoke')) {
         throw 'Performance runs use a separate schema on the existing acceptance instance.'
@@ -40,7 +47,21 @@ if ($PerformanceRun) {
     $database = "joinpal_pf_$PerformanceRun"
     $databaseUser = "joinpal_pf_$PerformanceRun"
     $secret = "$service-db-url"
-    $containerConcurrency = 512
+    $containerConcurrency = 120
+    $appCpu = '2'
+    $appMemory = '2Gi'
+    $startupPeriod = 2
+    $perfEnvYaml = @"
+            - name: UVICORN_WORKERS
+              value: '2'
+            - name: DB_POOL_SIZE
+              value: '12'
+            - name: DB_MAX_OVERFLOW
+              value: '12'
+"@
+    if ($PerformanceMinInstances -gt 0) {
+        $minScaleYaml = "`n        autoscaling.knative.dev/minScale: '$PerformanceMinInstances'"
+    }
 }
 $connection = "${project}:${region}:${instance}"
 $mailpit = 'docker.io/axllent/mailpit@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68'
@@ -257,7 +278,7 @@ spec:
   template:
     metadata:
       annotations:
-        autoscaling.knative.dev/maxScale: '$PerformanceMaxInstances'
+        autoscaling.knative.dev/maxScale: '$PerformanceMaxInstances'$minScaleYaml
         run.googleapis.com/execution-environment: gen2
         run.googleapis.com/cloudsql-instances: $connection
         run.googleapis.com/container-dependencies: '{"app":["mailpit"]}'
@@ -290,6 +311,7 @@ spec:
               value: '1025'
             - name: SMTP_STARTTLS
               value: 'false'
+$perfEnvYaml
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -297,13 +319,13 @@ spec:
                   key: '$version'
           resources:
             limits:
-              cpu: '1'
-              memory: 512Mi
+              cpu: '$appCpu'
+              memory: $appMemory
           startupProbe:
             httpGet:
               path: /api/health
               port: 8080
-            periodSeconds: 5
+            periodSeconds: $startupPeriod
             failureThreshold: 35
         - name: mailpit
           image: $mailpit

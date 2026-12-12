@@ -5,6 +5,62 @@ class SnapshotRepository:
     def __init__(self, table):
         self.table = table
 
+    def public_catalog_fingerprint(self, conn):
+        stmt = text("""
+            SELECT
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|',
+                        event_id, owner_id, created_by, COALESCE(source_poll_id, '<N>'),
+                        title, COALESCE(description, '<N>'), COALESCE(region, '<N>'),
+                        COALESCE(location, '<N>'), COALESCE(event_type, '<N>'), visibility,
+                        COALESCE(approval_mode, '<N>'), status, COALESCE(capacity, -1), version,
+                        COALESCE(registration_start_at, '<N>'), COALESCE(registration_end_at, '<N>'),
+                        COALESCE(start_at, '<N>'), COALESCE(end_at, '<N>'), published_at,
+                        COALESCE(registration_closed_early_at, '<N>'),
+                        COALESCE(cancelled_at, '<N>'), COALESCE(cancel_reason, '<N>')
+                    ))), 0), ':',
+                    COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', event_id, status, version, COALESCE(capacity, -1)))), 0)
+                ) FROM event
+                WHERE deleted_at IS NULL AND visibility = 'PUBLIC'
+                  AND published_at IS NOT NULL AND status != 'TAKEN_DOWN') AS ev_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', event_id, category_id))), 0), ':',
+                    COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', event_id, category_id))), 0)
+                ) FROM event_category) AS cat_link_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', organizer_id, event_id, user_id))), 0), ':',
+                    COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', organizer_id, event_id, user_id))), 0)
+                ) FROM event_organizer WHERE removed_at IS NULL) AS org_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', event_id, registration_id))), 0), ':',
+                    COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', event_id, registration_id))), 0)
+                ) FROM registration WHERE status = 'APPROVED') AS app_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|',
+                        u.user_id, u.display_name, COALESCE(u.bio, '<N>'),
+                        COALESCE(u.city, '<N>'), u.real_name, u.email, u.gender
+                    ))), 0)
+                ) FROM event e
+                JOIN `user` u ON u.user_id = e.owner_id
+                WHERE e.deleted_at IS NULL AND e.visibility = 'PUBLIC'
+                  AND e.published_at IS NOT NULL AND e.status != 'TAKEN_DOWN') AS owner_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', category_id, name, is_active))), 0)
+                ) FROM category) AS opt_cat_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', reason_id, title, is_active, applies_to_event, applies_to_review))), 0)
+                ) FROM report_reason) AS opt_rr_fp
+        """)
+        row = conn.execute(stmt).one()
+        return tuple(row)
+
     def user_summary(self, conn, user_id):
         stmt = text("""
             SELECT CAST('reg' AS CHAR(16)) AS kind, event_id AS item_id, status AS s1, closed_result AS s2, 0 AS cnt

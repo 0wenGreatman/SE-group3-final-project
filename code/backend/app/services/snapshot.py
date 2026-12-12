@@ -53,6 +53,87 @@ class SnapshotWorkflows:
             with conn.begin():
                 return self._snapshot(conn, token)
 
+    def _build_public_event_dict(self, e, at, can_favorite):
+        return dict(
+            id=e["event_id"], ownerId=e["owner_id"],
+            canAnnounce=False, canFavorite=can_favorite, isFavorite=False,
+            title=e["title"], description=e["description"] or "",
+            region=e["region"] or "", location=e["location"] or "", type=e["event_type"] or "",
+            approvalMode=e["approval_mode"] or "", visibility=e["visibility"], capacity=e["capacity"],
+            publishedAt=millis(e["published_at"]), startAt=millis(e["start_at"]), endAt=millis(e["end_at"]),
+            regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
+            registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e, at=at),
+            cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "",
+            approvedCount=int(e["approved_count"] or 0),
+            roomCode="", createdBy=None, sourcePollId=None, version=None,
+            categories=e["cat_csv"].split(",") if e["cat_csv"] else [],
+            cohostIds=e["cohost_csv"].split(",") if e["cohost_csv"] else [],
+            art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"),
+            subtitle="",
+        )
+
+    def _get_public_catalog(self, conn):
+        lock = getattr(self, "_catalog_lock", None)
+        if lock is None:
+            return None
+        fp = self.snapshots.public_catalog_fingerprint(conn)
+        sec = self._now().replace(microsecond=0)
+        cache = self._catalog_cache
+        if cache is not None and cache["fp"] == fp and cache["sec"] == sec:
+            return cache
+        with lock:
+            cache = self._catalog_cache
+            if cache is not None and cache["fp"] == fp and cache["sec"] == sec:
+                return cache
+            if cache is not None and cache["fp"] == fp:
+                raw_rows = cache["raw_rows"]
+                options = cache["options"]
+                owner_users_map = cache["owner_users_map"]
+                owner_public_users = cache["owner_public_users"]
+                raw_by_id = cache["raw_by_id"]
+                event_ids = cache["event_ids"]
+                public_id_set = cache["public_id_set"]
+                index_by_id = cache["index_by_id"]
+            else:
+                raw_rows = [dict(r) for r in self.snapshots.visible_events_enriched(conn, set(), set())]
+                options = self.option_rows(conn)
+                raw_by_id = {e["event_id"]: e for e in raw_rows}
+                event_ids = [e["event_id"] for e in raw_rows]
+                public_id_set = set(event_ids)
+                index_by_id = {eid: idx for idx, eid in enumerate(event_ids)}
+                owner_users_map = {}
+                for e in raw_rows:
+                    oid = e["owner_user_id"]
+                    if oid not in owner_users_map:
+                        owner_users_map[oid] = {
+                            "user_id": oid,
+                            "display_name": e["owner_display_name"],
+                            "bio": e["owner_bio"],
+                            "city": e["owner_city"],
+                            "real_name": e["owner_real_name"],
+                            "email": e["owner_email"],
+                            "gender": e["owner_gender"],
+                        }
+                owner_public_users = {oid: self.public_user(u, private=False) for oid, u in owner_users_map.items()}
+            events_verified = [self._build_public_event_dict(e, sec, True) for e in raw_rows]
+            events_guest = [self._build_public_event_dict(e, sec, False) for e in raw_rows]
+            updated = {
+                "fp": fp,
+                "sec": sec,
+                "raw_rows": raw_rows,
+                "raw_by_id": raw_by_id,
+                "event_ids": event_ids,
+                "public_id_set": public_id_set,
+                "index_by_id": index_by_id,
+                "owner_users_map": owner_users_map,
+                "owner_public_users": owner_public_users,
+                "options": options,
+                "events_verified": events_verified,
+                "events_guest": events_guest,
+            }
+            self._catalog_cache = updated
+            return updated
+
     def _snapshot(self, conn, token):
         user = self.current(conn, token) if token else None
         user_id = user["user_id"] if user else ""
@@ -97,15 +178,85 @@ class SnapshotWorkflows:
         revoked_access = {r["item_id"] for r in inv_rows
                           if r["s1"] == "REVOKED" and r["s2"] == "INVITATION_ONLY" and r["item_id"] not in live_inv_events}
         rooms = ({r["item_id"] for r in history} - revoked_access) | room_access | invited
-        visible = self.snapshots.visible_events_enriched(conn, rooms, listed)
-        room_codes = self.snapshots.active_room_codes(conn, managed) if managed else {}
-        event_ids = [e["event_id"] for e in visible]
-        visible_id_set = set(event_ids)
-        favoritable = {e["event_id"] for e in visible if user and user["email_verified_at"]
-                       and e["published_at"] and e["status"] != "TAKEN_DOWN" and (
-                           e["visibility"] == "PUBLIC" or e["event_id"] in managed or e["event_id"] in participant_access
-                           or e["event_id"] in (invited if e["visibility"] == "INVITATION_ONLY" else room_access))}
-        favorite_ids = user_fav_ids & favoritable
+
+        catalog = self._get_public_catalog(conn)
+        fast_path = catalog is not None and rooms <= catalog["public_id_set"] and listed <= catalog["public_id_set"]
+        is_verified = bool(user and user["email_verified_at"])
+        if fast_path:
+            event_ids = catalog["event_ids"]
+            visible_id_set = catalog["public_id_set"]
+            favoritable = visible_id_set if is_verified else set()
+            favorite_ids = user_fav_ids & favoritable
+            room_codes = self.snapshots.active_room_codes(conn, managed) if managed else {}
+            base_events = catalog["events_verified"] if is_verified else catalog["events_guest"]
+            override_ids = (listed | favorite_ids) & visible_id_set
+            if not override_ids:
+                events_payload = base_events
+            else:
+                events_payload = list(base_events)
+                raw_by_id = catalog["raw_by_id"]
+                index_by_id = catalog["index_by_id"]
+                for eid in override_ids:
+                    idx = index_by_id[eid]
+                    e = raw_by_id[eid]
+                    item = dict(base_events[idx])
+                    item["canAnnounce"] = eid in managed and self.announcement_open(e)
+                    item["isFavorite"] = eid in favorite_ids
+                    item["roomCode"] = room_codes.get(eid, "")
+                    item["createdBy"] = e["created_by"] if eid in listed else None
+                    item["sourcePollId"] = e["source_poll_id"] if eid in managed else None
+                    item["version"] = e["version"] if eid in managed else None
+                    events_payload[idx] = item
+            owner_ids = set(catalog["owner_users_map"].keys())
+            users_map = dict(catalog["owner_users_map"])
+            owner_public_users = catalog["owner_public_users"]
+            options_payload = catalog["options"]
+        else:
+            visible = self.snapshots.visible_events_enriched(conn, rooms, listed)
+            room_codes = self.snapshots.active_room_codes(conn, managed) if managed else {}
+            event_ids = [e["event_id"] for e in visible]
+            visible_id_set = set(event_ids)
+            favoritable = {e["event_id"] for e in visible if is_verified
+                           and e["published_at"] and e["status"] != "TAKEN_DOWN" and (
+                               e["visibility"] == "PUBLIC" or e["event_id"] in managed or e["event_id"] in participant_access
+                               or e["event_id"] in (invited if e["visibility"] == "INVITATION_ONLY" else room_access))}
+            favorite_ids = user_fav_ids & favoritable
+            at_now = self._now()
+            events_payload = [dict(
+                id=e["event_id"], ownerId=e["owner_id"],
+                canAnnounce=e["event_id"] in managed and self.announcement_open(e), canFavorite=e["event_id"] in favoritable,
+                isFavorite=e["event_id"] in favorite_ids, title=e["title"], description=e["description"] or "",
+                region=e["region"] or "", location=e["location"] or "", type=e["event_type"] or "",
+                approvalMode=e["approval_mode"] or "", visibility=e["visibility"], capacity=e["capacity"],
+                publishedAt=millis(e["published_at"]), startAt=millis(e["start_at"]), endAt=millis(e["end_at"]),
+                regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
+                registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e, at=at_now),
+                cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "", approvedCount=int(e["approved_count"] or 0),
+                roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in listed else None,
+                sourcePollId=e["source_poll_id"] if e["event_id"] in managed else None,
+                version=e["version"] if e["event_id"] in managed else None,
+                categories=e["cat_csv"].split(",") if e["cat_csv"] else [],
+                cohostIds=e["cohost_csv"].split(",") if e["cohost_csv"] else [],
+                art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"),
+                subtitle="",
+            ) for e in visible]
+            users_map = {}
+            for e in visible:
+                oid = e["owner_user_id"]
+                if oid not in users_map:
+                    users_map[oid] = {
+                        "user_id": oid,
+                        "display_name": e["owner_display_name"],
+                        "bio": e["owner_bio"],
+                        "city": e["owner_city"],
+                        "real_name": e["owner_real_name"],
+                        "email": e["owner_email"],
+                        "gender": e["owner_gender"],
+                    }
+            owner_ids = set(users_map.keys())
+            owner_public_users = {}
+            options_payload = catalog["options"] if catalog is not None else self.option_rows(conn)
+
         if not user:
             own_rows, hidden_rows = [], []
         elif not managed:
@@ -138,28 +289,19 @@ class SnapshotWorkflows:
         invitation_rows = self.snapshots.visible_invitations(conn, user_id, managed) if (user and (inv_rows or managed)) else []
         invitation_ids = [row["invitation_id"] for row in invitation_rows]
         used = self.snapshots.used_invitation_ids(conn, invitation_ids) if invitation_ids else set()
-        users_map = {}
         if user:
             users_map[user["user_id"]] = user
-        for e in visible:
-            oid = e["owner_user_id"]
-            if oid not in users_map:
-                users_map[oid] = {
-                    "user_id": oid,
-                    "display_name": e["owner_display_name"],
-                    "bio": e["owner_bio"],
-                    "city": e["owner_city"],
-                    "real_name": e["owner_real_name"],
-                    "email": e["owner_email"],
-                    "gender": e["owner_gender"],
-                }
-        needed = ({e["owner_id"] for e in visible} | {r["user_id"] for r in own_rows}
+        needed = (owner_ids | {r["user_id"] for r in own_rows}
                   | ({user_id} if user_id else set()) | {i["invitee_id"] for i in invitation_rows})
         missing_ids = needed - users_map.keys()
         if missing_ids:
             for u in self.snapshots.users_by_ids(conn, missing_ids):
                 users_map[u["user_id"]] = u
-        user_rows = [users_map[uid] for uid in sorted(needed) if uid in users_map]
+        users_payload = [
+            owner_public_users[uid] if (uid not in private_ids and uid in owner_public_users)
+            else self.public_user(users_map[uid], private=uid in private_ids)
+            for uid in sorted(needed) if uid in users_map
+        ]
         request_rows = self.snapshots.cancellation_requests(conn, registration_ids) if registration_ids else []
         if not user or not event_ids or (offer_cnt == 0 and not managed):
             offer_rows = []
@@ -170,24 +312,10 @@ class SnapshotWorkflows:
         notifications = self.notices.for_user(conn, user_id) if (user and note_cnt > 0) else []
         poll_extra = self.poll_note_fields(conn, notifications) if notifications else {}
         return dict(
-            options=self.option_rows(conn),
+            options=options_payload,
             source="api", serverTime=millis(self._now()), user=self.public_user(user, self_view=True) if user else None,
-            users=[self.public_user(u, private=u["user_id"] in private_ids) for u in user_rows],
-            events=[dict(id=e["event_id"], ownerId=e["owner_id"],
-                         canAnnounce=e["event_id"] in managed and self.announcement_open(e), canFavorite=e["event_id"] in favoritable,
-                         isFavorite=e["event_id"] in favorite_ids, title=e["title"], description=e["description"] or "",
-                         region=e["region"] or "", location=e["location"] or "", type=e["event_type"] or "",
-                         approvalMode=e["approval_mode"] or "", visibility=e["visibility"], capacity=e["capacity"],
-                         publishedAt=millis(e["published_at"]), startAt=millis(e["start_at"]), endAt=millis(e["end_at"]),
-                         regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
-                         registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e),
-                         cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "", approvedCount=int(e["approved_count"] or 0),
-                         roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in listed else None,
-                         sourcePollId=e["source_poll_id"] if e["event_id"] in managed else None,
-                         version=e["version"] if e["event_id"] in managed else None,
-                         categories=e["cat_csv"].split(",") if e["cat_csv"] else [],
-                         cohostIds=e["cohost_csv"].split(",") if e["cohost_csv"] else [],
-                         art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],
+            users=users_payload,
+            events=events_payload,
             registrations=[dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"], closedAt=millis(r["closed_at"]), closedResult=r["closed_result"],
                                 appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"]),
                                 checkedInAt=millis(checked[r["registration_id"]]["checked_at"]) if r["registration_id"] in checked else None,
