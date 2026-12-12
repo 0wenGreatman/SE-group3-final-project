@@ -39,12 +39,15 @@ class SnapshotRepository:
         regs = self.table("registration")
         events = self.table("event")
         taken_down = events.c.status == "TAKEN_DOWN"
-        return conn.execute(select(regs.c.registration_id, regs.c.event_id, regs.c.user_id, regs.c.status, regs.c.registered_at,
+        rows = conn.execute(select(regs.c.registration_id, regs.c.event_id, regs.c.user_id, regs.c.status, regs.c.registered_at,
                                    regs.c.closed_at, regs.c.closed_result, taken_down.label("taken_down"))
                             .join(events, events.c.event_id == regs.c.event_id).where(
-            regs.c.user_id == user_id, regs.c.event_id.not_in(visible_ids), events.c.deleted_at.is_(None),
+            regs.c.user_id == user_id, events.c.deleted_at.is_(None),
             or_(and_(taken_down, regs.c.status == "APPROVED"), and_(~taken_down, regs.c.event_id.in_(revoked_ids))),
-        ).order_by(regs.c.registered_at, regs.c.registration_id)).mappings().all()
+        ).order_by(regs.c.registered_at, regs.c.registration_id)).mappings()
+        # Visible events are left out here, not in SQL: a NOT IN over every visible event is slow for MySQL to plan.
+        visible = set(visible_ids)
+        return [row for row in rows if row["event_id"] not in visible]
 
     def authorized_room_event_ids(self, conn, user_id):
         codes = self.table("room_code")
@@ -58,12 +61,24 @@ class SnapshotRepository:
         return set(conn.scalars(select(invitations.c.event_id).join(events, events.c.event_id == invitations.c.event_id).where(
             invitations.c.invitee_id == user_id, invitations.c.status.in_(live_statuses), events.c.visibility == "INVITATION_ONLY")))
 
-    def visible_events(self, conn, rooms, listed):
+    def visible(self, rooms, listed):
+        """The events a member can see: published public ones, rooms they may enter, and the events listed for them."""
         events = self.table("event")
-        return conn.execute(select(events).where(events.c.deleted_at.is_(None), or_(
+        return and_(events.c.deleted_at.is_(None), or_(
             and_(events.c.visibility == "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN"),
             and_(events.c.visibility != "PUBLIC", events.c.published_at.is_not(None), events.c.status != "TAKEN_DOWN", events.c.event_id.in_(rooms)),
-            events.c.event_id.in_(listed)))).mappings().all()
+            events.c.event_id.in_(listed)))
+
+    def visible_events(self, conn, rooms, listed):
+        """Visible events, each with its approved count and its category IDs joined by commas."""
+        events, regs, cats = self.table("event"), self.table("registration"), self.table("event_category")
+        # Both ride along with each event: as separate queries they cost a round trip each and a row per event
+        # or per category on every read of the state.
+        approved = select(func.count()).where(regs.c.event_id == events.c.event_id, regs.c.status == "APPROVED")
+        categories = select(func.group_concat(cats.c.category_id)).where(cats.c.event_id == events.c.event_id)
+        return conn.execute(select(events, approved.correlate(events).scalar_subquery().label("approved_count"),
+                                   categories.correlate(events).scalar_subquery().label("category_ids"))
+                            .where(self.visible(rooms, listed))).mappings().all()
 
     def active_room_codes(self, conn, managed):
         codes = self.table("room_code")
@@ -71,34 +86,38 @@ class SnapshotRepository:
 
     def favorite_event_ids(self, conn, user_id, favoritable):
         favorites = self.table("favorite")
-        return set(conn.scalars(select(favorites.c.event_id).where(
-            favorites.c.user_id == user_id, favorites.c.event_id.in_(favoritable))))
+        # A member has few favorites; matching them against every favoritable event in SQL is slower to plan.
+        return set(conn.scalars(select(favorites.c.event_id).where(favorites.c.user_id == user_id))) & set(favoritable)
 
-    def category_links(self, conn, event_ids):
-        cats = self.table("event_category")
-        return conn.execute(select(cats).where(cats.c.event_id.in_(event_ids))).mappings().all()
-
-    def organizer_links(self, conn, event_ids):
-        orgs = self.table("event_organizer")
-        return conn.execute(select(orgs).where(orgs.c.event_id.in_(event_ids), orgs.c.removed_at.is_(None))).mappings().all()
-
-    def approved_counts(self, conn, event_ids):
-        regs = self.table("registration")
-        return dict(conn.execute(select(regs.c.event_id, func.count()).where(regs.c.event_id.in_(event_ids), regs.c.status == "APPROVED").group_by(regs.c.event_id)).all())
+    def organizer_links(self, conn, rooms, listed):
+        """Co-hosts of the events visible with these rooms and listed events (see `visible`)."""
+        orgs, events = self.table("event_organizer"), self.table("event")
+        # Joined on the visibility rule: a long list of event IDs costs MySQL more to plan than to run.
+        return conn.execute(select(orgs).join(events, events.c.event_id == orgs.c.event_id).where(
+            self.visible(rooms, listed), orgs.c.removed_at.is_(None))).mappings().all()
 
     def visible_registrations(self, conn, event_ids, user_id, managed):
+        """Every row on visible events this member manages, and their own rows on the other visible events."""
         regs = self.table("registration")
-        return conn.execute(select(regs).where(regs.c.event_id.in_(event_ids), or_(regs.c.user_id == user_id, regs.c.event_id.in_(managed)))).mappings().all()
+        # Two indexed lookups: one OR over the long list of visible events costs MySQL more to plan than to run.
+        visible = set(event_ids)
+        hosted = visible & set(managed)
+        rows = conn.execute(select(regs).where(regs.c.event_id.in_(hosted))).mappings().all() if hosted else []
+        own = [r for r in conn.execute(select(regs).where(regs.c.user_id == user_id)).mappings()
+               if r["event_id"] in visible and r["event_id"] not in hosted]
+        return [*rows, *own]
 
     def check_ins_by_registration(self, conn, registration_ids):
         check_ins = self.table("check_in")
         return {c["registration_id"]: c for c in conn.execute(select(check_ins).where(
             check_ins.c.registration_id.in_(registration_ids))).mappings().all()}
 
-    def waiting_registrations(self, conn, event_ids):
-        regs = self.table("registration")
-        return conn.execute(select(regs.c.registration_id, regs.c.event_id).where(regs.c.event_id.in_(event_ids), regs.c.status == "WAITLISTED")
-                               .order_by(regs.c.registered_at, regs.c.registration_id)).all()
+    def waiting_registrations(self, conn, rooms, listed):
+        """Waitlisted registrations on the events visible with these rooms and listed events, in queue order."""
+        regs, events = self.table("registration"), self.table("event")
+        # Joined on the visibility rule, as in organizer_links.
+        return conn.execute(select(regs.c.registration_id, regs.c.event_id).join(events, events.c.event_id == regs.c.event_id).where(
+            self.visible(rooms, listed), regs.c.status == "WAITLISTED").order_by(regs.c.registered_at, regs.c.registration_id)).all()
 
     def visible_invitations(self, conn, user_id, managed):
         invitations = self.table("invitation")
@@ -122,6 +141,12 @@ class SnapshotRepository:
             registration_ids))).mappings().all()
 
     def visible_waitlist_offers(self, conn, event_ids, user_id, managed):
+        """Every offer on visible events this member manages, and their own offers on the other visible events."""
         waitlist_offers = self.table("waitlist_offer")
-        return conn.execute(select(waitlist_offers).where(waitlist_offers.c.event_id.in_(event_ids), or_(
-            waitlist_offers.c.invitee_id == user_id, waitlist_offers.c.event_id.in_(managed)))).mappings().all()
+        # Split for the same reason as visible_registrations.
+        visible = set(event_ids)
+        hosted = visible & set(managed)
+        rows = conn.execute(select(waitlist_offers).where(waitlist_offers.c.event_id.in_(hosted))).mappings().all() if hosted else []
+        own = [o for o in conn.execute(select(waitlist_offers).where(waitlist_offers.c.invitee_id == user_id)).mappings()
+               if o["event_id"] in visible and o["event_id"] not in hosted]
+        return [*rows, *own]

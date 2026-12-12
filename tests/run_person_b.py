@@ -14,11 +14,11 @@ from run_local import BACKEND, FRONTEND, NPM, ROOT, Run, local_docker, local_sta
 
 
 @contextmanager
-def app_server(run, env, port):
+def app_server(run, env, port, workers=1):
     origin = f"http://127.0.0.1:{port}"
     factory = env.get("JOINPAL_B_FACTORY", "app.main:create_app")
     command = [sys.executable, "-m", "uvicorn", factory, "--factory",
-               "--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
+               "--host", "127.0.0.1", "--port", str(port), "--no-access-log", "--workers", str(workers)]
     with (run.logs / "fastapi.log").open("wb") as log:
         server = subprocess.Popen(command, cwd=BACKEND, env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -74,7 +74,7 @@ def local(run, args):
             if not built:
                 run.record(args.case, "BLOCKED", "前端 build 失敗")
                 return
-        with app_server(run, env, args.port) as command:
+        with app_server(run, env, args.port, args.workers) as command:
             if command is None:
                 run.record(args.case, "BLOCKED", "FastAPI 尚未就緒，見 fastapi.log")
                 return
@@ -98,6 +98,8 @@ def main():
     parser.add_argument("case", choices=["SMOKE-LOCAL", "ST-01", "ST-04"])
     parser.add_argument("--port", type=int, default=15185)
     parser.add_argument("--pilot", action="store_true", help="短輪次預跑，不作正式判定")
+    parser.add_argument("--workers", type=int, default=1, choices=range(1, 17), metavar="1-16",
+                        help="Uvicorn 程序數；一個 Python 程序只用得到一顆 CPU")
     args = parser.parse_args()
     run = Run(args.case, f"JoinPal {args.case} 人員 B 執行報告")
     run.extra = []
@@ -116,7 +118,7 @@ def main():
             report.write("\n## 驗收依據與取證\n\n")
             report.write(f"- 測試計畫 v1.4（2026-12-09），本機工作區基線。\n"
                          f"- 入口 `python {entry.as_posix()} {args.case} --port {args.port}"
-                         f"{' --pilot' if args.pilot else ''}`。\n")
+                         f"{' --pilot' if args.pilot else ''}{f' --workers {args.workers}' if args.workers > 1 else ''}`。\n")
             if args.pilot or args.case == "SMOKE-LOCAL":
                 report.write("- 本報告記錄預跑。正式結果依計畫環境及門檻判定。\n")
             report.write("\n".join(run.extra + files) + "\n")

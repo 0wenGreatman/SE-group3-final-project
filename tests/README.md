@@ -76,6 +76,8 @@ npx.cmd playwright install chromium --only-shell
 
 ST-04 的 runner 只在本機隔離堆疊為 FastAPI 與其背景 worker 控制台北時鐘，檢查截止前一秒、恰到及後一秒。同步輪次先鎖該活動的 MySQL 資料列，讓請求重疊後放行。每種競合使用新活動，執行紀錄保存送達時間、HTTP 結果、MySQL 死鎖計數，以及報名、遞補、取消、通知和稽核對帳。
 
+`--workers N` 讓本機 FastAPI 以 N 個 Uvicorn 程序執行，預設 1。一個 Python 程序只用得到一顆 CPU，每秒約 200 次查詢的 PF-01 需要多個程序，本機驗證使用 4。`/api/state` 的 `Server-Timing` 回應標頭依序記錄 `pool`、`sweep`、`sql`、`build`、`json` 各段毫秒數，可隨樣本一起收集。
+
 ## SYS-01 雲端部署驗收
 
 在 `code/frontend` 執行 `npm.cmd ci` 與 `npx.cmd playwright install chromium`，再從 repo 根目錄執行。完整模式需要互動式終端機、可開啟瀏覽器的桌面、PowerShell 7、已登入的 Google Cloud CLI、測試站的 Cloud Run 服務網址，以及兩個尚未註冊且可收信的測試地址（可用同一個 Gmail 的兩個別名）。程式會建立兩個帳號與一筆標記為 SYS-01 的公開活動，並寄送驗收信件。

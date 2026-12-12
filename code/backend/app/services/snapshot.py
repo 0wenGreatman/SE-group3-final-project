@@ -1,3 +1,5 @@
+from time import perf_counter
+
 from ..domain import ACTIVE, event_status, millis
 from ..hosting import EVENT_CANCELLED
 from ..registrations import HISTORY_RESULTS
@@ -11,6 +13,18 @@ DEMO_ACCOUNTS = [
 ]
 
 
+class Laps:
+    """Records the milliseconds spent since the previous lap under each stage name."""
+
+    def __init__(self, timings):
+        self.timings, self.last = timings, perf_counter()
+
+    def __call__(self, stage):
+        at = perf_counter()
+        self.timings[stage] = (at - self.last) * 1000
+        self.last = at
+
+
 class SnapshotWorkflows:
     def public_user(self, user, private=False, self_view=False):
         result = dict(id=user["user_id"], nickname=user["display_name"], bio=user["bio"] or "", city=user["city"] or "", tint="sage")
@@ -20,15 +34,20 @@ class SnapshotWorkflows:
             result.update(birthday=user["birth_date"].isoformat(), verified=bool(user["email_verified_at"]), active=user["account_status"] == "ACTIVE", role=user["platform_role"])
         return result
 
-    def snapshot(self, token):
-        # Passed deadlines are applied first, so nobody sees an expired request or offer as still open.
-        self.sweep()
-        # Consistent snapshot prevents mismatched counts/rows if a review commits mid-read.
-        with self.db.engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+    def snapshot(self, token, timings=None):
+        """`timings`, if given, receives the milliseconds spent on each stage: pool, sweep, sql, build."""
+        lap = Laps({} if timings is None else timings)
+        with self.db.engine.connect() as conn:
+            lap("pool")
+            # Passed deadlines are applied first, so nobody sees an expired request or offer as still open.
+            self.sweep(conn)
+            lap("sweep")
+            # Consistent snapshot prevents mismatched counts/rows if a review commits mid-read.
+            conn.execution_options(isolation_level="REPEATABLE READ")
             with conn.begin():
-                return self._snapshot(conn, token)
+                return self._snapshot(conn, token, lap)
 
-    def _snapshot(self, conn, token):
+    def _snapshot(self, conn, token, lap=lambda stage: None):
         user = self.current(conn, token)
         user_id = user["user_id"] if user else ""
         managed = self.snapshots.managed_event_ids(conn, user_id)
@@ -53,15 +72,16 @@ class SnapshotWorkflows:
                            e["visibility"] == "PUBLIC" or e["event_id"] in managed or e["event_id"] in participant_access
                            or e["event_id"] in (invited if e["visibility"] == "INVITATION_ONLY" else room_access))}
         favorite_ids = self.snapshots.favorite_event_ids(conn, user_id, favoritable) if favoritable else set()
-        links = self.snapshots.category_links(conn, event_ids)
-        teams = self.snapshots.organizer_links(conn, event_ids)
-        counts = self.snapshots.approved_counts(conn, event_ids)
+        # Grouped once: matching every event against every link costs events x links per request.
+        cohosts = {}
+        for link in self.snapshots.organizer_links(conn, rooms, listed):
+            cohosts.setdefault(link["event_id"], []).append(link["user_id"])
         own_rows = self.snapshots.visible_registrations(conn, event_ids, user_id, managed) if user else []
         # FR-038: registration history can outlive event access. Keep these rows out of the event-dependent lookups.
         hidden_rows = self.snapshots.registrations_on_hidden_events(conn, user_id, event_ids, revoked_access) if user else []
         registration_ids = [row["registration_id"] for row in own_rows]
         checked = self.snapshots.check_ins_by_registration(conn, registration_ids)
-        waiting = self.snapshots.waiting_registrations(conn, event_ids)
+        waiting = self.snapshots.waiting_registrations(conn, rooms, listed)
         ranks, seen = {}, {}
         for rid, eid in waiting:
             seen[eid] = seen.get(eid, 0) + 1
@@ -77,8 +97,10 @@ class SnapshotWorkflows:
         offer_rows = self.snapshots.visible_waitlist_offers(conn, event_ids, user_id, managed) if user else []
         notifications = self.notices.for_user(conn, user_id) if user else []
         poll_extra = self.poll_note_fields(conn, notifications)
-        return dict(
-            options=self.option_rows(conn),
+        options = self.option_rows(conn)
+        lap("sql")
+        result = dict(
+            options=options,
             source="api", serverTime=millis(self._now()), user=self.public_user(user, self_view=True) if user else None,
             users=[self.public_user(u, private=u["user_id"] in private_ids) for u in user_rows],
             events=[dict(id=e["event_id"], ownerId=e["owner_id"],
@@ -89,12 +111,13 @@ class SnapshotWorkflows:
                          publishedAt=millis(e["published_at"]), startAt=millis(e["start_at"]), endAt=millis(e["end_at"]),
                          regStartAt=millis(e["registration_start_at"]), regEndAt=millis(e["registration_end_at"]),
                          registrationClosedEarlyAt=millis(e["registration_closed_early_at"]), status=event_status(e),
-                         cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "", approvedCount=counts.get(e["event_id"], 0),
+                         cancelledAt=millis(e["cancelled_at"]), cancelReason=e["cancel_reason"] or "", approvedCount=e["approved_count"],
                          roomCode=room_codes.get(e["event_id"], ""), createdBy=e["created_by"] if e["event_id"] in listed else None,
                          sourcePollId=e["source_poll_id"] if e["event_id"] in managed else None,
                          version=e["version"] if e["event_id"] in managed else None,
-                         categories=[c["category_id"] for c in links if c["event_id"] == e["event_id"]],
-                         cohostIds=[o["user_id"] for o in teams if o["event_id"] == e["event_id"]],
+                         # In ID order, as the separate category query used to return them.
+                         categories=sorted(e["category_ids"].split(",")) if e["category_ids"] else [],
+                         cohostIds=cohosts.get(e["event_id"], []),
                          art={"sea": "sea", "workshop": "camp", "hike": "hike", "books": "books", "games": "games", "talk": "talk"}.get(e["event_id"], "custom"), subtitle="") for e in visible],
             registrations=[dict(id=r["registration_id"], eventId=r["event_id"], userId=r["user_id"], status=r["status"], closedAt=millis(r["closed_at"]), closedResult=r["closed_result"],
                                 appliedAt=millis(r["registered_at"]), reviewedAt=millis(r["reviewed_at"]), reason=r["reason"] or "", rank=ranks.get(r["registration_id"]),
@@ -119,3 +142,5 @@ class SnapshotWorkflows:
             devTools=self.settings.dev_tools, demoAccounts=DEMO_ACCOUNTS if self.settings.dev_tools else [],
             mailpitUrl=self.settings.mailpit_url if self.settings.dev_tools else None,
         )
+        lap("build")
+        return result
