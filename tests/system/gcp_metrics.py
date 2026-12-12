@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from time import time
 
 import httpx
 
@@ -45,10 +46,14 @@ def main():
     if load.exists():
         window = json.loads(load.read_text(encoding="utf-8"))
         start, end = window["start"] - 60, window["stop"] + 1
+    elif (directory / "environment.json").exists() and (directory / "result.json").exists():
+        environment = json.loads((directory / "environment.json").read_text(encoding="utf-8"))
+        window = json.loads((directory / "result.json").read_text(encoding="utf-8"))
+        anchor = datetime.fromisoformat(environment["utc"]).timestamp() - environment["monotonic"]
+        start, end = anchor + window["start"] - window["warmup_seconds"], anchor + window["stopped"] + 1
     else:
         window = json.loads((directory / "schedule.json").read_text(encoding="utf-8"))
         start, end = window["windowStart"] / 1000 - 60, window["windowEnd"] / 1000 + 1
-    from time import time
     series = collect(args.service, start, min(end, time()))
     (directory / "gcp-metrics.json").write_text(json.dumps(series, indent=2), encoding="utf-8")
     for label, item in series.items():

@@ -187,8 +187,18 @@ async def exercise(fixture, revision, run):
     queries = [value for kind, value in metrics.items() if kind != "publish"]
     sent = sum(item["sent_in_window"] for item in queries)
     ok = sum(item["ok"] for item in queries)
-    checks.update(query_integrity=sent == 60_000, query_errors=sent > 0 and (sent - ok) / sent <= .001,
-                  publish_database=exact)
+    observed_queries = [row for row in samples if row["operation"] != "publish"
+                        and hold <= row["scheduled"] < hold + 300
+                        and row["sent"] is not None and hold <= row["sent"] < hold + 300]
+    participants = len({row["account"] for row in observed_queries})
+    per_second = Counter(int(row["sent"] - hold) for row in observed_queries)
+    send_lags = sorted(row["sent"] - row["scheduled"] for row in observed_queries)
+    fixture.write("query-cadence.json", dict(query_requests_by_second=[per_second[n] for n in range(300)],
+                  expected_per_second=200, observed_members=participants,
+                  p95_send_lag=send_lags[math.ceil(.95 * len(send_lags)) - 1] if send_lags else None,
+                  maximum_send_lag=send_lags[-1] if send_lags else None))
+    checks.update(query_integrity=sent == 60_000 and participants == 1000,
+                  query_errors=sent > 0 and (sent - ok) / sent <= .001, publish_database=exact)
     result = json.loads((fixture.output / "pf-02" / "result.json").read_text(encoding="utf-8"))
     notes = fixture.rows("SELECT event_id,user_id,title FROM notification")
     observed = Counter((row["event_id"], row["user_id"], row["title"]) for row in notes)

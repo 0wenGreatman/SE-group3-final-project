@@ -4,12 +4,14 @@ from datetime import timedelta
 import json
 import uuid
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from app.domain import now
 from app.governance import GovernanceInput
 from app.moderation import OptionInput, ReportDecision
 from test_api import app, client, fresh_rate_limits, post, login, create_event, create_invite_event, form
-from test_governance import accepted_transfer, admin, nominate, reopen, scalar, transfer, VALUES
+from test_governance import (
+    VALUES, accepted_transfer, admin, member, nominate, reopen, scalar, session_for, transfer,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -87,6 +89,74 @@ def test_case_closing_is_not_content_enforcement_and_full_history(app, client):
     assert scalar(app, "SELECT status FROM event WHERE event_id=:id", id=eid) != 'TAKEN_DOWN'
     assert scalar(app, "SELECT account_status FROM user WHERE user_id='luffy'") == 'ACTIVE'
     assert scalar(app, "SELECT COUNT(*) FROM audit_log WHERE target_id=:id AND action='HANDLE_REPORT'", id=case) == 2
+
+
+def test_report_governance_history_and_notification_audience(app, client):
+    owner = member(app)
+    session_for(app, client, owner)
+    event_id = post(client, "/events", {"values": form(), "publish": True}, 201)["id"]
+
+    admin(app, client)
+    reason = {"name": "治理驗收 " + uuid.uuid4().hex[:8], "targets": ["EVENT"], "active": True}
+    reason_id = post(client, "/admin/options/reasons", reason, 201)["id"]
+
+    login(client, "zoro")
+    registration_id = post(client, f"/events/{event_id}/registrations", expected=201)["id"]
+    report_values = {"eventId": event_id, "reasonId": reason_id, "explanation": "本輪檢舉"}
+    report_id = post(client, "/reports", report_values, 201)["id"]
+
+    admin(app, client)
+    patch(client, f"/admin/reports/{report_id}",
+          {"status": "CLOSED", "result": "SUBSTANTIATED", "note": "本輪結案"})
+    patch(client, f"/admin/options/reasons/{reason_id}", {**reason, "active": False})
+    login(client, "sanji")
+    post(client, "/reports", report_values, 422)
+    admin(app, client)
+    post(client, f"/admin/members/{owner}/suspend", VALUES, 409)
+    post(client, f"/admin/events/{event_id}/takedown", VALUES)
+    post(client, f"/admin/members/{owner}/suspend", VALUES)
+    post(client, f"/admin/members/{owner}/restore", VALUES)
+
+    reports = client.get("/api/admin/reports").json()["reports"]
+    closed = next(row for row in reports if row["id"] == report_id)
+    assert closed["eventId"] == event_id
+    assert closed["reasonId"] == reason_id and closed["reasonActive"] is False
+    assert closed["status"] == "CLOSED" and closed["result"] == "SUBSTANTIATED"
+    assert closed["handledBy"] == "nami" and closed["note"] == "本輪結案"
+
+    targets = {
+        ("HANDLE_REPORT", report_id): ("REPORT", "status", "PENDING", "CLOSED"),
+        ("UPDATE_OPTION", reason_id): ("REPORT_REASON", "is_active", 1, False),
+        ("TAKE_DOWN_EVENT", event_id): ("EVENT", "status", "SCHEDULED", "TAKEN_DOWN"),
+        ("SUSPEND_MEMBER", owner): ("USER", "status", "ACTIVE", "SUSPENDED"),
+        ("RESTORE_MEMBER", owner): ("USER", "status", "SUSPENDED", "ACTIVE"),
+    }
+    with app.state.db.engine.connect() as conn:
+        audit, notices = (app.state.db.table(name) for name in ("audit_log", "notification"))
+        rows = conn.execute(
+            audit.select().where(audit.c.target_id.in_([target for _, target in targets]))
+        ).mappings().all()
+        matches = [row for row in rows if (row["action"], row["target_id"]) in targets
+                   and row["outcome"] == "SUCCESS"]
+        assert len(matches) == len(targets)
+        for row in matches:
+            kind, field, old, new = targets[row["action"], row["target_id"]]
+            assert row["actor_id"] == "nami" and row["target_type"] == kind
+            assert row["occurred_at"] is not None
+            assert row["before_state"][field] == old
+            assert row["after_state"][field] == new
+        notification_keys = {"governance:" + row["log_id"] for row in matches}
+        delivered = conn.execute(
+            select(notices.c.user_id, notices.c.event_id, notices.c.title)
+            .where(notices.c.source_event_key.in_(notification_keys))
+        ).all()
+    assert len(delivered) == 4
+    assert set(delivered) == {
+        (owner, event_id, "活動已下架"), ("zoro", event_id, "活動已下架"),
+        (owner, None, "帳號已停權"), (owner, None, "帳號已恢復"),
+    }
+    assert scalar(app, "SELECT status FROM registration WHERE registration_id=:id", id=registration_id) == "APPROVED"
+    assert scalar(app, "SELECT status FROM event WHERE event_id=:id", id=event_id) == "TAKEN_DOWN"
 
 
 def test_private_review_report_and_admin_removal_history(app, client):

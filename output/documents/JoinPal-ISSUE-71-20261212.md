@@ -32,11 +32,14 @@ SYS-03 首輪的測試帳號使用 Email 驗證器拒絕的 `.test` 網域，註
 | PF-02 隔離雲端低負載 | `PASS` | 首輪人工核准 5,972 ms，另一位收件者未完成初始化。延長初始化等待並先確認操作者連線後，人工核准 1,855 ms、遞補發邀 1,340 ms，2/2 通知與 DB 匹配。正式門檻維持 5 秒。 [首輪](JoinPal-PF-02-PILOT-CLOUD-local-20261212-141506-ffd3ad.md) · [重跑](JoinPal-PF-02-PILOT-CLOUD-local-20261212-141653-c49b1d.md) |
 | SYS-04 還原演練 | `PASS` | 隨選備份 `1797055842304` 還原至 `joinpal-final-qa-restore-db`。備份前的兩位會員與一筆活動完整復原，備份後新增的一筆活動未出現在還原資料。還原站兩角色可登入，會員可查詢及送出報名，Cloud SQL 確認唯一核准。RPO 上界 1 分 48 秒，RTO 14 分 5 秒，均合格。 [報告](JoinPal-SYS-04-RESTORE-local-20261212-141016-31e39c.md) |
 | SYS-04 追加隨選備份 | `PASS` | 驗收來源庫 `joinpal-final-qa-db` 的備份 `1797060031844` 於 2026-12-12 15:20:31 開始，15:21:52 完成（台北時間）。Cloud SQL 回報 `SUCCESSFUL`。 |
-| SYS-04 每日自動備份與展示時間 | `PENDING` | 已驗證每日排程與 14 份保留設定，首份自動備份待核對。展示時間仍待確認。 |
+| SYS-04 每日自動備份與展示時間 | `PENDING` | 已驗證每日 04:00（台北時間）排程與 14 份保留設定。12 月 12 日 22:16 查核時，兩份隨選備份均成功，首份每日自動備份待核對。展示時間仍待確認。 |
 | PF-01／02 同輪 | `BLOCKED` | 首次正式同輪已啟動，200 筆活動、1,000 名會員與 60 個瀏覽器工作階段均備妥。發送器未維持計畫節奏，已停止並保留資料。將以固定窗口與 HTTP/2 連線複測。 [首輪](JoinPal-PF-01-02-first-local-20261212-161624-f17800.md) |
 | ST-01 雲端複測 | `PASS` | 驗收站修訂版 `joinpal-final-qa-00002-nvv` 將每容器併發上限調至 512，測試器先建立 40 條 HTTP/2 連線，每條分配 25 筆。1,000 筆皆在首筆回應前送出，全部回 HTTP 201。MySQL 確認 100 筆核准、900 筆候補、順位 1～900 及 2,000 則正確歸屬的通知。P95 26.406 秒。測試結束後已恢復最低執行個體設定。 [通過輪次](JoinPal-ST-01-CLOUD-local-20261212-161212-798f7e.md) · [千人首輪](JoinPal-ST-01-CLOUD-local-20261212-142018-c03160.md) · [舊修訂預熱重跑](JoinPal-ST-01-CLOUD-local-20261212-142425-8dfbdd.md) |
 | ST-04 雲端複測 | `PASS` | 修訂版 `joinpal-final-qa-00002-nvv` 以資料庫即時時鐘排到期前、到期當秒和到期後請求。12/12 子案例通過，含取消、候補、容量改版競合與背景作業。 [雲端報告](JoinPal-ST-04-CLOUD-local-20261212-162857-b6ccd6.md) |
 | ST-05／06 雲端預跑 | `PASS` | 10 位會員，維持 30 秒，共 180 筆業務請求，全數成功，資料對帳通過。停載後 4.98 秒內完成兩次成功探測。正式輪另判。 [10 人預跑](JoinPal-ST-05-06-CLOUD-local-20261212-163101-9e4b76.md) |
+| ST-05／06 人員 B 腳本接線 | `PASS` | 接上已合併的 Locust 腳本與獨立 Cloud SQL，10 人預跑 79 筆，0 筆失敗，兩次恢復探測於停止後 6.016 秒內成功。較早使用短間隔的 100 人診斷輪保留，不列入正式階梯。 [預跑](JoinPal-ST-05-06-CLOUD-local-20261212-220951-193379.md) · [短間隔診斷](JoinPal-ST-05-CLOUD-invalid-local-20261212-220335-b316a5.md) |
+| ST-05 隔離雲端 100 人 | `FAIL` | 0/3 輪穩定。三輪分別升至 97、35、66 人時觸發停測，皆未進入維持期。依計畫停止進入 200～1,000 人。 [輪次與資源指標](JoinPal-ST-05-06-CLOUD-100-summary-20261212.md) |
+| ST-06 隔離雲端 | `PENDING` | 三輪均於 32 秒內完成兩次成功探測，七項 MySQL 對帳各輪通過。整體判定待乾淨資料的 PF-01／02 同輪複測。 [恢復探測與對帳](JoinPal-ST-05-06-CLOUD-100-summary-20261212.md) |
 | SYS-01 隔離版 | `NOT_RUN` | #71 將隔離版列為有額外簽核需求時執行。 [既有公開站紀錄](JoinPal-SYS-01-cloud-20261208.md) |
 
 ## 補強與既有對照
@@ -45,9 +48,9 @@ SYS-03 首輪的測試帳號使用 Email 驗證器拒絕的 `.test` 網域，註
 
 | 案例 | 已執行／已查到證據 | 剩餘差距 |
 | --- | --- | --- |
-| UT-05～08 | 共享邊界資料讓 JS／Python 檢查生日、Unicode、房碼、草稿及發布、跨午夜狀態、簽到起點和評價。新增 adapter 的路徑／Cookie 模式／標頭、10 秒逾時、403／409／422、非 JSON、離線及中止斷言，另沿用跨身分通知防競合案例。前端 41 項、後端 31 項通過。 [報告](JoinPal-UT-05-08-local-20261212-140703-9d45d0.md) | 48／24 小時、保留扣位與跨日調查格點仍按各既有業務測試個別查驗。 |
-| IT-02／03 | AT-02 真實瀏覽器覆蓋私人房間、換碼、指定帳號、撤銷及最小本人歷史。已有公開快照個資裁切和房碼／郵件限流 API 斷言。 [矩陣](JoinPal-SYS-02-DESKTOP-local-20261212-134433-bb60da.md) · [API](../../tests/backend/test_api.py) · [限流](../../tests/backend/test_week_two_gaps.py) | 六種角色與同一端點的完整 HTTP 欄位表、限流回復的跨畫面對照。 |
+| UT-05～08 | 共享邊界資料讓 JS／Python 檢查生日、Unicode、房碼、草稿及發布、跨午夜狀態、簽到起點和評價。新增 adapter 的路徑／Cookie 模式／標頭、10 秒逾時、403／409／422、非 JSON、離線及中止斷言，另沿用跨身分通知防競合案例。前端 41 項、後端 31 項通過。 [報告](JoinPal-UT-05-08-local-20261212-140703-9d45d0.md) | 48／24 小時、保留扣位與跨日調查格點已由既有業務整合案例取證。 |
+| IT-02／03 | AT-02 真實瀏覽器覆蓋私人房間、換碼、指定帳號、撤銷及最小本人歷史。本機整合已驗公開快照個資裁切、房碼鎖定前後的 HTTP 回應、期滿恢復及共用的 MySQL 郵件限流。 [矩陣](JoinPal-SYS-02-DESKTOP-local-20261212-134433-bb60da.md) · [API](../../tests/backend/test_api.py) · [限流](../../tests/backend/test_week_two_gaps.py) | 六種角色與同一端點的完整欄位表、限流回復的跨畫面對照。 |
 | IT-04 | AT-01 真實畫面的草稿、發布及權限。既有共辦、移轉、編輯與再辦的後端案例。 [矩陣](JoinPal-SYS-02-DESKTOP-local-20261212-134433-bb60da.md) · [共辦權限](../../tests/backend/test_cohost_week_three_permissions.py) · [主辦與再辦](../../tests/backend/test_hosting.py) | 用接任後新工作階段補齊三種存取及通知受眾。 |
-| IT-07 | AT-03 真實畫面覆蓋個人回覆隔離、截止與轉成兩份草稿。已查到跨用戶及建立者彙總後端案例。 [矩陣](JoinPal-SYS-02-DESKTOP-local-20261212-134433-bb60da.md) · [調查 API](../../tests/backend/test_profile_polls.py) | 用 Admin 工作階段讀同一份調查並補欄位對帳。 |
+| IT-07 | AT-03 用獨立瀏覽器工作階段驗證兩位會員只能讀本人格點，建立者與 Admin 取得相同彙總及回覆名單。關閉後 Admin 無法轉換，建立者產生兩份不同草稿。獨立 HTTP 工作階段的後端測試亦通過。 [Chrome 矩陣](JoinPal-SYS-02-DESKTOP-local-20261212-134433-bb60da.md) · [整合回歸](JoinPal-LOCAL-INTEGRATION-local-20261212-161240-46c939.md) · [調查 API](../../tests/backend/test_profile_polls.py) | 已取得跨身分畫面及 API 欄位證據。 |
 | IT-09 | AT-04、AT-07 和 AT-08 的評價資格、遮罩、收藏、公告收件及通知已讀分項通過。 [AT-07](JoinPal-AT-07-local-20261212-135844-617b4a.md) · [AT-08](JoinPal-AT-08-local-20261212-140018-153889.md) | 同場三角色畫面欄位及下架／公告交易競合由 Person B 補強。 |
-| IT-10 | AT-08 真實堆疊 5/5，含檢舉、管理處置、下架後本人歷史與稽核。另有模擬 API 的角色／畫面回歸 83 項通過。 [AT-08](JoinPal-AT-08-local-20261212-140018-153889.md) · [模擬 API 回歸](JoinPal-PLAYWRIGHT-REGRESSION-local-20261212-135844-9013a8.md) | 從結案串到停復權，對同一案例逐項核對跨操作稽核及通知。 |
+| IT-10 | AT-08 真實堆疊 5/5，另有 AT-09 既有停復權及主辦交接。新增同一案件的 MySQL 整合，核對結案、原因停用、下架後才可對 Owner 停權、解停，及五次稽核、四份正確通知、原報名與下架狀態保留。 [AT-08](JoinPal-AT-08-local-20261212-140018-153889.md) · [AT-09](JoinPal-AT-09-local-20261207-231147-17cebe.md) · [同案複測](JoinPal-LOCAL-INTEGRATION-local-20261212-222051-48aee2.md) | 同場串接已取得 HTTP 與 MySQL 證據。 [環境阻塞](JoinPal-LOCAL-INTEGRATION-local-20261212-221829-e19ddb.md) · [首輪原始狀態斷言](JoinPal-LOCAL-INTEGRATION-local-20261212-221943-4a61db.md) |

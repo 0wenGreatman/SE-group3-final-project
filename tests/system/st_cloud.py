@@ -13,7 +13,7 @@ import time
 
 import httpx
 from sqlalchemy import event
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 
 from person_a import st02, st03
 from person_b import Fixture, st01
@@ -30,7 +30,7 @@ from app.service import Service, hasher
 
 
 class CloudFixture(Fixture):
-    def __init__(self, run, performance_run=None):
+    def __init__(self, run, performance_run=None, *, proxy_port=None):
         instance(SOURCE)
         service_name = "joinpal-final-qa"
         database = DATABASE
@@ -52,6 +52,15 @@ class CloudFixture(Fixture):
         self.revision = service["status"]["latestReadyRevisionName"]
         self.minimum = service["metadata"].get("annotations", {}).get("run.googleapis.com/minScale", "default")
         app, = [container for container in cloud_template["spec"]["containers"] if container["name"] == "app"]
+        self.runtime_profile = {
+            "region": REGION,
+            "image": app["image"],
+            "app_limits": app.get("resources", {}).get("limits", {}),
+            "container_concurrency": cloud_template["spec"].get("containerConcurrency"),
+            "max_instances": cloud_template["metadata"]["annotations"].get("autoscaling.knative.dev/maxScale"),
+            "instance": SOURCE,
+            "schema": database,
+        }
         configured = {value["name"]: value.get("value") for value in app["env"]}
         if (cloud_template["metadata"]["annotations"]["run.googleapis.com/cloudsql-instances"] != expected
                 or configured.get("ALLOWED_ORIGINS") != self.origin
@@ -66,16 +75,22 @@ class CloudFixture(Fixture):
         secret = make_url(cloud("secrets", "versions", "access", "latest", f"--secret={service_name}-db-url"))
         if secret.database != database or secret.query.get("unix_socket") != f"/cloudsql/{expected}":
             raise ValueError("The fixture database secret does not match the isolated instance.")
-        token = cloud("auth", "print-access-token")
-        expiry = utc().replace(tzinfo=None) + timedelta(minutes=35)
         settings = Settings(database_url="mysql+pymysql://", dev_tools=False)
-        self.connector = Connector(credentials=Credentials(token=token, expiry=expiry), refresh_strategy="lazy")
-        self.db = Database(settings.database_url)
+        self.connector = None
+        if proxy_port is None:
+            token = cloud("auth", "print-access-token")
+            expiry = utc().replace(tzinfo=None) + timedelta(minutes=35)
+            self.connector = Connector(credentials=Credentials(token=token, expiry=expiry), refresh_strategy="lazy")
+            self.db = Database(settings.database_url)
+        else:
+            self.db = Database(URL.create("mysql+pymysql", username=secret.username, password=secret.password,
+                                          host="127.0.0.1", port=proxy_port, database=database))
         try:
-            @event.listens_for(self.db.engine, "do_connect")
-            def connect(dialect, record, args, parameters):
-                return self.connector.connect(expected, "pymysql", user=secret.username,
-                                              password=secret.password, db=database)
+            if self.connector is not None:
+                @event.listens_for(self.db.engine, "do_connect")
+                def connect(dialect, record, args, parameters):
+                    return self.connector.connect(expected, "pymysql", user=secret.username,
+                                                  password=secret.password, db=database)
 
             self.db.reflect()
             self.service = Service(self.db, settings)
@@ -84,7 +99,8 @@ class CloudFixture(Fixture):
             self.samples = (run.logs / "http.jsonl").open("a", encoding="utf-8")
         except Exception:
             self.db.engine.dispose()
-            self.connector.close()
+            if self.connector is not None:
+                self.connector.close()
             raise
 
     def client(self, connections, timeout):
@@ -117,7 +133,8 @@ class CloudFixture(Fixture):
         try:
             super().close()
         finally:
-            self.connector.close()
+            if self.connector is not None:
+                self.connector.close()
 
 
 def main():

@@ -105,10 +105,11 @@ pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Smoke -PerformanceR
 python tests/system/pf_joint.py --performance-run pfa
 python tests/run_person_a.py PF-01-02
 
-# 已安裝 Locust 2.43.3 的驗收虛擬環境
-python tests/system/st_mixed.py --count 10
-python tests/system/st_mixed.py --count 100
-python tests/system/gcp_metrics.py <run_id> --service joinpal-final-qa
+# ST-05／06 正式雲端輪次沿用人員 B 的 Locust 測試
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Deploy -PerformanceRun st100a
+pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage Smoke -PerformanceRun st100a
+python tests/system/st56.py --cloud-run st100a --users 100 --round 1
+python tests/system/gcp_metrics.py <run_id> --service joinpal-final-qa-pf-st100a
 
 # 一次性建立 SYS-04 的專用還原目的地與 runtime。
 pwsh -NoProfile -File deploy/gcp/setup-acceptance.ps1 -Stage CreateSql -RestoreTarget
@@ -118,6 +119,7 @@ python tests/system/sys04_cloud.py
 
 SYS-04 的 runner 會以隨選備份覆寫已標記的專用 `joinpal-final-qa-restore-db`。測試資料都帶演練的 `run_id`，報告記錄備份前後差異、還原後 SQL 與登入／查詢／報名的 HTTP 結果。RPO 採備份開始時點的保守上界，RTO 從啟動還原算到功能恢復。展示時程確認後另做展示前備份，並確認第一份成功的自動備份。備份還原與 PF／ST 正式負載應排不同時段。
 
+雲端 Locust 輪次使用 Locust 2.43.3 和 Google 簽署的 Cloud SQL Auth Proxy 2.28.2。將驗證簽章後的 Windows x64 執行檔存為 `output/test-runs/tools/cloud-sql-proxy-2.28.2.exe`。腳本會啟動僅監聽 loopback 的程序，結束時關閉。每個正式輪次準備新的驗收資料庫及 `-PerformanceRun` 後綴，保留上一輪資料與證據。伺服器端連線池等待未由該雲端映像匯出，Cloud SQL 執行緒／鎖等待和 Cloud Monitoring 另存。 [Cloud SQL Auth Proxy](https://docs.cloud.google.com/sql/docs/mysql/connect-auth-proxy)
 
 ## 人員 B 的本機冒煙與併發測試
 
