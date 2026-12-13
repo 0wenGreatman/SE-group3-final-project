@@ -469,7 +469,10 @@ def test_reopen_rejects_at_original_end_and_keeps_successful_transfer(app, clien
 
 
 def test_successor_permissions_and_early_close_preserved(app,client):
-    eid=create_event(client); cohost(app,eid)
+    values = form()
+    login(client)
+    eid = post(client, '/events', {'values': values, 'publish': True}, 201)['id']
+    cohost(app,eid)
     post(client,f'/events/{eid}/close-registration',{'confirmed':True})
     admin(app,client)
     post(client,'/admin/members/luffy/prepare-suspension',VALUES)
@@ -478,8 +481,8 @@ def test_successor_permissions_and_early_close_preserved(app,client):
     reopen(client, eid)
     assert scalar(app,'SELECT status FROM event WHERE event_id=:id',id=eid)=='CLOSED'
     login(client,'zoro')
-    values=form(); values['title']='接任後合法編輯'
-    response=client.put(f'/api/events/{eid}',json={'values':values,'publish':False})
+    edited = {**values, 'title': '接任後合法編輯'}
+    response=client.put(f'/api/events/{eid}',json={'values':edited,'publish':False})
     assert response.status_code==200,response.text
     post(client,f'/events/{eid}/close-registration',{'confirmed':True},403)
     post(client,f'/events/{eid}/invitations',{'userId':'sanji'},403)
