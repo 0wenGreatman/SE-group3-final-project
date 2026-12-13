@@ -19,7 +19,7 @@ Waitlist (BR-020～024, BR-027):
 """
 from datetime import timedelta
 import uuid
-from sqlalchemy import select, and_, text
+from sqlalchemy import select, and_, union
 from .governance import retry_deadlock
 from .domain import ACTIVE, Input, Problem, StrictBool, StrictStr, require, now, clean, text_error
 
@@ -373,36 +373,37 @@ class RegistrationService:
                         f"checkin-closed:{row['registration_id']}")
 
     def due_event_ids(self, conn):
+        requests, regs, offers, events = (self.t(t) for t in ("cancellation_request", "registration", "waitlist_offer", "event"))
         at = now()
-        cutoff = at + timedelta(minutes=30)
-        stmt = text("""
-            SELECT r.event_id FROM cancellation_request cr
-            JOIN registration r ON r.registration_id = cr.registration_id
-            WHERE cr.status = :req_open AND cr.deadline_at <= :at
-            UNION
-            SELECT wo.event_id FROM waitlist_offer wo
-            WHERE wo.status = :offer_open AND wo.expires_at <= :at
-            UNION
-            SELECT r.event_id FROM registration r
-            JOIN event e ON e.event_id = r.event_id
-            WHERE e.published_at IS NOT NULL AND e.status != 'CANCELLED' AND e.start_at <= :cutoff
-              AND r.status IN ('PENDING', 'WAITLISTED') AND r.closed_result IS NULL
-            UNION
-            SELECT wo.event_id FROM waitlist_offer wo
-            JOIN event e ON e.event_id = wo.event_id
-            WHERE e.published_at IS NOT NULL AND e.status != 'CANCELLED' AND e.start_at <= :cutoff
-              AND wo.status = :offer_open
-        """)
-        return set(conn.scalars(stmt, {"req_open": REQUEST_OPEN, "offer_open": OFFER_OPEN, "at": at, "cutoff": cutoff}).all())
+        checking_in = and_(events.c.published_at.is_not(None), events.c.status != "CANCELLED",
+                           events.c.start_at <= at + timedelta(minutes=30))
+        # One round trip: this check runs before every read of the state.
+        return set(conn.scalars(union(
+            select(regs.c.event_id).join(requests, regs.c.registration_id == requests.c.registration_id)
+            .where(requests.c.status == REQUEST_OPEN, requests.c.deadline_at <= at),
+            select(offers.c.event_id).where(offers.c.status == OFFER_OPEN, offers.c.expires_at <= at),
+            select(regs.c.event_id).join(events, events.c.event_id == regs.c.event_id).where(
+                checking_in, regs.c.status.in_(("PENDING", "WAITLISTED")), regs.c.closed_result.is_(None)),
+            select(offers.c.event_id).join(events, events.c.event_id == offers.c.event_id).where(
+                checking_in, offers.c.status == OFFER_OPEN),
+        )))
 
     @retry_deadlock
-    def sweep(self):
-        """Background and pre-read pass: settle each event with a passed deadline in its own transaction."""
+    def sweep(self, conn=None):
+        """Background and pre-read pass: settle each event with a passed deadline in its own transaction.
+        Given the caller's idle connection, it works on that one, so a read needs one pooled connection, not two."""
+        if conn is not None:
+            return self._settle_due(conn)
         with self.db.engine.connect() as conn:
-            event_ids = self.due_event_ids(conn)
+            return self._settle_due(conn)
+
+    def _settle_due(self, conn):
+        event_ids = self.due_event_ids(conn)
+        conn.rollback()
+        events = self.t("event")
         for event_id in sorted(event_ids):
-            with self.db.engine.begin() as conn:
-                event = conn.execute(select(self.t("event")).where(self.t("event").c.event_id == event_id).with_for_update()).mappings().first()
+            with conn.begin():
+                event = conn.execute(select(events).where(events.c.event_id == event_id).with_for_update()).mappings().first()
                 if event:
                     self.settle_event(conn, event)
         return len(event_ids)

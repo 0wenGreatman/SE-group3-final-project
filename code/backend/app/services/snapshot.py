@@ -1,4 +1,5 @@
 import time
+from time import perf_counter
 
 from ..domain import ACTIVE, event_status, millis
 from ..hosting import EVENT_CANCELLED
@@ -12,6 +13,18 @@ DEMO_ACCOUNTS = [
     dict(id="nami", nickname="娜美", name="娜美", email="nami@example.com", tint="peach"),
     dict(id="sanji", nickname="香吉士", name="香吉士", email="sanji@example.com", tint="lilac"),
 ]
+
+
+class Laps:
+    """Records the milliseconds spent since the previous lap under each stage name."""
+
+    def __init__(self, timings):
+        self.timings, self.last = timings, perf_counter()
+
+    def __call__(self, stage):
+        at = perf_counter()
+        self.timings[stage] = (at - self.last) * 1000
+        self.last = at
 
 
 class SnapshotWorkflows:
@@ -46,18 +59,31 @@ class SnapshotWorkflows:
             else:
                 self._swept_second = None
 
-    def snapshot(self, token):
-        # Passed deadlines are applied first, so nobody sees an expired request or offer as still open.
-        self._sweep_for_read()
-        # Consistent snapshot prevents mismatched counts/rows if a review commits mid-read.
+    def snapshot(self, token, timings=None):
+        """`timings`, if given, receives the milliseconds spent on each stage: pool, sweep, sql, build."""
         snap_engine = getattr(self.db, "snapshot_engine", None)
         if snap_engine is not None:
+            sweep_start = perf_counter()
+            self._sweep_for_read()
+            sweep_ms = (perf_counter() - sweep_start) * 1000
+            pool_start = perf_counter()
             with snap_engine.connect() as conn:
+                if timings is not None:
+                    timings["pool"] = (perf_counter() - pool_start) * 1000
+                    timings["sweep"] = sweep_ms
+                lap = Laps({} if timings is None else timings)
                 with conn.begin():
-                    return self._snapshot(conn, token)
-        with self.db.engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+                    return self._snapshot(conn, token, lap)
+        lap = Laps({} if timings is None else timings)
+        with self.db.engine.connect() as conn:
+            lap("pool")
+            # Passed deadlines are applied first, so nobody sees an expired request or offer as still open.
+            self.sweep(conn)
+            lap("sweep")
+            # Consistent snapshot prevents mismatched counts/rows if a review commits mid-read.
+            conn.execution_options(isolation_level="REPEATABLE READ")
             with conn.begin():
-                return self._snapshot(conn, token)
+                return self._snapshot(conn, token, lap)
 
     def _build_public_event_dict(self, e, at, can_favorite):
         return dict(
@@ -153,7 +179,7 @@ class SnapshotWorkflows:
             self._catalog_cache = updated
             return updated
 
-    def _snapshot(self, conn, token):
+    def _snapshot(self, conn, token, lap=lambda stage: None):
         user = self.snapshots.session_user_with_flags(conn, digest(token), self._now()) if token else None
         user_id = user["user_id"] if user else ""
         managed = set()
@@ -288,7 +314,7 @@ class SnapshotWorkflows:
         checked = self.snapshots.check_ins_by_registration(conn, registration_ids) if registration_ids else {}
         waitlisted_eids = {r["event_id"] for r in own_rows if r["status"] == "WAITLISTED"}
         if waitlisted_eids:
-            waiting = self.snapshots.waiting_registrations(conn, waitlisted_eids)
+            waiting = self.snapshots.waiting_registrations_for_events(conn, waitlisted_eids)
             ranks, seen = {}, {}
             for rid, eid in waiting:
                 seen[eid] = seen.get(eid, 0) + 1
@@ -308,11 +334,6 @@ class SnapshotWorkflows:
         if missing_ids:
             for u in self.snapshots.users_by_ids(conn, missing_ids):
                 users_map[u["user_id"]] = u
-        users_payload = [
-            owner_public_users[uid] if (uid not in private_ids and uid in owner_public_users)
-            else self.public_user(users_map[uid], private=uid in private_ids)
-            for uid in sorted(needed) if uid in users_map
-        ]
         request_rows = self.snapshots.cancellation_requests(conn, registration_ids) if registration_ids else []
         if not user or not event_ids:
             offer_rows = []
@@ -322,7 +343,13 @@ class SnapshotWorkflows:
             )
         notifications = self.notices.for_user(conn, user_id) if has_note else []
         poll_extra = self.poll_note_fields(conn, notifications) if notifications else {}
-        return dict(
+        lap("sql")
+        users_payload = [
+            owner_public_users[uid] if (uid not in private_ids and uid in owner_public_users)
+            else self.public_user(users_map[uid], private=uid in private_ids)
+            for uid in sorted(needed) if uid in users_map
+        ]
+        result = dict(
             options=options_payload,
             source="api", serverTime=millis(self._now()), user=self.public_user(user, self_view=True) if user else None,
             users=users_payload,
@@ -350,3 +377,5 @@ class SnapshotWorkflows:
             devTools=self.settings.dev_tools, demoAccounts=DEMO_ACCOUNTS if self.settings.dev_tools else [],
             mailpitUrl=self.settings.mailpit_url if self.settings.dev_tools else None,
         )
+        lap("build")
+        return result

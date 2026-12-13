@@ -85,8 +85,8 @@ class Database:
         pool_pre_ping = _env_bool("DB_POOL_PRE_PING", False)
         self.engine = create_engine(
             url,
-            pool_size=_env_int("DB_POOL_SIZE", 20),
-            max_overflow=_env_int("DB_MAX_OVERFLOW", 25),
+            pool_size=_env_int("DB_POOL_SIZE", 15),
+            max_overflow=_env_int("DB_MAX_OVERFLOW", 0),
             pool_timeout=pool_timeout,
             pool_recycle=pool_recycle,
             pool_pre_ping=pool_pre_ping,

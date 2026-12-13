@@ -1,11 +1,14 @@
 import asyncio
+import json
 import logging
 import os
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 import anyio
+from time import perf_counter
 from fastapi import FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -34,6 +37,13 @@ from .gaps import MemberReference, InviteSelection, MemberCorrection, RoomVerifi
 
 COOKIE = "joinpal_session"
 logger = logging.getLogger(__name__)
+
+
+class StateResponse(JSONResponse):
+    def render(self, content):
+        # JSON types go straight to json.dumps; anything else is still converted by jsonable_encoder, as FastAPI would.
+        return json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":"),
+                          default=jsonable_encoder).encode("utf-8")
 
 
 def create_app(settings=None):
@@ -229,19 +239,15 @@ def create_app(settings=None):
 
     @app.get("/api/state")
     def state(request: Request):
-        t0 = time.perf_counter()
-        with track_timing() as timing:
-            payload = service.snapshot(token(request))
-        t1 = time.perf_counter()
-        body = to_json(payload)
-        t2 = time.perf_counter()
-        header = (
-            f"pool;dur={timing['pool_ms']:.2f}, "
-            f"sql;dur={timing['sql_ms']:.2f};desc=\"q={timing['queries']}\", "
-            f"serialize;dur={(t2 - t1) * 1000.0:.2f}, "
-            f"app;dur={(t2 - t0) * 1000.0:.2f}"
-        )
-        return Response(content=body, media_type="application/json", headers={"Server-Timing": header})
+        timings = {}
+        content = service.snapshot(token(request), timings)
+        # Encoded here, in the worker thread. Returned as a dict, FastAPI encodes it on the event loop,
+        # and under load that delays accepting new connections.
+        started = perf_counter()
+        response = StateResponse(content)
+        timings["json"] = (perf_counter() - started) * 1000
+        response.headers["Server-Timing"] = ", ".join(f"{stage};dur={ms:.1f}" for stage, ms in timings.items())
+        return response
 
     @app.post("/api/auth/register", status_code=201)
     def register(values: RegistrationInput, request: Request, response: Response):
