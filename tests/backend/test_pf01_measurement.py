@@ -72,15 +72,19 @@ def test_monitoring_requires_each_source_throughout_ramp_and_steady(tmp_path):
     timestamps = [2, 7, 12, 17, 22, 27, 32, 37]
     resources = [dict(at=at, mysql_at=at, docker_at=at, health_at=at) for at in timestamps]
     (tmp_path / "resources.jsonl").write_text("\n".join(map(json.dumps, resources)), encoding="utf-8")
-    pool = tmp_path / "pool.jsonl"
+    pool = tmp_path / "pool-123.jsonl"
+    other_pool = tmp_path / "pool-456.jsonl"
+    complete_pool = "\n".join(json.dumps(dict(at=at)) for at in timestamps)
+    other_pool.write_text(complete_pool, encoding="utf-8")
     pool.write_text('{"at": 2}\n{"at": 12}\n', encoding="utf-8")
 
-    coverage = monitoring_coverage(tmp_path, clock)
+    coverage = monitoring_coverage(tmp_path, clock, expected_workers=2)
     assert not coverage["complete"]
-    assert coverage["phases"]["steady"]["pool"]["max_gap_seconds"] == 28
+    assert coverage["phases"]["steady"]["pool-123"]["max_gap_seconds"] == 28
 
-    pool.write_text("\n".join(json.dumps(dict(at=at)) for at in timestamps), encoding="utf-8")
-    assert monitoring_coverage(tmp_path, clock)["complete"]
+    pool.write_text(complete_pool, encoding="utf-8")
+    assert monitoring_coverage(tmp_path, clock, expected_workers=2)["complete"]
+    assert not monitoring_coverage(tmp_path, clock, expected_workers=3)["complete"]
 
 
 @pytest.mark.parametrize(("exit_code", "expected"), [(0, "PASS"), (1, "BLOCKED"), (3, "FAIL")])

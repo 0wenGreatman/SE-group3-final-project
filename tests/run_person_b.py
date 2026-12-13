@@ -203,7 +203,7 @@ def app_server(run, env, port, workers=1):
             others = strangers(server, port) if state == "ready" else set()
             shared = state == "other" or bool(others)
             if state == "ready" and not others:
-                yield command, server.pid
+                yield command
                 return
             if state == "other":
                 reason = f"埠 {port} 的健康檢查由其他服務回應，不是本輪啟動的 FastAPI"
@@ -312,11 +312,10 @@ def local(run, args):
             if not built:
                 run.record(args.case, "BLOCKED", "前端 build 失敗")
                 return
-        with app_server(run, env, args.port, args.workers) as server:
-            if server is None:
+        with app_server(run, env, args.port, args.workers) as command:
+            if command is None:
                 run.record(args.case, "BLOCKED", "FastAPI 未就緒，未執行測試")
                 return
-            command, pid = server
             if args.case == "SMOKE-LOCAL":
                 env.pop("JOINPAL_SMOKE_ID_TOKEN", None)
                 run.run("SMK-01～03（本機預跑）", ["node", "--test", "tests/smoke/deployment.test.mjs"],
@@ -327,7 +326,7 @@ def local(run, args):
                 if args.pilot:
                     cmd.append("--pilot")
                 if args.case == "PF-01":
-                    run.run(args.case, cmd, env={**env, "JOINPAL_B_APP_PID": str(pid)},
+                    run.run(args.case, cmd, env={**env, "JOINPAL_B_APP_WORKERS": str(args.workers)},
                             timeout=540, error_status="BLOCKED", failure_exit_code=3)
                 else:
                     run.run(args.case, cmd, env=env, timeout=180)
@@ -351,8 +350,6 @@ def main():
     args = parser.parse_args()
     if args.case == "ST-05" and args.workers > 1:
         parser.error("ST-05 的 FastAPI 容器固定以 1 個程序執行，不使用 --workers")
-    if args.case == "PF-01" and args.workers > 1:
-        parser.error("PF-01 的本機資源及連線池監測需要單一 FastAPI 程序")
     if args.diagnose and args.case != "ST-05":
         parser.error("--diagnose is available only for ST-05")
     if args.diagnose_keep_alive is not None and (not args.diagnose or args.diagnose_keep_alive < 1):

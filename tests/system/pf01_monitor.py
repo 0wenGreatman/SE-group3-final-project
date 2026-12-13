@@ -14,23 +14,22 @@ import time
 import httpx
 
 
-def monitoring_coverage(output, clock):
-    def read(name):
-        path = output / name
+def monitoring_coverage(output, clock, expected_workers):
+    def read(path):
         if not path.exists():
             return []
         with path.open(encoding="utf-8") as file:
             return [json.loads(line) for line in file]
 
-    resources = read("resources.jsonl")
-    pool = read("pool.jsonl")
+    resources = read(output / "resources.jsonl")
+    pools = sorted(output.glob("pool-*.jsonl"))
     timings = {
         "resources": [row["at"] for row in resources],
         "mysql": [row["mysql_at"] for row in resources if "mysql_at" in row],
         "docker": [row["docker_at"] for row in resources if "docker_at" in row],
         "health": [row["health_at"] for row in resources if "health_at" in row],
-        "pool": [row["at"] for row in pool],
     }
+    timings.update({path.stem: [row["at"] for row in read(path)] for path in pools})
     phases = {"ramp": (clock["start"], clock["steady_start"]),
               "steady": (clock["steady_start"], clock["steady_end"])}
     coverage = {}
@@ -42,9 +41,10 @@ def monitoring_coverage(output, clock):
             coverage[phase][source] = dict(samples=len(points), max_gap_seconds=max(
                 after - before for before, after in zip(boundaries, boundaries[1:])))
     # Allow up to three nominal five-second resource intervals between usable samples.
-    complete = all(source["samples"] and source["max_gap_seconds"] <= 15
-                   for phase in coverage.values() for source in phase.values())
-    return dict(phases=coverage, complete=complete)
+    complete = len(pools) == expected_workers and all(
+        source["samples"] and source["max_gap_seconds"] <= 15
+        for phase in coverage.values() for source in phase.values())
+    return dict(phases=coverage, expected_workers=expected_workers, observed_workers=len(pools), complete=complete)
 
 
 def make_app():
@@ -73,7 +73,7 @@ def make_app():
 
     pool.connect = measured_connect
     original = app.router.lifespan_context
-    output = Path(os.environ["JOINPAL_B_ARTIFACTS"]) / "pool.jsonl"
+    output = Path(os.environ["JOINPAL_B_ARTIFACTS"]) / f"pool-{os.getpid()}.jsonl"
 
     async def report():
         nonlocal peak_pending, peak_checked_out
@@ -111,7 +111,7 @@ def docker(*parts):
 
 
 @contextmanager
-def monitor(fixture):
+def monitor(fixture, expected_workers):
     try:
         import psutil
     except ImportError:
@@ -119,13 +119,18 @@ def monitor(fixture):
         sys.path.append(str(packaged))
         import psutil
 
-    app = psutil.Process(int(os.environ["JOINPAL_B_APP_PID"]))
-    # On Windows the venv launcher can be an idle parent of the actual server.
-    children = app.children(recursive=True)
-    if len(children) == 1:
-        app = children[0]
+    # Each app lifespan creates a unique pool file. Use those PIDs instead of the Uvicorn supervisor.
+    deadline = time.monotonic() + 10
+    pools = sorted(fixture.output.glob("pool-*.jsonl"))
+    while len(pools) < expected_workers and time.monotonic() < deadline:
+        time.sleep(0.1)
+        pools = sorted(fixture.output.glob("pool-*.jsonl"))
+    if len(pools) != expected_workers:
+        raise RuntimeError(f"Expected {expected_workers} monitored FastAPI workers, found {len(pools)}")
+    apps = [psutil.Process(int(path.stem.removeprefix("pool-"))) for path in pools]
     generator = psutil.Process()
-    app.cpu_percent()
+    for app in apps:
+        app.cpu_percent()
     generator.cpu_percent()
     mysql = docker("ps", "--filter", f"label=com.docker.compose.project=joinpal-{fixture.run_id}",
                    "--filter", "label=com.docker.compose.service=mysql", "--format", "{{.ID}}")
@@ -133,7 +138,7 @@ def monitor(fixture):
         raise RuntimeError("Could not resolve the disposable MySQL container for this run")
     fixture.write("environment.json", dict(
         host=dict(logical_cpus=psutil.cpu_count(), memory_bytes=psutil.virtual_memory().total, os=sys.platform),
-        worker_count=1, app_pid=app.pid, generator_pid=generator.pid, psutil=psutil.__version__,
+        worker_count=len(apps), app_pids=[app.pid for app in apps], generator_pid=generator.pid, psutil=psutil.__version__,
         httpx=httpx.__version__, port=fixture.origin.rsplit(":", 1)[1],
         docker_engine=docker("info", "--format", "{{.ServerVersion}} {{.NCPU}} CPUs {{.MemTotal}} bytes"),
         mysql_container=docker("inspect", "--format",
@@ -148,10 +153,13 @@ def monitor(fixture):
             with httpx.Client(base_url=fixture.origin, trust_env=False, timeout=2) as observer:
                 while not stop.is_set():
                     net = psutil.net_io_counters()
+                    workers = [dict(pid=app.pid, cpu_percent=app.cpu_percent(), rss=app.memory_info().rss)
+                               for app in apps]
                     row = dict(at=time.monotonic(), utc_epoch=time.time(),
                                host_cpu_percent=psutil.cpu_percent(), host_memory=psutil.virtual_memory()._asdict(),
                                host_net_bytes=dict(sent=net.bytes_sent, received=net.bytes_recv),
-                               app_cpu_percent=app.cpu_percent(), app_rss=app.memory_info().rss,
+                               app_workers=workers, app_cpu_percent=sum(worker["cpu_percent"] for worker in workers),
+                               app_rss=sum(worker["rss"] for worker in workers),
                                generator_cpu_percent=generator.cpu_percent(), generator_rss=generator.memory_info().rss)
                     try:
                         status = fixture.rows("SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_status "

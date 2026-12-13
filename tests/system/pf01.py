@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import math
+import os
 from pathlib import Path
 import sys
 import time
@@ -259,6 +260,7 @@ async def pf01(fixture, pilot):
         import aiohttp
 
     profile = Profile(20, 5, 15, 1, 2) if pilot else Profile(1000, 60, 300, 5, 10)
+    expected_workers = int(os.environ["JOINPAL_B_APP_WORKERS"])
     users = fixture.users(profile.members)
     events, search_ids = seed_events(fixture, users)
     baseline = fixture.rows("SELECT COUNT(DISTINCT u.user_id) AS total FROM user u JOIN api_session s USING(user_id) "
@@ -273,7 +275,7 @@ async def pf01(fixture, pilot):
                                      headers={"X-JoinPal-Request": "1", "Origin": fixture.origin}) as client:
         # aiohttp 3.13.3 otherwise retries a disconnected idempotent request internally.
         client._retry_connection = False
-        with monitor(fixture) as resource_samples:
+        with monitor(fixture, expected_workers) as resource_samples:
             clock = dict(monotonic=time.monotonic(), utc=datetime.now(timezone.utc).isoformat())
             clock["start"] = clock["monotonic"] + 3
             clock["steady_start"] = clock["start"] + profile.ramp
@@ -298,7 +300,7 @@ async def pf01(fixture, pilot):
                   expected_publications=expected, http_publication_ids=recorded, after_count=len(after),
                   duplicate_new_titles=len(new) - len({row["title"] for row in new}), exact_match=changes_match))
     metrics, actual, facts = summarize(fixture, profile, samples, clock)
-    coverage = monitoring_coverage(fixture.output, clock)
+    coverage = monitoring_coverage(fixture.output, clock, expected_workers)
     measurement = dict(seed=baseline == profile.members and len(before) == 200,
                        pacing=facts["pacing_valid"],
                        publication_pacing=facts["publication_pacing_valid"],
