@@ -234,6 +234,9 @@ def main():
         result["pass"] = bool(result["checks"]) and all(result["checks"].values())
         fixture.write("result.json", result)
         print(json.dumps(result, ensure_ascii=False, default=str))
+        if result.get("verdict") == "FAIL":
+            # PF-01 reserves code 3 for a completed measurement that missed a threshold.
+            return 3
         return int(not result["pass"])
     finally:
         fixture.close()

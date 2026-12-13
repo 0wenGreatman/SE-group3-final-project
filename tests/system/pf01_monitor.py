@@ -14,6 +14,39 @@ import time
 import httpx
 
 
+def monitoring_coverage(output, clock):
+    def read(name):
+        path = output / name
+        if not path.exists():
+            return []
+        with path.open(encoding="utf-8") as file:
+            return [json.loads(line) for line in file]
+
+    resources = read("resources.jsonl")
+    pool = read("pool.jsonl")
+    timings = {
+        "resources": [row["at"] for row in resources],
+        "mysql": [row["mysql_at"] for row in resources if "mysql_at" in row],
+        "docker": [row["docker_at"] for row in resources if "docker_at" in row],
+        "health": [row["health_at"] for row in resources if "health_at" in row],
+        "pool": [row["at"] for row in pool],
+    }
+    phases = {"ramp": (clock["start"], clock["steady_start"]),
+              "steady": (clock["steady_start"], clock["steady_end"])}
+    coverage = {}
+    for phase, (start, end) in phases.items():
+        coverage[phase] = {}
+        for source, timestamps in timings.items():
+            points = sorted(timestamp for timestamp in timestamps if start <= timestamp < end)
+            boundaries = [start, *points, end]
+            coverage[phase][source] = dict(samples=len(points), max_gap_seconds=max(
+                after - before for before, after in zip(boundaries, boundaries[1:])))
+    # Allow up to three nominal five-second resource intervals between usable samples.
+    complete = all(source["samples"] and source["max_gap_seconds"] <= 15
+                   for phase in coverage.values() for source in phase.values())
+    return dict(phases=coverage, complete=complete)
+
+
 def make_app():
     from app.main import create_app
 
@@ -108,7 +141,7 @@ def monitor(fixture):
         mysql=fixture.rows("SELECT VERSION() AS version, @@max_connections AS max_connections"),
     ))
     stop = Event()
-    totals = dict(samples=0, mysql=0, docker=0, health=0)
+    totals = dict(samples=0, mysql=0, docker=0, health=0, observer_error=None)
 
     def collect():
         with (fixture.output / "resources.jsonl").open("w", encoding="utf-8", buffering=1) as file:
@@ -124,17 +157,19 @@ def monitor(fixture):
                         status = fixture.rows("SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_status "
                                               "WHERE VARIABLE_NAME IN ('Threads_connected', 'Threads_running', "
                                               "'Innodb_row_lock_waits', 'Innodb_row_lock_time', 'Max_used_connections')")
-                        row["mysql_at"] = time.monotonic()
-                        row["mysql"] = {r["VARIABLE_NAME"].lower(): int(r["VARIABLE_VALUE"]) for r in status}
-                        row["mysql"]["current_data_lock_waits"] = fixture.rows(
+                        mysql_status = {r["VARIABLE_NAME"].lower(): int(r["VARIABLE_VALUE"]) for r in status}
+                        mysql_status["current_data_lock_waits"] = fixture.rows(
                             "SELECT COUNT(*) AS total FROM performance_schema.data_lock_waits")[0]["total"]
+                        row.update(mysql_at=time.monotonic(), mysql=mysql_status)
                         totals["mysql"] += 1
                     except Exception as error:
                         row["mysql_error"] = type(error).__name__
+                    row["health_at"] = time.monotonic()
                     try:
                         response = observer.get("/api/health")
                         row["health"] = response.status_code
-                        row["health_mysql"] = response.status_code == 200 and response.json().get("database") == "mysql"
+                        body = response.json() if response.status_code == 200 else None
+                        row["health_mysql"] = isinstance(body, dict) and body.get("database") == "mysql"
                     except (ValueError, httpx.HTTPError) as error:
                         row["health_error"] = type(error).__name__
                     totals["health"] += 1
@@ -148,10 +183,18 @@ def monitor(fixture):
                     totals["samples"] += 1
                     stop.wait(max(0, 5 - (time.monotonic() - row["at"])))
 
-    observer = Thread(target=collect, daemon=True, name="pf01-resource-monitor")
+    def observe():
+        try:
+            collect()
+        except (OSError, psutil.Error) as error:
+            totals["observer_error"] = type(error).__name__
+
+    observer = Thread(target=observe, daemon=True, name="pf01-resource-monitor")
     observer.start()
     try:
         yield totals
     finally:
         stop.set()
         observer.join(timeout=15)
+        if observer.is_alive():
+            totals["observer_error"] = "shutdown_timeout"

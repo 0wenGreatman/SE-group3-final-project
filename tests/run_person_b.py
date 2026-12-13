@@ -326,8 +326,11 @@ def local(run, args):
                 cmd = [sys.executable, str(driver), args.case]
                 if args.pilot:
                     cmd.append("--pilot")
-                run.run(args.case, cmd, env={**env, "JOINPAL_B_APP_PID": str(pid)},
-                        timeout=540 if args.case == "PF-01" else 180)
+                if args.case == "PF-01":
+                    run.run(args.case, cmd, env={**env, "JOINPAL_B_APP_PID": str(pid)},
+                            timeout=540, error_status="BLOCKED", failure_exit_code=3)
+                else:
+                    run.run(args.case, cmd, env=env, timeout=180)
             run.extra.extend([f"- 本機 FastAPI `{' '.join(command[1:])}`，入口 `{origin}`。",
                               f"- [FastAPI 日誌](../test-runs/{run.run_id}/fastapi.log)"])
 

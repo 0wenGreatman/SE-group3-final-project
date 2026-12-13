@@ -147,7 +147,7 @@ class Run:
         self.rows = []
 
     def run(self, name, command, cwd=ROOT, env=None, timeout=180, error_status="FAIL",
-            test_suite=False, accept_missing_container=False, block_on=None):
+            test_suite=False, accept_missing_container=False, block_on=None, failure_exit_code=None):
         print(f"執行 {name}", flush=True)
         log = self.logs / f"{len(self.rows) + 1:02}.log"
         actual_env = self.env if env is None else env
@@ -164,6 +164,8 @@ class Run:
         log.write_text(output, encoding="utf-8")
         missing_container = accept_missing_container and "No such container" in output
         status = "PASS" if code == 0 or missing_container else error_status
+        if failure_exit_code is not None and code == failure_exit_code:
+            status = "FAIL"
         detail = summary(output) or (f"結束碼 {code}" if code is not None else "指令未完成")
         if status == "FAIL" and block_on and block_on in output:
             status, detail = "BLOCKED", "測試環境啟動失敗，詳見執行紀錄"

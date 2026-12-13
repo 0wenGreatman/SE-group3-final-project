@@ -10,18 +10,13 @@ from pathlib import Path
 import sys
 import time
 
-from pf01_monitor import monitor
-
-try:
-    import aiohttp
-except ImportError:
-    sys.path.append(str(Path(__file__).resolve().parents[2] / "output/test-runs/.pf01-deps"))
-    import aiohttp
+from pf01_monitor import monitor, monitoring_coverage
 
 
 QUERIES = ("list", "search", "detail")
 MIX = ("list", "search", "detail", "list", "search", "detail", "list", "search", "detail", "list")
 SEARCH_WORD = "pf01needle"
+OBSERVATION_SECONDS = 10
 
 
 @dataclass(frozen=True)
@@ -90,7 +85,8 @@ def validate_snapshot(code, body, member, kind, seed_ids, expected_search, targe
     user = body.get("user")
     rows = body.get("events")
     if (code != 200 or body.get("source") != "api" or not isinstance(rows, list)
-            or not all(isinstance(event, dict) for event in rows)
+            or not all(isinstance(event, dict) and isinstance(event.get("id"), str)
+                       and isinstance(event.get("categories"), list) for event in rows)
             or not isinstance(user, dict) or user.get("id") != member.id
             or user.get("verified") is not True or user.get("active") is not True):
         return False
@@ -107,16 +103,21 @@ def validate_snapshot(code, body, member, kind, seed_ids, expected_search, targe
 
 
 async def headers_sent(_session, context, _params):
-    context.trace_request_ctx["sent"] = time.monotonic()
+    markers = context.trace_request_ctx
+    markers["sent"] = time.monotonic()
+    markers["deadline"].reschedule(asyncio.get_running_loop().time() + OBSERVATION_SECONDS)
 
 
 async def request(fixture, client, phase, kind, method, path, user, scheduled, validate, payload=None):
+    from aiohttp import ClientError
+
     queued = time.monotonic()
     markers = {"sent": None}
     received = code = failure = os_error = None
     body = {}
     try:
-        async with asyncio.timeout(10):
+        async with asyncio.timeout(OBSERVATION_SECONDS) as deadline:
+            markers["deadline"] = deadline
             headers = {"Cookie": f"joinpal_session={user.token}"}
             async with client.request(method, path, headers=headers, json=payload,
                                       allow_redirects=False, trace_request_ctx=markers) as response:
@@ -126,7 +127,7 @@ async def request(fixture, client, phase, kind, method, path, user, scheduled, v
         body = json.loads(data)
         if not isinstance(body, dict) or not validate(code, body):
             failure = "business_result"
-    except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+    except (ClientError, TimeoutError, ValueError) as error:
         failure = type(error).__name__
         cause = getattr(error, "os_error", None)
         os_error = getattr(cause, "winerror", None) or getattr(cause, "errno", None)
@@ -172,14 +173,18 @@ async def drive(fixture, client, users, events, search_ids, plan, clock):
     return results, {users[index].id: title for index, title in titles.items()}
 
 
-def metric(samples):
+def metric(samples, window=None):
     sent = [row for row in samples if row["sent"] is not None]
-    delays = sorted(row["latency"] for row in sent if row["outcome"] == "ok")
+    eligible = [row for row in sent if window is None or window[0] <= row["sent"] < window[1]]
+    delays = sorted(row["latency"] for row in eligible if row["outcome"] == "ok")
+    failed_sent = sum(row["outcome"] != "ok" for row in sent)
+    unsent = len(samples) - len(sent)
     rank = math.ceil(0.95 * len(samples))
     within = sum(value <= 3 for value in delays)
-    return dict(planned=len(samples), sent=len(sent), missing=len(samples) - len(sent),
-                ok=len(delays), failed_sent=len(sent) - len(delays),
-                error_rate=(len(sent) - len(delays)) / len(sent) if sent else None,
+    return dict(planned=len(samples), sent=len(sent), missing=unsent,
+                ok=len(delays), failed_sent=failed_sent, outside_window=len(sent) - len(eligible),
+                error_rate=failed_sent / len(sent) if sent else None,
+                attempt_error_rate=(failed_sent + unsent) / len(samples) if samples else None,
                 within_3s=within, within_3s_rate=within / len(samples) if samples else 0,
                 p95_seconds=round(delays[rank - 1], 5) if 0 < rank <= len(delays) else ">10",
                 http=dict(Counter(str(row["http"]) for row in sent)),
@@ -194,8 +199,9 @@ def summarize(fixture, profile, samples, clock):
     actual = defaultdict(Counter)
     expected_steady = [row for row in samples if row["phase"] == "steady"]
     steady_queries = [row for row in expected_steady if row["operation"] in QUERIES]
-    sent_steady = [row for row in samples if row["operation"] in QUERIES and
-                   row["sent"] is not None and steady_start <= row["sent"] < end]
+    attempts = [row for row in samples if row["operation"] in QUERIES
+                and steady_start <= (row["sent"] if row["sent"] is not None else row["queued"]) < end]
+    sent_steady = [row for row in attempts if row["sent"] is not None]
     for row in samples:
         if row["sent"] is not None:
             actual[math.floor(row["sent"] - clock["start"])][row["operation"]] += 1
@@ -204,11 +210,10 @@ def summarize(fixture, profile, samples, clock):
              "steady" if second < profile.ramp + profile.steady else "drain",
              sent={name: actual[second][name] for name in (*QUERIES, "publish")})
         for second in range(min([0, *actual]), max([profile.ramp + profile.steady - 1, *actual]) + 1)])
-    metrics = {kind: metric([row for row in expected_steady if row["operation"] == kind])
+    metrics = {kind: metric([row for row in expected_steady if row["operation"] == kind], (steady_start, end))
                for kind in (*QUERIES, "publish")}
-    # Count errors by actual send window and keep logical planned-sample denominators
-    # for the independent latency thresholds.
-    actual_metrics = {kind: metric([row for row in sent_steady if row["operation"] == kind]) for kind in QUERIES}
+    # Requests that fail before sending headers still count as attempts in their start window.
+    actual_metrics = {kind: metric([row for row in attempts if row["operation"] == kind]) for kind in QUERIES}
     planned = profile.members * profile.steady // 5
     expected_accounts = {row["account"] for row in steady_queries}
     active_accounts = {row["account"] for row in sent_steady}
@@ -220,23 +225,39 @@ def summarize(fixture, profile, samples, clock):
     target_bucket = profile.members
     # The plan says approximately 200/s. State the numeric tolerances used for
     # local driver validation independently of the product thresholds.
-    pacing = (len(steady_queries) == planned and len(active_accounts) == len(expected_accounts) == profile.members
+    pacing = (len(steady_queries) == planned and active_accounts == expected_accounts
+              and len(expected_accounts) == profile.members
               and abs(len(sent_steady) - planned) <= math.ceil(planned * .01)
               and spill <= math.ceil(planned * .01)
               and all(abs(count - target_bucket) <= max(2, math.ceil(target_bucket * .05))
                       for count in bucket_scores))
+    publications = [row for row in expected_steady if row["operation"] == "publish"]
+    paced_publications = sum(row["sent"] is not None and steady_start <= row["sent"] < end
+                             and row["sent"] < row["scheduled"] + 1 for row in publications)
     errors = sum(row["outcome"] != "ok" for row in sent_steady)
-    facts = dict(planned_steady_queries=planned, sent_steady_queries=len(sent_steady),
+    pre_send_failures = len(attempts) - len(sent_steady)
+    facts = dict(planned_steady_queries=planned, attempted_steady_queries=len(attempts),
+                 sent_steady_queries=len(sent_steady), pre_send_failures=pre_send_failures,
                  steady_query_rps=len(sent_steady) / profile.steady, steady_failures=errors,
                  steady_error_rate=errors / len(sent_steady) if sent_steady else None,
+                 attempt_error_rate=(errors + pre_send_failures) / len(attempts) if attempts else None,
                  missing_or_outside_steady=spill, participating_accounts=len(active_accounts),
-                 accounts_with_valid_http_snapshot=len(correct_accounts),
+                 accounts_with_valid_http_snapshot=len(correct_accounts & expected_accounts),
+                 all_accounts_valid=correct_accounts == expected_accounts,
+                 publications_sent_on_schedule=paced_publications,
+                 publication_pacing_valid=paced_publications == profile.waves * profile.publishers_per_wave,
                  expected_queries_per_5s=target_bucket, min_queries_per_5s=min(bucket_scores),
                  max_queries_per_5s=max(bucket_scores), pacing_valid=pacing)
     return metrics, actual_metrics, facts
 
 
 async def pf01(fixture, pilot):
+    try:
+        import aiohttp
+    except ImportError:
+        sys.path.append(str(Path(__file__).resolve().parents[2] / "output/test-runs/.pf01-deps"))
+        import aiohttp
+
     profile = Profile(20, 5, 15, 1, 2) if pilot else Profile(1000, 60, 300, 5, 10)
     users = fixture.users(profile.members)
     events, search_ids = seed_events(fixture, users)
@@ -277,16 +298,19 @@ async def pf01(fixture, pilot):
                   expected_publications=expected, http_publication_ids=recorded, after_count=len(after),
                   duplicate_new_titles=len(new) - len({row["title"] for row in new}), exact_match=changes_match))
     metrics, actual, facts = summarize(fixture, profile, samples, clock)
-    pool_path = fixture.output / "pool.jsonl"
-    pool_rows = [json.loads(line) for line in pool_path.read_text(encoding="utf-8").splitlines()] if pool_path.exists() else []
-    checks = dict(seed=baseline == profile.members and len(before) == 200,
-                  pacing=facts["pacing_valid"],
-                  monitoring=min(resource_samples.values()) > 0 and bool(pool_rows),
-                  query_errors=facts["steady_error_rate"] is not None and facts["steady_error_rate"] <= .001,
+    coverage = monitoring_coverage(fixture.output, clock)
+    measurement = dict(seed=baseline == profile.members and len(before) == 200,
+                       pacing=facts["pacing_valid"],
+                       publication_pacing=facts["publication_pacing_valid"],
+                       monitoring=not resource_samples["observer_error"] and coverage["complete"])
+    checks = dict(**measurement, account_snapshots=facts["all_accounts_valid"],
+                  query_errors=facts["steady_error_rate"] is not None and facts["steady_error_rate"] <= .001
+                  and facts["attempt_error_rate"] <= .001,
                   timings=all(value["within_3s_rate"] >= .95 for value in metrics.values()),
                   publications=changes_match and metrics["publish"]["ok"] == len(expected))
-    return dict(case="PF-01", pilot=pilot, workload=vars(profile), clock=clock, checks=checks,
+    verdict = "BLOCKED" if not all(measurement.values()) else "PASS" if all(checks.values()) else "FAIL"
+    return dict(case="PF-01", pilot=pilot, workload=vars(profile), clock=clock, checks=checks, verdict=verdict,
                 pacing=facts, planned_window_metrics=metrics, actual_steady_query_metrics=actual,
-                monitoring={**resource_samples, "pool": len(pool_rows)}, publications=dict(
+                monitoring={**resource_samples, "coverage": coverage}, publications=dict(
                     planned=len(expected), stored=len(new), http_ok=len(recorded), matched=len(matches),
                     events_before=len(before), events_after=len(after)))
