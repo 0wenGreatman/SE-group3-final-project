@@ -7,6 +7,7 @@ from pathlib import Path
 import anyio
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic_core import to_json
@@ -68,6 +69,7 @@ def create_app(settings=None):
         db.engine.dispose()
 
     app = FastAPI(title="JoinPal API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
     app.state.db, app.state.service, app.state.settings = db, service, settings
 
     @app.exception_handler(Problem)
