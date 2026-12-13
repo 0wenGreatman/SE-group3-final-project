@@ -19,6 +19,7 @@ import run_person_b  # noqa: E402
 
 # Each worker notes its PID and its supervisor's, and answers the health check app_server waits for.
 APP = '''
+import asyncio
 import json
 import os
 
@@ -28,6 +29,8 @@ async def app(scope, receive, send):
         while True:
             message = await receive()
             if message["type"] == "lifespan.startup":
+                if os.environ.get("EXPECT_PROACTOR"):
+                    assert isinstance(asyncio.get_running_loop(), asyncio.ProactorEventLoop)
                 with open(os.environ["WORKER_PIDS"], "a", encoding="utf-8") as file:
                     file.write(f"{os.getpid()} {os.getppid()}\\n")
             await send({"type": message["type"] + ".complete"})
@@ -94,12 +97,17 @@ def accepts(port):
         return False
 
 
-def test_every_worker_stops_and_the_next_round_gets_the_port(server):
-    with run_person_b.app_server(server.run, server.env, server.port, workers=2) as command:
+@pytest.mark.parametrize("windows_proactor", [False, True] if os.name == "nt" else [False])
+def test_every_worker_stops_and_the_next_round_gets_the_port(server, windows_proactor):
+    if windows_proactor:
+        server.env["EXPECT_PROACTOR"] = "1"
+    with run_person_b.app_server(server.run, server.env, server.port, workers=2,
+                                 windows_proactor=windows_proactor) as command:
         assert command
         workers = [pid for pid, _ in started_workers(server.pids, 2)]
     assert still_alive(workers) == []
     assert not accepts(server.port)
+    server.env.pop("EXPECT_PROACTOR", None)
     with run_person_b.app_server(server.run, server.env, server.port) as command:
         assert command
     assert server.recorded == []

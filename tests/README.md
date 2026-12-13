@@ -80,7 +80,7 @@ ST-04 的 runner 只在本機隔離堆疊為 FastAPI 與其背景 worker 控制�
 
 ## PF-01 本機預跑
 
-PF-01 沿用隔離 Compose，使用 `psutil` 記錄每個 FastAPI worker 和負載產生器的 CPU／記憶體。依 PR #79 的交接，完整本機輪次用四個 worker。從 repo 根目錄準備及執行。
+PF-01 沿用隔離 Compose，使用 `psutil` 記錄每個 FastAPI worker 和負載產生器的 CPU／記憶體。依 PR #79 的交接，完整本機輪次用四個 worker。Windows 的 PF-01 多程序使用 Proactor 事件迴圈，避開 `select()` 的 socket 數量上限。從 repo 根目錄準備及執行。 [Python 平台說明](https://docs.python.org/3.11/library/asyncio-platforms.html#windows)
 
 ```powershell
 .\code\backend\.venv\Scripts\python.exe -m pip install --target output/test-runs/.person-b-deps psutil==7.2.2

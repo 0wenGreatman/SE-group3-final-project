@@ -175,7 +175,7 @@ def listening(port, wait=5):
 
 
 @contextmanager
-def app_server(run, env, port, workers=1):
+def app_server(run, env, port, workers=1, *, windows_proactor=False):
     origin = f"http://127.0.0.1:{port}"
     # Checking the port first leaves a gap until uvicorn binds it, so the health check must also come from the server
     # this round starts: person_b_instance answers it with the round's token.
@@ -185,6 +185,9 @@ def app_server(run, env, port, workers=1):
            "PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT / "tests/system"), env.get("PYTHONPATH")]))}
     command = [sys.executable, "-m", "uvicorn", "person_b_instance:make_app", "--factory",
                "--host", "127.0.0.1", "--port", str(port), "--no-access-log", "--workers", str(workers)]
+    if WINDOWS and workers > 1 and windows_proactor:
+        # The Windows selector used by Uvicorn's subprocesses cannot serve the PF-01 socket count.
+        command.extend(["--loop", "asyncio:ProactorEventLoop"])
     if listening(port, wait=0):
         # Whatever holds the port would pass the health check for this round, and the tests would run against it.
         run.record("啟動 FastAPI", "BLOCKED", f"埠 {port} 已有其他程序在監聽，可能是上一輪留下的服務；本輪未啟動")
@@ -312,7 +315,7 @@ def local(run, args):
             if not built:
                 run.record(args.case, "BLOCKED", "前端 build 失敗")
                 return
-        with app_server(run, env, args.port, args.workers) as command:
+        with app_server(run, env, args.port, args.workers, windows_proactor=args.case == "PF-01") as command:
             if command is None:
                 run.record(args.case, "BLOCKED", "FastAPI 未就緒，未執行測試")
                 return
