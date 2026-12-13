@@ -231,12 +231,15 @@ async def st01(fixture, pilot, *, lock_start=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["ST-01", "ST-04"])
+    parser.add_argument("case", choices=["ST-01", "ST-04", "PF-01"])
     parser.add_argument("--pilot", action="store_true")
     args = parser.parse_args()
     fixture = Fixture()
     try:
-        if args.case == "ST-04":
+        if args.case == "PF-01":
+            from pf01 import pf01
+            result = asyncio.run(pf01(fixture, args.pilot))
+        elif args.case == "ST-04":
             from st04 import st04
             result = asyncio.run(st04(fixture, args.pilot))
         else:
@@ -244,6 +247,9 @@ def main():
         result["pass"] = bool(result["checks"]) and all(result["checks"].values())
         fixture.write("result.json", result)
         print(json.dumps(result, ensure_ascii=False, default=str))
+        if result.get("verdict") == "FAIL":
+            # PF-01 reserves code 3 for a completed measurement that missed a threshold.
+            return 3
         return int(not result["pass"])
     finally:
         fixture.close()

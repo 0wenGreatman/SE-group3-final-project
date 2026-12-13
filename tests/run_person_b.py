@@ -298,6 +298,8 @@ def local(run, args):
                    JOINPAL_B_RUN=run.run_id, JOINPAL_B_ARTIFACTS=str(run.logs))
         if args.case == "ST-04":
             env.update(JOINPAL_B_FACTORY="st04_app:make_app", PYTHONPATH=str(ROOT / "tests/system"))
+        if args.case == "PF-01":
+            env.update(JOINPAL_B_FACTORY="pf01_monitor:make_app", PYTHONPATH=str(ROOT / "tests/system"))
         migrated, _ = run.run("隔離 MySQL 遷移", [sys.executable, "-m", "app.cli", "migrate"], BACKEND, env)
         if not migrated:
             run.record(args.case, "BLOCKED", "遷移失敗")
@@ -323,7 +325,11 @@ def local(run, args):
                 cmd = [sys.executable, str(driver), args.case]
                 if args.pilot:
                     cmd.append("--pilot")
-                run.run(args.case, cmd, env=env, timeout=180)
+                if args.case == "PF-01":
+                    run.run(args.case, cmd, env={**env, "JOINPAL_B_APP_WORKERS": str(args.workers)},
+                            timeout=540, error_status="BLOCKED", failure_exit_code=3)
+                else:
+                    run.run(args.case, cmd, env=env, timeout=180)
             run.extra.extend([f"- 本機 FastAPI `{' '.join(command[1:])}`，入口 `{origin}`。",
                               f"- [FastAPI 日誌](../test-runs/{run.run_id}/fastapi.log)"])
 
@@ -331,7 +337,7 @@ def local(run, args):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["SMOKE-LOCAL", "ST-01", "ST-04", "ST-05"])
+    parser.add_argument("case", choices=["SMOKE-LOCAL", "ST-01", "ST-04", "ST-05", "PF-01"])
     parser.add_argument("--port", type=int, default=15185)
     parser.add_argument("--pilot", action="store_true", help="短輪次預跑，不作正式判定")
     parser.add_argument("--diagnose", action="store_true", help="另存 ST-05 本機診斷時間線")
