@@ -6,11 +6,11 @@ from .credentials import DUMMY_HASH, digest, hasher, password_matches, uid
 
 
 class AccountWorkflows:
-    def current(self, conn, token, required=False, verified=False):
+    def current(self, conn, token, required=False, verified=False, lock=True):
         user = None
         if token:
             user = self.accounts.active_session_user(conn, digest(token), self._now())
-            if user and verified:
+            if user and verified and lock:
                 # Lock only the account, not the joined session: suspension also
                 # revokes sessions, so locking session first creates a lock cycle.
                 user = self.accounts.lock_active_user(conn, user["user_id"])

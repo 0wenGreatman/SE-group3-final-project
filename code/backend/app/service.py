@@ -1,5 +1,7 @@
 """Public entry point for the JoinPal backend workflows."""
 
+import threading
+
 from .account import AccountService
 from .cohosts import CohostService
 from .domain import now
@@ -62,6 +64,11 @@ class Service(
         self.participation = ParticipationRepository(self.t)
         self.rooms = RoomRepository(self.t)
         self.snapshots = SnapshotRepository(self.t)
+        self._sweep_lock = threading.Lock()
+        self._swept_second = None
+        self._swept_mono = 0.0
+        self._catalog_lock = threading.Lock()
+        self._catalog_cache = None
 
     @staticmethod
     def _now():

@@ -244,18 +244,20 @@ def docker_env(run, docker):
 
 
 @contextmanager
-def local_stack(run, docker):
+def local_stack(run, docker, *, mysql_port=13307, smtp_port=11025, mailpit_port=18025):
     env = docker_env(run, docker)
     env.update(
         APP_ENV="development", DEV_TOOLS="true", COOKIE_SECURE="false", CLIENT_IP_SOURCE="direct",
-        MYSQL_ROOT_PASSWORD=secrets.token_hex(24), DATABASE_URL="mysql+pymysql://root@127.0.0.1:13307/joinpal",
-        JOINPAL_TEST_MYSQL_PORT="13307", JOINPAL_TEST_SMTP_PORT="11025", JOINPAL_TEST_MAILPIT_PORT="18025",
+        MYSQL_ROOT_PASSWORD=secrets.token_hex(24),
+        DATABASE_URL=f"mysql+pymysql://root@127.0.0.1:{mysql_port}/joinpal",
+        JOINPAL_TEST_MYSQL_PORT=str(mysql_port), JOINPAL_TEST_SMTP_PORT=str(smtp_port),
+        JOINPAL_TEST_MAILPIT_PORT=str(mailpit_port),
     )
     compose = docker + ["compose", "--project-name", f"joinpal-{run.run_id}", "-f", "tests/local-compose.yaml"]
     try:
         started, _ = run.run("隔離 MySQL 8.4／Mailpit", compose + ["up", "-d", "--wait", "--wait-timeout", "120"],
                              env=env, timeout=420, error_status="BLOCKED")
-        yield env if started and mailpit_is_ready("http://127.0.0.1:18025") else None
+        yield env if started and mailpit_is_ready(f"http://127.0.0.1:{mailpit_port}") else None
     finally:
         run.run("清理本次 Compose 專案", compose + ["down", "--volumes"], env=env, timeout=60)
 
@@ -302,16 +304,18 @@ def seed_governance_admin(password):
             raise RuntimeError("Expected one seeded account for the governance scenario")
 
 
-def acceptance(run, case_id, port):
-    case = f"{case_id} {ACCEPTANCE_CASES[case_id]}"
-    built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND)
-    if not built:
-        run.record(case, "BLOCKED", "前端 build 失敗")
-        return
-    docker, reason = local_docker(run)
+def acceptance(run, case_id, port, *, channel=None, round_number=None, docker=None):
+    label = case_id if channel is None else f"{channel} {case_id} 第 {round_number} 輪"
+    case = f"{label} {ACCEPTANCE_CASES[case_id]}"
     if docker is None:
-        run.record(case, "BLOCKED", reason)
-        return
+        built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND)
+        if not built:
+            run.record(case, "BLOCKED", "前端 build 失敗")
+            return
+        docker, reason = local_docker(run)
+        if docker is None:
+            run.record(case, "BLOCKED", reason)
+            return
     with local_stack(run, docker) as env:
         if env is None:
             run.record(case, "BLOCKED", "隔離 MySQL／Mailpit 尚未就緒")
@@ -331,14 +335,48 @@ def acceptance(run, case_id, port):
         if case_id == "AT-10":
             seed_governance_admin(password)
             run.record("設定本次治理驗收的管理員帳號", "PASS", "已授權本次專用的示範帳號")
+        artifacts = run.logs / "playwright"
+        env.pop("JOINPAL_ACCEPTANCE_CHANNEL", None)
+        if channel is not None:
+            env["JOINPAL_ACCEPTANCE_CHANNEL"] = channel
+            artifacts = artifacts / channel / case_id / str(round_number)
         env.update(DEV_TOOLS="false", JOINPAL_ACCEPTANCE_PYTHON=sys.executable, JOINPAL_ACCEPTANCE_CASE=case_id,
-                   JOINPAL_ACCEPTANCE_PORT=str(port),
-                   JOINPAL_ACCEPTANCE_ARTIFACTS=str(run.logs / "playwright"))
-        run.run(case, [NPM, "run", "test:acceptance", "--", f"{case_id.lower()}[.]spec[.]js$"],
-                FRONTEND, env, timeout=480 if case_id in {"AT-04", "AT-05", "AT-06", "AT-08", "AT-09", "AT-10"} else 240,
-                test_suite=True, block_on="Process from config.webServer was not able to start")
-        if case_id in {"AT-08", "AT-09", "AT-10"}:
-            redact_acceptance_traces(run.logs / "playwright")
+                   JOINPAL_ACCEPTANCE_PORT=str(port), JOINPAL_ACCEPTANCE_ARTIFACTS=str(artifacts))
+        try:
+            run.run(case, [NPM, "run", "test:acceptance", "--", f"{case_id.lower()}[.]spec[.]js$"],
+                    FRONTEND, env, timeout=480 if case_id in {"AT-04", "AT-05", "AT-06", "AT-08", "AT-09", "AT-10"} else 240,
+                    test_suite=True, block_on="Process from config.webServer was not able to start")
+        finally:
+            if channel is not None or case_id in {"AT-07", "AT-08", "AT-09", "AT-10"}:
+                redact_acceptance_traces(artifacts)
+
+
+def desktop_matrix(run, port, channels):
+    if os.name != "nt":
+        run.record("SYS-02 桌面", "BLOCKED", "測試計畫指定 Windows")
+        return
+    built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND)
+    docker, reason = local_docker(run) if built else (None, "前端 build 失敗")
+    if docker is None:
+        run.record("SYS-02 桌面", "BLOCKED", reason)
+        return
+
+    script = (
+        'import { chromium } from "./tests/frontend/playwright.js";'
+        'const browser = await chromium.launch({ channel: process.argv[1], headless: true });'
+        'try { console.log(browser.version()); } finally { await browser.close(); }'
+    )
+    for channel in channels:
+        ready, version = run.run(f"{channel} 實際版本", ["node", "--input-type=module", "-e", script, channel],
+                                 error_status="BLOCKED")
+        if ready:
+            run.record(f"{channel} 瀏覽器", "PASS", version)
+        for case_id in ("AT-01", "AT-02", "AT-03", "AT-04"):
+            for round_number in range(1, 4):
+                if ready:
+                    acceptance(run, case_id, port, channel=channel, round_number=round_number, docker=docker)
+                else:
+                    run.record(f"{channel} {case_id} 第 {round_number} 輪", "BLOCKED", "瀏覽器通道無法啟動")
 
 
 def browser_regression(run):
@@ -351,17 +389,24 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--browser", action="store_true", help="Run mocked Chromium regressions with local integration")
     modes.add_argument("--browser-only", action="store_true", help="Run and report only the mocked Chromium regressions")
+    modes.add_argument("--sys-02-desktop", action="store_true", help="Run the Windows Chrome and Edge acceptance matrix")
+    parser.add_argument("--sys-02-channel", choices=["chrome", "msedge"], help="Rerun one SYS-02 browser channel")
     modes.add_argument("--acceptance", nargs="?", const="AT-01", choices=ACCEPTANCE_CASES,
                        help="Run and report one full-stack Playwright acceptance scenario (default AT-01)")
     parser.add_argument("--acceptance-port", type=int, help="Loopback port for Playwright acceptance (default 5185)")
     parser.add_argument("--backend-k", help="Filter MySQL/Mailpit integration cases using pytest -k")
     args = parser.parse_args()
-    if args.backend_k and (args.acceptance or args.browser_only):
+    if args.backend_k and (args.acceptance or args.browser_only or args.sys_02_desktop):
         parser.error("--backend-k applies only to local integration runs")
-    if args.acceptance_port is not None and (not args.acceptance or not 1024 <= args.acceptance_port <= 65535):
-        parser.error("--acceptance-port requires --acceptance and a port from 1024 to 65535")
+    if args.sys_02_channel and not args.sys_02_desktop:
+        parser.error("--sys-02-channel requires --sys-02-desktop")
+    if args.acceptance_port is not None and (not (args.acceptance or args.sys_02_desktop)
+                                             or not 1024 <= args.acceptance_port <= 65535):
+        parser.error("--acceptance-port requires --acceptance or --sys-02-desktop and a port from 1024 to 65535")
     if args.acceptance:
         run = Run(args.acceptance, f"JoinPal {args.acceptance} 真實堆疊驗收報告")
+    elif args.sys_02_desktop:
+        run = Run("SYS-02-DESKTOP", "JoinPal SYS-02 Windows 瀏覽器矩陣（測試計畫 v1.4）")
     elif args.browser_only:
         run = Run("PLAYWRIGHT-REGRESSION", "JoinPal Playwright 瀏覽器回歸報告")
     else:
@@ -370,6 +415,9 @@ def main():
     try:
         if args.acceptance:
             acceptance(run, args.acceptance, args.acceptance_port or 5185)
+        elif args.sys_02_desktop:
+            channels = (args.sys_02_channel,) if args.sys_02_channel else ("chrome", "msedge")
+            desktop_matrix(run, args.acceptance_port or 5185, channels)
         elif args.browser_only:
             browser_regression(run)
         else:

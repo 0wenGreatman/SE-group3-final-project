@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from collections import Counter
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -32,7 +33,7 @@ class User:
 
 
 class Fixture:
-    def __init__(self):
+    def __init__(self, *, mysql_port=13307):
         self.origin = os.environ["FRONTEND_URL"]
         self.run_id = os.environ["JOINPAL_B_RUN"]
         self.output = Path(os.environ["JOINPAL_B_ARTIFACTS"])
@@ -41,7 +42,7 @@ class Fixture:
         if (settings.environment != "development" or settings.dev_tools
                 or self.origin != f"http://127.0.0.1:{self.origin.rsplit(':', 1)[-1]}"
                 or (url.drivername, url.host, url.port, url.database, url.username)
-                != ("mysql+pymysql", "127.0.0.1", 13307, "joinpal", "root")
+                != ("mysql+pymysql", "127.0.0.1", mysql_port, "joinpal", "root")
                 or url.query or not url.password or url.password != os.environ.get("MYSQL_ROOT_PASSWORD")):
             raise ValueError("This runner requires its disposable loopback stack")
         settings.validate()
@@ -101,6 +102,11 @@ class Fixture:
         return httpx.AsyncClient(base_url=self.origin, trust_env=False, follow_redirects=False, timeout=timeout,
                                  limits=httpx.Limits(max_connections=connections, max_keepalive_connections=connections),
                                  headers={"X-JoinPal-Request": "1", "Origin": self.origin})
+
+    @asynccontextmanager
+    async def registration_clients(self, size, timeout):
+        async with self.client(size + 1, timeout) as client:
+            yield [client] * size, client
 
     async def request(self, client, label, method, path, *, user=None, payload=None, scheduled=None,
                       timeout=60, validate=lambda code, body: 200 <= code < 300):
@@ -164,22 +170,29 @@ def timed_metrics(samples):
                 max_send_lag=round(max((row["sent"] - row["scheduled"] for row in sent), default=0), 5))
 
 
-async def st01(fixture, pilot):
+async def st01(fixture, pilot, *, lock_start=False):
     size, capacity = (20, 5) if pilot else (1000, 100)
     owner, *users = fixture.users(size + 1)
     event = fixture.event(owner, "ST-01 " + fixture.run_id, capacity=capacity)
     before = fixture.event_evidence(event)
     clock = dict(monotonic=time.monotonic(), utc=datetime.now(timezone.utc).isoformat())
     timeout = 60
-    async with fixture.client(size + 1, timeout) as client:
-        start = time.monotonic() + 1
-        samples = await asyncio.gather(*(
-            fixture.request(client, "apply", "POST", f"/api/events/{event}/registrations", user=user,
-                            scheduled=start, validate=lambda code, body: code == 201 and
-                            body.get("status") in {"APPROVED", "WAITLISTED"} and bool(body.get("id")))
-            for user in users
-        ))
-        _, snapshot = await fixture.request(client, "host_ranks", "GET", "/api/state", user=owner)
+    async with fixture.registration_clients(size, timeout) as (clients, owner_client):
+        gate = fixture.db.engine.begin() if lock_start else nullcontext()
+        with gate as connection:
+            if connection is not None:
+                connection.execute(text("SELECT event_id FROM event WHERE event_id=:id FOR UPDATE"), {"id": event})
+            start = time.monotonic() + 1
+            pending = asyncio.gather(*(
+                fixture.request(client, "apply", "POST", f"/api/events/{event}/registrations", user=user,
+                                scheduled=start, validate=lambda code, body: code == 201 and
+                                body.get("status") in {"APPROVED", "WAITLISTED"} and bool(body.get("id")))
+                for client, user in zip(clients, users, strict=True)
+            ))
+            if connection is not None:
+                await asyncio.sleep(2 if pilot else 6)
+        samples = await pending
+        _, snapshot = await fixture.request(owner_client, "host_ranks", "GET", "/api/state", user=owner)
     after = fixture.event_evidence(event)
     results = [sample for sample, _ in samples]
     db_rows = after["registrations"]
@@ -211,7 +224,7 @@ async def st01(fixture, pilot):
                   unique=len({row["user_id"] for row in db_rows}) == size,
                   ranks=set(ranked) == set(range(1, size - capacity + 1)) and fifo,
                   notifications=notifications == expected_notes and len(after["notifications"]) == len(expected_notes))
-    return dict(case="ST-01", pilot=pilot, checks=checks, counts=by_status, capacity=capacity,
+    return dict(case="ST-01", pilot=pilot, checks=checks, counts=by_status, capacity=capacity, lock_start=lock_start,
                 observation_timeout_seconds=timeout, clock=clock,
                 scheduled_start_monotonic=start, overlapping_before_first_response=overlapping, metrics=metrics)
 

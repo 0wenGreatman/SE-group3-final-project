@@ -32,8 +32,17 @@ class Race:
                          .values(issued_at=deadline - timedelta(hours=12)))
         return offer
 
-    def clock(self, at):
+    def deadline(self):
+        if getattr(self.fixture, "live_clock", False):
+            return self.fixture.rows("SELECT CURRENT_TIMESTAMP AS clock")[0]["clock"] + timedelta(seconds=8)
+        return self.fixture.at + timedelta(minutes=10)
+
+    async def clock(self, at):
         self.at = at
+        if getattr(self.fixture, "live_clock", False):
+            current = self.fixture.rows("SELECT CURRENT_TIMESTAMP(6) AS clock")[0]["clock"]
+            await asyncio.sleep(max(0.0, (at - current).total_seconds() + 0.04))
+            return
         clock = self.fixture.output / "st04-clock.txt"
         temp = clock.with_suffix(".tmp")
         temp.write_text(at.isoformat(), encoding="ascii")
@@ -109,7 +118,7 @@ def offer_notes(offers):
 async def duplicate_cancel(fixture, client, users):
     owner, applicant, first, second, outsider = users
     race = Race(fixture, client, users, "duplicate-cancel")
-    race.clock(fixture.at)
+    await race.clock(fixture.at)
     approved = race.registration(applicant, "APPROVED", 0)
     race.registration(first, "WAITLISTED", 1)
     race.registration(second, "WAITLISTED", 2)
@@ -133,14 +142,14 @@ async def offer_boundary(fixture, client, users, offset, *, worker_only=False):
     owner, offered, first, second, outsider = users
     name = "worker-only" if worker_only else f"offer-{offset:+}"
     race = Race(fixture, client, users, name)
-    deadline = fixture.at + timedelta(minutes=10)
-    race.clock(fixture.at)
+    deadline = race.deadline()
+    await race.clock(fixture.at)
     old = race.registration(offered, "WAITLISTED", 0)
     race.registration(first, "WAITLISTED", 1)
     race.registration(second, "WAITLISTED", 2)
     offer = race.offer(offered, old, deadline)
     before = race.snapshot()
-    race.clock(deadline + timedelta(seconds=offset))
+    await race.clock(deadline + timedelta(seconds=offset))
     if worker_only:
         until = time.monotonic() + 9
         while time.monotonic() < until:
@@ -185,8 +194,8 @@ async def offer_boundary(fixture, client, users, offset, *, worker_only=False):
 async def cancel_boundary(fixture, client, users, offset):
     owner, approved, first, second, outsider = users
     race = Race(fixture, client, users, f"cancel-review-{offset:+}", start=fixture.at + timedelta(hours=36))
-    deadline = fixture.at + timedelta(minutes=10)
-    race.clock(fixture.at)
+    deadline = race.deadline()
+    await race.clock(fixture.at)
     rid = race.registration(approved, "APPROVED", 0)
     race.registration(first, "WAITLISTED", 1)
     race.registration(second, "WAITLISTED", 2)
@@ -195,7 +204,7 @@ async def cancel_boundary(fixture, client, users, offset):
                    requested_at=deadline - timedelta(hours=12), deadline_at=deadline,
                    request_reason="QA cancellation"))
     before = race.snapshot()
-    race.clock(deadline + timedelta(seconds=offset))
+    await race.clock(deadline + timedelta(seconds=offset))
     path = f"/api/cancellation-requests/{request}/review"
     samples = await race.run([(name, "POST", path, user, {"decision": decision, "note": "QA decision"})
                              for name, user, decision in (("approve", owner, "APPROVED"),
@@ -229,8 +238,8 @@ async def capacity_race(fixture, client, users, operation, mode):
     owner, held, first, second, newcomer, approved = users
     name = f"capacity-{operation}-{mode.lower()}"
     race = Race(fixture, client, users, name, capacity=2, mode=mode)
-    race.clock(fixture.at)
-    deadline = fixture.at + timedelta(minutes=10)
+    await race.clock(fixture.at)
+    deadline = race.deadline()
     race.registration(approved, "APPROVED", 0)
     old = race.registration(held, "WAITLISTED", 1)
     race.registration(first, "WAITLISTED", 2)
@@ -249,7 +258,7 @@ async def capacity_race(fixture, client, users, operation, mode):
                   capacity=target, visibility="PUBLIC", startAt=when("start_at"), endAt=when("end_at"),
                   regStartAt=when("registration_start_at"), regEndAt=when("registration_end_at"))
     before = race.snapshot()
-    race.clock(deadline)
+    await race.clock(deadline)
     samples = await race.run([action, ("edit", "PUT", f"/api/events/{race.event}", owner,
                               {"values": values, "version": event["version"]})])
     after = race.snapshot()

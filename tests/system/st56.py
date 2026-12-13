@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter, defaultdict, deque
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 import json
@@ -9,8 +10,10 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import socket
 import sys
 import time
+import traceback
 
 # Locust runs in its own process. Patch network I/O before importing HTTP clients.
 sys.path.append(str(Path(__file__).resolve().parents[2] / "output/test-runs/.person-b-deps"))
@@ -68,6 +71,9 @@ def transport_errors(error):
 class Load:
     def __init__(self, fixture, actors, pilot, diagnose):
         self.fixture = fixture
+        self.headers = {**HEADERS, "Origin": fixture.origin}
+        if hasattr(fixture, "authorization"):
+            self.headers["Authorization"] = fixture.authorization
         self.available = {role: deque(group) for role, group in actors.items()}
         self.pilot = pilot
         self.diagnose = diagnose
@@ -115,7 +121,7 @@ class Scenario(HttpUser):
         self.load = self.environment.st56
         self.actor = self.load.available[self.role].popleft()
         self.client.trust_env = False
-        self.client.headers.update({**HEADERS, "Origin": self.load.fixture.origin})
+        self.client.headers.update(self.load.headers)
         self.client.cookies.set(COOKIE, self.actor.user.token, path="/api")
         self.warmup_tasks = deque(WEIGHTS[self.role][0]) if self.load.pilot else deque()
 
@@ -244,7 +250,7 @@ def recovery(load, probes, password, event_id, stopped, interval, deadline):
             with gevent.Timeout(min(interval - .1, stopped + deadline - started)):
                 with requests.Session() as client:
                     client.trust_env = False
-                    client.headers.update({**HEADERS, "Origin": load.fixture.origin})
+                    client.headers.update(load.headers)
 
                     def call(method, path, payload=None):
                         return client.request(method, load.fixture.origin + path, json=payload,
@@ -318,11 +324,12 @@ def resources(load, containers):
                     "SELECT COUNT(*) AS total FROM performance_schema.data_lock_waits")[0]["total"]
             except Exception as error:
                 row["mysql_error"] = type(error).__name__
-            try:
-                stats = gevent.get_hub().threadpool.apply(docker, ("stats", "--no-stream", "--format", "{{json .}}", *containers))
-                row["containers"] = [json.loads(line) for line in stats.splitlines()]
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
-                row["container_error"] = type(error).__name__
+            if containers:
+                try:
+                    stats = gevent.get_hub().threadpool.apply(docker, ("stats", "--no-stream", "--format", "{{json .}}", *containers))
+                    row["containers"] = [json.loads(line) for line in stats.splitlines()]
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    row["container_error"] = type(error).__name__
             file.write(json.dumps(row) + "\n")
             gevent.sleep(max(0, 5 - (time.monotonic() - mark)))
 
@@ -330,6 +337,7 @@ def resources(load, containers):
 def health_watch(load):
     with requests.Session() as client:
         client.trust_env = False
+        client.headers.update(load.headers)
         while load.phase in {"warmup", "ramp", "steady"}:
             began, code = time.monotonic(), None
             phase = load.phase
@@ -370,17 +378,25 @@ def run(fixture, count, round_number, pilot, diagnose):
     actors, probes, password, event_id, seeded, baseline = seed(fixture, count, seed_number)
     if baseline["verified_sessions"] != count + len(probes):
         raise ValueError("ST56 fixture unavailable: sessions not prepared")
-    app = os.environ["JOINPAL_B_APP_CONTAINER"]
-    mysql = docker("ps", "--filter", f"label=com.docker.compose.project=joinpal-{fixture.run_id}",
-                   "--filter", "label=com.docker.compose.service=mysql", "--format", "{{.ID}}")
-    if not mysql or "\n" in mysql:
-        raise ValueError("ST56 fixture unavailable: dedicated MySQL not found")
+    cloud = hasattr(fixture, "authorization")
+    containers = None
+    if cloud:
+        compute = {"origin": fixture.origin, "revision": fixture.revision, **fixture.runtime_profile}
+    else:
+        app = os.environ["JOINPAL_B_APP_CONTAINER"]
+        mysql = docker("ps", "--filter", f"label=com.docker.compose.project=joinpal-{fixture.run_id}",
+                       "--filter", "label=com.docker.compose.service=mysql", "--format", "{{.ID}}")
+        if not mysql or "\n" in mysql:
+            raise ValueError("ST56 fixture unavailable: dedicated MySQL not found")
+        containers = (app, mysql)
+        compute = {"docker": docker("info", "--format", "{{.ServerVersion}} {{.NCPU}} {{.MemTotal}}"),
+                   "containers": docker("inspect", "--format",
+                     "{{.Name}} {{.Image}} {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}", *containers).splitlines()}
     fixture.write("environment.json", dict(
         locust=locust_version, logical_cpus=psutil.cpu_count(), host_memory=psutil.virtual_memory().total,
-        platform=sys.platform, worker_count=1, docker=docker("info", "--format", "{{.ServerVersion}} {{.NCPU}} {{.MemTotal}}"),
+        platform=sys.platform, worker_count=1,
         mysql=fixture.rows("SELECT VERSION() AS version, @@max_connections AS max_connections"),
-        containers=docker("inspect", "--format", "{{.Name}} {{.Image}} {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}", app, mysql).splitlines(),
-        monotonic=time.monotonic(), utc=datetime.now(timezone.utc).isoformat()))
+        monotonic=time.monotonic(), utc=datetime.now(timezone.utc).isoformat(), **compute))
     fixture.write("seed.json", baseline)
     load = Load(fixture, actors, pilot, diagnose)
     env = Environment(user_classes=[Member, Host], host=fixture.origin, stop_timeout=11)
@@ -388,12 +404,13 @@ def run(fixture, count, round_number, pilot, diagnose):
     runner = env.create_local_runner()
     writer = StatsCSVFileWriter(env, [.50, .95, .99], str(fixture.output / "locust"), full_history=True)
     csv_worker = gevent.spawn(writer.stats_writer)
-    observer = gevent.spawn(resources, load, (app, mysql))
+    observer = gevent.spawn(resources, load, containers)
     health = gevent.spawn(health_watch, load)
     warm_seconds, ramp_seconds, steady_seconds = (3, 5, 30) if pilot else (30, 60, 300)
     initial = time.monotonic()
     with requests.Session() as warm:
         warm.trust_env = False
+        warm.headers.update(load.headers)
         warm.cookies.set(COOKIE, actors["member"][0].user.token, path="/api")
         for tick in range(warm_seconds):
             gevent.sleep(max(0, initial + tick - time.monotonic()))
@@ -465,7 +482,8 @@ def run(fixture, count, round_number, pilot, diagnose):
     tasks = {kind: metrics([row for row in observed if row["operation"] == kind], duration) for kind in KINDS}
     total = metrics(observed, duration)
     invariant = all(reconcile_result["checks"].values())
-    monitored = all((fixture.output / name).stat().st_size > 0 for name in ("pool.jsonl", "resources.jsonl"))
+    required_metrics = ("resources.jsonl",) if cloud else ("pool.jsonl", "resources.jsonl")
+    monitored = all((fixture.output / name).stat().st_size > 0 for name in required_metrics)
     setup_invalid = bool(load.stop_reason and load.stop_reason.startswith("fixture_")) or bool(runner.exceptions) or not monitored
     stable = (not load.stop_reason and not setup_invalid and achieved and duration >= steady_seconds
               and all(row["requests"] and row["p95_seconds"] <= 3 for row in tasks.values())
@@ -488,8 +506,11 @@ def main():
     parser.add_argument("--users", type=int, choices=(100, 200, 300, 400, 500, 1000), required=True)
     parser.add_argument("--round", type=int, choices=(1, 2, 3), required=True)
     parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--cloud-run", help="Dedicated acceptance schema suffix provisioned by setup-acceptance.ps1")
     parser.add_argument("--diagnose", action="store_true")
     args = parser.parse_args()
+    if args.cloud_run:
+        return run_cloud(args)
     fixture = Fixture()
     try:
         result = run(fixture, 10 if args.pilot else args.users, args.round, args.pilot, args.diagnose)
@@ -499,6 +520,82 @@ def main():
         return int(not result["passed"])
     finally:
         fixture.close()
+
+
+def run_cloud(args):
+    from st_cloud import CloudFixture
+    from run_local import Run
+
+    sys.stdout.reconfigure(encoding="utf-8")
+    count = 10 if args.pilot else args.users
+    report = Run("ST-05-06-CLOUD", f"JoinPal ST-05／06 隔離雲端 {count} 人第 {args.round} 輪")
+    fixture = None
+    try:
+        with sql_proxy(report) as port:
+            fixture = CloudFixture(report, performance_run=args.cloud_run, proxy_port=port)
+            result = run(fixture, count, args.round, args.pilot, args.diagnose)
+            result["revision"] = fixture.revision
+            fixture.write("result.json", result)
+            fixture.close()
+            fixture = None
+        label = {"stable": "PASS", "unstable": "FAIL", "invalid": "BLOCKED"}[result["disposition"]]
+        report.record("ST-05", label, format_result(result))
+        report.record("ST-06 恢復探測", "PASS" if result["recovery"]["success"] else "FAIL",
+                      f"第二次成功 {result['recovery']['sustained_success_seconds']} 秒；正式判定另含乾淨資料 PF 複跑")
+    except (Exception, KeyboardInterrupt) as error:
+        report.record("ST-05／06", "BLOCKED", f"雲端執行未完成（{type(error).__name__}）")
+        trace = [f"{Path(frame.filename).name}:{frame.lineno} {frame.name}"
+                 for frame in traceback.extract_tb(error.__traceback__)]
+        (report.logs / "runner-error.json").write_text(json.dumps({
+            "type": type(error).__name__, "errno": getattr(error, "errno", None), "frames": trace,
+        }, indent=2), encoding="utf-8")
+        print(f"ST-05／06 {type(error).__name__}", flush=True)
+    finally:
+        if fixture:
+            fixture.close()
+        status = report.write_report()
+        with report.report.open("a", encoding="utf-8") as file:
+            command = f"python tests/system/st56.py --cloud-run {args.cloud_run} --users {args.users} --round {args.round}"
+            file.write(f"\n- 重跑指令 `{command}{' --pilot' if args.pilot else ''}`。使用全新的等價驗收資料庫。\n")
+            for item in sorted(report.logs.iterdir()):
+                if item.is_file():
+                    file.write(f"- [{item.name}](../test-runs/{report.run_id}/{item.name})\n")
+    return int(status != "PASS")
+
+
+@contextmanager
+def sql_proxy(report):
+    from sys04_cloud import OPERATOR, PROJECT, REGION, SOURCE
+
+    binary = Path(__file__).resolve().parents[2] / "output/test-runs/tools/cloud-sql-proxy-2.28.2.exe"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    with (report.logs / "sql-proxy.log").open("wb") as log:
+        child = subprocess.Popen([str(binary), "--gcloud-auth", "--address=127.0.0.1", f"--port={port}",
+                                  f"{PROJECT}:{REGION}:{SOURCE}"],
+                                 env={**os.environ, "CLOUDSDK_CORE_ACCOUNT": OPERATOR, "CLOUDSDK_CORE_PROJECT": PROJECT},
+                                 stdout=log, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            until = time.monotonic() + 40
+            while time.monotonic() < until and child.poll() is None:
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=1):
+                        break
+                except OSError:
+                    gevent.sleep(.2)
+            else:
+                raise RuntimeError("The isolated Cloud SQL Auth Proxy did not become ready.")
+            yield port
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=10)
+
+
+def format_result(result):
+    return (f"{result['steady']['requests']} 筆，{result['observed_seconds']} 秒，"
+            f"停止原因 {result['stop_reason'] or '完成'}")
 
 
 if __name__ == "__main__":

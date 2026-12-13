@@ -1,4 +1,4 @@
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, bindparam, func, or_, select, text
 
 
 class SnapshotRepository:
@@ -14,6 +14,246 @@ class SnapshotRepository:
         events = self.table("event")
         return (table.join(events, events.c.event_id == table.c.event_id),
                 [*(column for column in table.c if column.name != "event_id"), events.c.event_id])
+
+    def public_catalog_fingerprint(self, conn):
+        stmt = text("""
+            SELECT
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|',
+                        event_id, owner_id, created_by, COALESCE(source_poll_id, '<N>'),
+                        visibility, status, version, COALESCE(capacity, -1),
+                        published_at, COALESCE(registration_closed_early_at, '<N>'),
+                        COALESCE(cancelled_at, '<N>')
+                    ))), 0), ':',
+                    COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', event_id, status, version, COALESCE(capacity, -1)))), 0)
+                ) FROM event
+                WHERE deleted_at IS NULL AND visibility = 'PUBLIC'
+                  AND published_at IS NOT NULL AND status != 'TAKEN_DOWN') AS ev_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', event_id, category_id))), 0), ':',
+                    COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', event_id, category_id))), 0)
+                ) FROM event_category) AS cat_link_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', organizer_id, event_id, user_id))), 0), ':',
+                    COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', organizer_id, event_id, user_id))), 0)
+                ) FROM event_organizer WHERE removed_at IS NULL) AS org_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', event_id, registration_id))), 0), ':',
+                    COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', event_id, registration_id))), 0)
+                ) FROM registration WHERE status = 'APPROVED') AS app_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|',
+                        u.user_id, u.display_name, COALESCE(u.bio, '<N>'),
+                        COALESCE(u.city, '<N>'), u.real_name, u.email, u.gender
+                    ))), 0)
+                ) FROM event e
+                JOIN `user` u ON u.user_id = e.owner_id
+                WHERE e.deleted_at IS NULL AND e.visibility = 'PUBLIC'
+                  AND e.published_at IS NOT NULL AND e.status != 'TAKEN_DOWN') AS owner_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', category_id, name, is_active))), 0)
+                ) FROM category) AS opt_cat_fp,
+                (SELECT CONCAT(
+                    COUNT(*), ':',
+                    COALESCE(SUM(CRC32(CONCAT_WS('|', reason_id, title, is_active, applies_to_event, applies_to_review))), 0)
+                ) FROM report_reason) AS opt_rr_fp
+        """)
+        row = conn.execute(stmt).one()
+        return tuple(row)
+
+    def session_user_with_flags(self, conn, token_hash, at):
+        stmt = text("""
+            SELECT u.*,
+                EXISTS(SELECT 1 FROM registration r WHERE r.user_id = u.user_id) AS has_reg,
+                EXISTS(SELECT 1 FROM event e WHERE e.owner_id = u.user_id) AS has_owned,
+                EXISTS(SELECT 1 FROM event_organizer eo WHERE eo.user_id = u.user_id AND eo.removed_at IS NULL) AS has_cohost,
+                EXISTS(SELECT 1 FROM event e WHERE e.created_by = u.user_id AND e.published_at IS NULL AND e.deleted_at IS NULL) AS has_draft,
+                EXISTS(SELECT 1 FROM room_access ra JOIN room_code rc ON rc.code = ra.code WHERE ra.user_id = u.user_id AND rc.retired_at IS NULL AND rc.event_id IS NOT NULL) AS has_room,
+                EXISTS(SELECT 1 FROM invitation i WHERE i.invitee_id = u.user_id) AS has_inv,
+                EXISTS(SELECT 1 FROM favorite f WHERE f.user_id = u.user_id) AS has_fav,
+                EXISTS(SELECT 1 FROM waitlist_offer w WHERE w.invitee_id = u.user_id) AS has_offer,
+                EXISTS(SELECT 1 FROM notification n WHERE n.user_id = u.user_id) AS has_note
+            FROM `user` u
+            JOIN api_session s ON s.user_id = u.user_id
+            WHERE s.token_hash = :token_hash
+              AND s.expires_at > :at
+              AND u.account_status = 'ACTIVE'
+            LIMIT 1
+        """)
+        return conn.execute(stmt, {"token_hash": token_hash, "at": at}).mappings().first()
+
+    def owned_event_ids(self, conn, user_id):
+        events = self.table("event")
+        return set(conn.scalars(select(events.c.event_id).where(events.c.owner_id == user_id)).all())
+
+    def cohost_event_ids(self, conn, user_id):
+        orgs = self.table("event_organizer")
+        events = self.table("event")
+        joined, _ = self.joined_to_event(orgs)
+        return set(conn.scalars(select(events.c.event_id).select_from(joined).where(
+            orgs.c.user_id == user_id, orgs.c.removed_at.is_(None))).all())
+
+    def user_invitations_with_visibility(self, conn, user_id):
+        invitations = self.table("invitation")
+        events = self.table("event")
+        return conn.execute(select(events.c.event_id, invitations.c.status, events.c.visibility)
+                            .join(events, events.c.event_id == invitations.c.event_id)
+                            .where(invitations.c.invitee_id == user_id)).mappings().all()
+
+    def user_favorite_ids(self, conn, user_id):
+        favorites = self.table("favorite")
+        events = self.table("event")
+        joined, _ = self.joined_to_event(favorites)
+        return set(conn.scalars(select(events.c.event_id).select_from(joined).where(favorites.c.user_id == user_id)).all())
+
+    def managed_activity_flags(self, conn, managed_ids):
+        if not managed_ids:
+            return False, False
+        stmt = text("""
+            SELECT
+                EXISTS(SELECT 1 FROM registration r WHERE r.event_id IN :mids) AS has_reg,
+                EXISTS(SELECT 1 FROM waitlist_offer w WHERE w.event_id IN :mids) AS has_offer
+        """).bindparams(bindparam("mids", expanding=True))
+        row = conn.execute(stmt, {"mids": list(managed_ids)}).one()
+        return bool(row[0]), bool(row[1])
+
+    def registrations_for_user_or_managed(self, conn, user_id, visible_id_set, managed_visible_ids, has_own_reg, has_managed_reg, all_user_regs=None):
+        if not visible_id_set:
+            has_hidden = any(r["event_id"] not in visible_id_set for r in all_user_regs) if (has_own_reg and all_user_regs is not None) else has_own_reg
+            return [], has_hidden
+        if not (managed_visible_ids and has_managed_reg):
+            if not has_own_reg:
+                return [], False
+            regs = self.registrations_by_user(conn, user_id) if all_user_regs is None else all_user_regs
+            own_rows = [r for r in regs if r["event_id"] in visible_id_set]
+            has_hidden = any(r["event_id"] not in visible_id_set for r in regs)
+            return own_rows, has_hidden
+        if not has_own_reg:
+            regs_t = self.table("registration")
+            joined, columns = self.joined_to_event(regs_t)
+            own_rows = conn.execute(select(*columns).select_from(joined).where(regs_t.c.event_id.in_(managed_visible_ids))).mappings().all()
+            return own_rows, False
+        own_rows = self.visible_registrations(conn, visible_id_set, user_id, managed_visible_ids)
+        has_hidden = any(r["event_id"] not in visible_id_set for r in all_user_regs) if all_user_regs is not None else True
+        return own_rows, has_hidden
+
+    def offers_for_user_or_managed(self, conn, user_id, visible_id_set, managed_visible_ids, has_own_offer, has_managed_offer):
+        if not visible_id_set:
+            return []
+        if not (managed_visible_ids and has_managed_offer):
+            if not has_own_offer:
+                return []
+            return [o for o in self.offers_for_invitee(conn, user_id) if o["event_id"] in visible_id_set]
+        if not has_own_offer:
+            waitlist_offers = self.table("waitlist_offer")
+            joined, columns = self.joined_to_event(waitlist_offers)
+            return conn.execute(select(*columns).select_from(joined).where(waitlist_offers.c.event_id.in_(managed_visible_ids))).mappings().all()
+        return self.visible_waitlist_offers(conn, visible_id_set, user_id, managed_visible_ids)
+
+    def user_summary(self, conn, user_id):
+        stmt = text("""
+            SELECT CAST('reg' AS CHAR(16)) AS kind, event_id AS item_id, status AS s1, closed_result AS s2, 0 AS cnt
+            FROM registration WHERE user_id = :uid
+            UNION ALL
+            SELECT 'owned', event_id, NULL, NULL, 0
+            FROM event WHERE owner_id = :uid
+            UNION ALL
+            SELECT 'cohost', event_id, NULL, NULL, 0
+            FROM event_organizer WHERE user_id = :uid AND removed_at IS NULL
+            UNION ALL
+            SELECT 'draft', event_id, NULL, NULL, 0
+            FROM event WHERE created_by = :uid AND published_at IS NULL AND deleted_at IS NULL
+            UNION ALL
+            SELECT 'room', rc.event_id, NULL, NULL, 0
+            FROM room_access ra JOIN room_code rc ON rc.code = ra.code
+            WHERE ra.user_id = :uid AND rc.retired_at IS NULL AND rc.event_id IS NOT NULL
+            UNION ALL
+            SELECT 'inv', i.event_id, i.status, e.visibility, 0
+            FROM invitation i JOIN event e ON e.event_id = i.event_id
+            WHERE i.invitee_id = :uid
+            UNION ALL
+            SELECT 'fav', event_id, NULL, NULL, 0
+            FROM favorite WHERE user_id = :uid
+            UNION ALL
+            SELECT 'offer_cnt', NULL, NULL, NULL, COUNT(*)
+            FROM waitlist_offer WHERE invitee_id = :uid
+            UNION ALL
+            SELECT 'note_cnt', NULL, NULL, NULL, COUNT(*)
+            FROM notification WHERE user_id = :uid
+        """)
+        return conn.execute(stmt, {"uid": user_id}).mappings().all()
+
+    def visible_events_enriched(self, conn, rooms, listed):
+        clauses = ["(e.visibility = 'PUBLIC' AND e.published_at IS NOT NULL AND e.status != 'TAKEN_DOWN')"]
+        params = {}
+        expanding = []
+        if rooms:
+            clauses.append("(e.visibility != 'PUBLIC' AND e.published_at IS NOT NULL AND e.status != 'TAKEN_DOWN' AND e.event_id IN :rooms)")
+            params["rooms"] = list(rooms)
+            expanding.append(bindparam("rooms", expanding=True))
+        if listed:
+            clauses.append("(e.event_id IN :listed)")
+            params["listed"] = list(listed)
+            expanding.append(bindparam("listed", expanding=True))
+        where_or = " OR ".join(clauses)
+        stmt = text(f"""
+            SELECT e.*,
+                   u.user_id AS owner_user_id,
+                   u.display_name AS owner_display_name,
+                   u.bio AS owner_bio,
+                   u.city AS owner_city,
+                   u.real_name AS owner_real_name,
+                   u.email AS owner_email,
+                   u.gender AS owner_gender,
+                   COALESCE(ac.approved_count, 0) AS approved_count,
+                   ec.cat_csv AS cat_csv,
+                   eo.cohost_csv AS cohost_csv
+            FROM event e
+            JOIN `user` u ON u.user_id = e.owner_id
+            LEFT JOIN (
+                SELECT event_id, COUNT(*) AS approved_count
+                FROM registration
+                WHERE status = 'APPROVED'
+                GROUP BY event_id
+            ) ac ON ac.event_id = e.event_id
+            LEFT JOIN (
+                SELECT event_id, GROUP_CONCAT(category_id ORDER BY category_id SEPARATOR ',') AS cat_csv
+                FROM event_category
+                GROUP BY event_id
+            ) ec ON ec.event_id = e.event_id
+            LEFT JOIN (
+                SELECT event_id, GROUP_CONCAT(user_id ORDER BY organizer_id SEPARATOR ',') AS cohost_csv
+                FROM event_organizer
+                WHERE removed_at IS NULL
+                GROUP BY event_id
+            ) eo ON eo.event_id = e.event_id
+            WHERE e.deleted_at IS NULL AND ({where_or})
+        """)
+        if expanding:
+            stmt = stmt.bindparams(*expanding)
+        return conn.execute(stmt, params).mappings().all()
+
+    def registrations_by_user(self, conn, user_id):
+        regs = self.table("registration")
+        joined, columns = self.joined_to_event(regs)
+        return conn.execute(select(*columns).select_from(joined).where(regs.c.user_id == user_id)).mappings().all()
+
+    def offers_for_invitee(self, conn, user_id):
+        waitlist_offers = self.table("waitlist_offer")
+        joined, columns = self.joined_to_event(waitlist_offers)
+        return conn.execute(select(*columns).select_from(joined).where(waitlist_offers.c.invitee_id == user_id)).mappings().all()
+
+    def waiting_registrations_for_events(self, conn, event_ids):
+        regs, events = self.table("registration"), self.table("event")
+        joined, _ = self.joined_to_event(regs)
+        return conn.execute(select(regs.c.registration_id, events.c.event_id).select_from(joined).where(
+            regs.c.event_id.in_(event_ids), regs.c.status == "WAITLISTED").order_by(regs.c.registered_at, regs.c.registration_id)).all()
 
     def managed_event_ids(self, conn, user_id):
         events = self.table("event")
