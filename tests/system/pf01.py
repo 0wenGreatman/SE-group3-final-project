@@ -20,6 +20,15 @@ SEARCH_WORD = "pf01needle"
 OBSERVATION_SECONDS = 10
 
 
+def connection_limit(pilot, workers):
+    if pilot:
+        return 32
+    if sys.platform == "win32" and workers > 1:
+        # Leave room below the Windows selector's per-worker 512-socket limit.
+        return 384
+    return 2304
+
+
 @dataclass(frozen=True)
 class Profile:
     members: int
@@ -269,7 +278,7 @@ async def pf01(fixture, pilot):
     plan = profile.operations()
     trace = aiohttp.TraceConfig()
     trace.on_request_headers_sent.append(headers_sent)
-    limit = 32 if pilot else 2304
+    limit = connection_limit(pilot, expected_workers)
     async with aiohttp.ClientSession(base_url=fixture.origin, trace_configs=[trace], trust_env=False,
                                      cookie_jar=aiohttp.DummyCookieJar(), connector=aiohttp.TCPConnector(limit=limit),
                                      headers={"X-JoinPal-Request": "1", "Origin": fixture.origin}) as client:

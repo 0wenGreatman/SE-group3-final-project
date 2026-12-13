@@ -80,7 +80,7 @@ ST-04 的 runner 只在本機隔離堆疊為 FastAPI 與其背景 worker 控制�
 
 ## PF-01 本機預跑
 
-PF-01 沿用隔離 Compose，使用 `psutil` 記錄每個 FastAPI worker 和負載產生器的 CPU／記憶體。依 PR #79 的交接，完整本機輪次用四個 worker。Windows 的 PF-01 多程序使用 Proactor 事件迴圈，避開 `select()` 的 socket 數量上限。從 repo 根目錄準備及執行。 [Python 平台說明](https://docs.python.org/3.11/library/asyncio-platforms.html#windows)
+PF-01 沿用隔離 Compose，使用 `psutil` 記錄每個 FastAPI worker 和負載產生器的 CPU／記憶體。依 PR #79 的交接，完整本機輪次用四個 worker。從 repo 根目錄準備及執行。
 
 ```powershell
 .\code\backend\.venv\Scripts\python.exe -m pip install --target output/test-runs/.person-b-deps psutil==7.2.2
@@ -92,6 +92,8 @@ PF-01 沿用隔離 Compose，使用 `psutil` 記錄每個 FastAPI worker 和負�
 短輪次用 200 筆活動、20 個會員、5 秒升載、15 秒維持及 2 筆發布驗證取樣。完整本機輪次用 200 筆活動、1,000 個會員、60 秒升載、300 秒維持及 5 波共 50 筆發布。每 5 秒排定一次查詢，40%／30%／30% 分別核對列表、搜尋與詳情，三者共用 `/api/state`。維持區間依實際送出時點統計。產生器驗證容許全區間查詢量及跨界／漏送各偏離 1%，每個 5 秒區間偏離 5%（短輪次最少容差 2 筆），並要求全部預定身分實際送出。每波發布在排定時點後 1 秒內送出。
 
 執行報告連到逐筆去敏 HTTP、排程與時鐘、逐秒發送量、主機／App／Docker MySQL 資源、DB 連線與鎖等待、App 連線池及 MySQL 發布對帳。延遲門檻以排定筆數為分母，成功樣本須在維持區間送出，且每個身分至少要取得一次有效快照。查詢錯誤率分別以 HTTP 實際送出筆數及所有查詢嘗試為分母，後者包含送出前的連線失敗。每筆請求分別有 10 秒建立連線與 10 秒接收回應的上限。
+
+Windows 多程序的完整輪次最多使用 384 個負載器連線，為各 worker 的 `select()` socket 上限預留空間。若連線排隊使負載器送不出目標節奏，該輪回報 `BLOCKED`。實際限制記錄於 `schedule.json`。 [Python 平台說明](https://docs.python.org/3.11/library/asyncio-platforms.html#windows)
 
 資源、MySQL、容器、健康探測及每個 worker 的連線池都須在升載和維持區間有樣本，間隔上限為 15 秒。各 worker 分別寫入 `pool-<pid>.jsonl`，`resources.jsonl` 保留每個 worker 的資源用量及加總。健康探測逾時也會留下樣本。種子、發送節奏或監控不足時記為 `BLOCKED`，完整量測未達門檻時記為 `FAIL`。連線池取得時間含可能的連線建立及 pre-ping。
 

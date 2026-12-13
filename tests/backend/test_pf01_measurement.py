@@ -8,7 +8,7 @@ import pytest
 tests = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(tests), str(tests / "system")]
 import run_local
-from pf01 import Profile, summarize, validate_snapshot
+from pf01 import Profile, connection_limit, summarize, validate_snapshot
 from pf01_monitor import monitoring_coverage
 
 
@@ -16,6 +16,13 @@ def scheduled_samples(profile):
     return [dict(scheduled=at, queued=at, sent=at, phase=phase, operation=kind,
                  account=account, latency=.01, outcome="ok", http=200)
             for at, phase, kind, account in profile.operations()]
+
+
+def test_windows_multiworker_connector_leaves_room_for_other_sockets(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert connection_limit(pilot=False, workers=4) == 384
+    assert connection_limit(pilot=False, workers=1) == 2304
+    assert connection_limit(pilot=True, workers=4) == 32
 
 
 def test_steady_error_rates_keep_pre_send_connection_failures():
