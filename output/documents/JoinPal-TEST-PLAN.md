@@ -1,12 +1,12 @@
 # JoinPal 軟體測試計畫
 
-版本 1.4 · 2026-12-09（Asia/Taipei）
+版本 1.5 · 2026-12-14（Asia/Taipei）
 
 程式盤點基線 `9792ab9` · 適用於期末功能驗收與後續自動化實作
 
 ## 1. 範圍與判定依據
 
-本計畫涵蓋 JoinPal 的單元測試（Unit Testing）、整合測試（Integration Testing）、驗收測試（Acceptance Testing）、部署冒煙測試（Smoke Testing）與系統測試（System Testing）。系統測試包含完整部署驗證、相容性、備份復原、正常負載的效能測試（Performance Testing），以及高競爭與超載的壓力測試（Stress Testing）。後續自動化以本計畫的案例 ID、前置條件、操作與預期結果為依據。
+本計畫涵蓋 JoinPal 的單元測試（Unit Testing）、整合測試（Integration Testing）、驗收測試（Acceptance Testing）、部署冒煙測試（Smoke Testing）與系統測試（System Testing）。系統測試包含完整部署驗證、相容性、備份復原、正常負載的效能測試（Performance Testing），以及高競爭與超載的壓力測試（Stress Testing）。後續自動化以本計畫的案例 ID、前置條件、操作與預期結果為依據。程式碼覆蓋率的量測與補測依 [§10](#10-測試覆蓋率coverage) 執行。
 
 | 來源 | 本計畫採用的依據 |
 | --- | --- |
@@ -333,6 +333,7 @@ ST-01～04 的並行實作先完成登入與 fixture，設定固定同步起點�
 3. **留下可查證的結果。** 執行報告至少含計畫版本、commit／部署修訂、`run_id`、案例 ID 與需求、角色／種子／時鐘、指令、開始與結束時間、環境與瀏覽器、狀態、預期與實際結果及證據位置。功能案例附去敏 API／資料對帳或 Playwright trace、必要畫面及缺陷 ID。負載案例附原始樣本、分階報表、門檻、監控與資料對帳。復原附備份與還原時間證據。保存時遮除 Cookie、密碼、憑證及可用的驗證／重設連結。
 4. **以規格重跑與結案。** 變更後重跑受影響案例與相鄰回歸，沿用相同判準。所有列入驗收的自動化子案例須 100% 通過，A 的量化門檻全數達成，SYS-02 實機與 SYS-04 復原符合規格，且核心／Must 案例由驗收者簽核。ST-05 的階梯上限是定容的探索範圍。依實測版本與環境，回報最高已驗證穩定階、首個未達標階及原因，並將依停測規則未執行的更高階標為 `NOT_RUN`。各階級的延遲與失敗率用於定容，壓力下的資料完整性與 ST-06 恢復結果納入驗收判定。PF-01／02 依各自的需求門檻驗收。`FAIL`、`BLOCKED` 與 `NOT_RUN` 均不得算通過。若團隊正式修訂需求或門檻，先記錄核定依據與計畫版本，再更新案例及自動化。
 5. **回報重構後的覆蓋。** 執行報告記錄各案例原測試、重構後對應入口和執行結果，指出僅因接線／fixture 變動而移植的案例，及因需求修正而改寫預期的案例。針對 GAP-01、GAP-02、GAP-04 報告新版本結果，通過後才關閉缺陷。GAP-03 依實際部署及復原證據結案。
+6. **檢查覆蓋率。** 依 §10 先建立可重現的基線，再比較每次變更與目標分支的結果。結案時將程式碼覆蓋率報告與核心／Must 需求的案例證據一併列入。
 
 ### 人員 B 執行進度（2026-12-10）
 
@@ -395,3 +396,111 @@ SYS-01 已有指定公開站的通過紀錄。若期末驗收要求隔離修訂�
 | NFR-012 靜態 QR | 有效會員、核准與時窗才可首次簽到，十次併送一筆；IT-08、AT-04、SYS-02、ST-03。 |
 | NFR-013 相容性 | 四組瀏覽器與 OS 的指定實機操作、拒絕情境與版本記錄；SYS-02。 |
 | NFR-014 備份與保留 | SYS-04 的留存、實際還原及 RPO／RTO 證據。 |
+
+## 10. 測試覆蓋率（Coverage）
+
+### 量測範圍與初始目標
+
+行覆蓋率以執行過的可執行行數除以可執行總行數，後端依 Coverage.py 的 statement 統計。分支覆蓋率以走過的分支路徑數除以工具辨識的分支路徑總數。前端另報函式覆蓋率，用來找出從未被呼叫的 HTTP adapter 方法。各套件以自身的計數彙總，逐檔保留未覆蓋行、分支或函式。量測範圍內完全未載入的檔案以零覆蓋納入。
+
+| 量測項目 | 納入範圍與測試入口 | 建議目標 |
+| --- | --- | --- |
+| 前端單元 | 以 c8 執行既有 Node.js 測試，量測 `code/frontend/src/**/*.js`。`mock-repository.js` 與僅供它使用的 `seed.js` 屬舊原型，保留其回歸測試。瀏覽器 Hook `useRequestScope.js` 併入瀏覽器量測。 | 行 ≥80%，分支 ≥70%。函式逐檔報告。 |
+| 後端單元與整合 | 以 pytest-cov／Coverage.py 量測 `code/backend/app/`，涵蓋 FastAPI 路由、業務服務、資料存取、CLI 和背景作業。同一輪累計隔離測試和 MySQL 8.4／Mailpit 整合測試的執行資料。 | 行 ≥85%，分支 ≥75%。 |
+| 前端瀏覽器 | 以 Playwright 的 Chromium 回歸與真實堆疊驗收量測 `src/**/*.jsx` 及 `src/useRequestScope.js`。先用僅供測試的 Vite／Istanbul 設定驗證 source map 可定位原始檔，並逐頁收集 `window.__coverage__`。 | 第一輪逐檔建立基線，核對全檔清單與分支定位後再訂百分比。回歸與驗收各自出報告。 |
+| 核心／Must 需求 | 用 §9 建立「需求 ID → 所需子案例 → 執行證據」對照，涵蓋核心流程 A–D 與適用的 Must 需求。以所有必要子案例均通過的需求數，除以適用的核心／Must 需求數。 | 100%。未執行、阻塞或缺少證據的需求留在分母。 |
+
+第三方依賴、測試程式與 fixture、產生的 bundle、CSS 與靜態素材排除於程式碼覆蓋率。MySQL schema／約束、真實 HTTP 服務、實機、效能、壓力及復原依各自的案例與報告取證。新增排除項目時，記錄檔案、原因與審核結果。
+
+### 基線與重跑方式
+
+2026-12-14 在 `d22aced` 用 Node.js 24.14.0 內建覆蓋率預跑，既有前端單元測試 73／73 通過。已載入的四個正式模組合計行 90.32%、分支 92.93%，其中 `repository.js` 的函式覆蓋率為 6.58%，可優先核對哪些方法已有瀏覽器案例、哪些仍缺單元斷言。這組數字只供定位，正式前端基線採下方 c8 的完整檔案分母。 [Node.js 覆蓋率說明](https://nodejs.org/docs/latest-v24.x/api/test.html#collecting-code-coverage) · [首輪覆蓋率報告](JoinPal-COVERAGE-coverage-20261214-184039.md)
+
+1. **前端單元。** 實作時把 c8 固定為前端開發依賴，沿用 `npm.cmd ci`。從 repo 根目錄執行下列範例，輸出逐檔文字、JSON 與 HTML。 [c8 的全檔量測與報告選項](https://github.com/bcoe/c8#checking-for-full-source-coverage-using---all)
+
+   ```powershell
+   $coverageOut = Join-Path $PWD ("output/test-runs/coverage-" + [guid]::NewGuid().ToString("N"))
+   New-Item -ItemType Directory -Path $coverageOut | Out-Null
+   Push-Location code/frontend
+   try {
+       npx.cmd --no-install c8 --all --src src --include 'src/**/*.js' `
+           --exclude 'src/mock-repository.js' --exclude 'src/seed.js' --exclude 'src/useRequestScope.js' `
+           --reporter text --reporter json --reporter html --reports-dir "$coverageOut/frontend" `
+           --temp-directory "$coverageOut/frontend/raw" `
+           node --test '../../tests/frontend/*.test.js'
+   } finally {
+       Pop-Location
+   }
+   ```
+
+2. **後端單元與整合。** 在既有 Python 3.11 測試虛擬環境固定 pytest-cov 與 Coverage.py 版本，並啟動 Docker。於同一 PowerShell 從 repo 根目錄執行下列範例。既有 runner 負責設定與清理本輪專用的 MySQL／Mailpit。每輪建立新的資料檔，`--cov-append` 合併同一輪的兩次 pytest 執行。正式基線跑完整套件，篩選重跑只能供診斷。 [本機測試 runner](../../tests/run_local.py) · [pytest-cov 選項](https://pytest-cov.readthedocs.io/en/latest/config.html) · [Coverage.py 分支報告](https://coverage.readthedocs.io/en/latest/branch.html)
+
+   ```powershell
+   New-Item -ItemType Directory -Path "$coverageOut/backend" | Out-Null
+   $joinPalPython = ".\code\backend\.venv\Scripts\python.exe"
+   $previousCoverageFile = $env:COVERAGE_FILE
+   $previousPytestAddopts = $env:PYTEST_ADDOPTS
+   $env:COVERAGE_FILE = "$coverageOut/backend/.coverage"
+   $env:PYTEST_ADDOPTS = '--cov=./app --cov-branch --cov-append --cov-report='
+   try {
+       & $joinPalPython tests/run_local.py
+       $joinPalTestExit = $LASTEXITCODE
+       if (Test-Path -LiteralPath $env:COVERAGE_FILE) {
+           & $joinPalPython -m coverage json -o "$coverageOut/backend/coverage.json"
+           & $joinPalPython -m coverage html -d "$coverageOut/backend/html"
+       }
+   } finally {
+       $env:COVERAGE_FILE = $previousCoverageFile
+       $env:PYTEST_ADDOPTS = $previousPytestAddopts
+   }
+   ```
+
+   記錄 `$joinPalTestExit`，並用 runner 的 Markdown 報告核對後端隔離和整合兩項狀態及其 `run_id`。只要其中一項失敗、阻塞或缺少量測資料，該輪百分比僅供診斷。後端 CI 由 JSON 的 `covered_lines / num_statements` 和 `covered_branches / num_branches` 各自判定門檻。
+
+3. **前端瀏覽器。** Vite 將測試建置和零計數清單寫入 `code/frontend/dist-coverage`。先以模擬 API 套件驗證資料收集，再由隔離 FastAPI 供應相同模式的測試建置，執行 AT-01～10。Playwright 在頁面導覽、重新載入和關閉時保存計數，每份文件只合併一次。報告比對建置內的插樁雜湊，並使用同一份零計數清單補入未載入的檔案。確認覆蓋率能指出一個已測分支與一個未測分支後才採用報告。 [Vite Istanbul 選項](https://github.com/ifaxity/vite-plugin-istanbul#parameters) · [安裝與瀏覽器驗收前置步驟](../../tests/README.md#瀏覽器回歸與真實堆疊驗收)
+
+   從 repo 根目錄執行。每個驗收案例使用獨立的快照目錄，僅在所有案例通過後產生驗收覆蓋率。若需重跑單一案例，另建目錄保存新輪次，再選用每個案例的一份通過紀錄彙整。
+
+   ```powershell
+   $browserOut = Join-Path $PWD ("output/test-runs/browser-coverage-" + [guid]::NewGuid().ToString("N"))
+   $joinPalPython = ".\code\backend\.venv\Scripts\python.exe"
+   $previousBrowserCoverage = $env:JOINPAL_BROWSER_COVERAGE
+   try {
+       $env:JOINPAL_BROWSER_COVERAGE = "$browserOut/regression/raw"
+       Push-Location code/frontend
+       try {
+           npm.cmd run build -- --mode coverage
+           if ($LASTEXITCODE) { throw "Coverage build failed" }
+           npm.cmd run test:browser
+           if ($LASTEXITCODE) { throw "Browser regression failed" }
+       } finally {
+           Pop-Location
+       }
+       node code/frontend/scripts/browser-coverage.mjs "$browserOut/regression/raw" "$browserOut/regression/report"
+       if ($LASTEXITCODE) { throw "Browser regression coverage report failed" }
+
+       foreach ($case in 1..10) {
+           $caseId = "AT-{0:D2}" -f $case
+           $env:JOINPAL_BROWSER_COVERAGE = "$browserOut/acceptance/raw/$caseId"
+           & $joinPalPython tests/run_local.py --acceptance $caseId
+           if ($LASTEXITCODE) { throw "Acceptance failed: $caseId" }
+       }
+       node code/frontend/scripts/browser-coverage.mjs "$browserOut/acceptance/raw" "$browserOut/acceptance/report"
+       if ($LASTEXITCODE) { throw "Acceptance coverage report failed" }
+   } finally {
+       $env:JOINPAL_BROWSER_COVERAGE = $previousBrowserCoverage
+   }
+   ```
+
+### 補測順序與驗收
+
+| 優先 | 案例 | 優先核對與補測的分支 |
+| --- | --- | --- |
+| P0 | UT-09、IT-05／06／13／14 | 名額不足、恰到期保留、較早候補優先、Auto／Manual 競合。沿用既有寫入故障案例，核對第二次寫入或提交失敗時的回滾、通知去重與最終名額。 |
+| P0 | UT-06／09、IT-08／14、AT-04 | 簽到起點與結束邊界、未核准或越權、人工與自助同送、回應遺失及稽核寫入失敗。用獨立 MySQL 查詢核對唯一紀錄與原簽到時間。 |
+| P0 | UT-10、IT-01～03／10／11、AT-05／09／10 | 過期、已用和跨用途憑證、重設後撤銷舊 session 與成功稽核、跨角色資料裁切、候選資格失效與移轉後獨立復開。對照既有獨立復開測試核對實際斷言。 |
+| P1 | UT-03／05～08、IT-07／09／12、AT-03／06／07 | 先複用已涵蓋 403／409／422、非 JSON、斷線和取消的 adapter 案例，再依報告補常用端點的成功回應與欄位映射、切換身分時的遲到回應、通知回滾及 MySQL Outbox 重試。 [HTTP adapter 測試](../../tests/frontend/http-repository.test.js) · [交易故障測試](../../tests/backend/test_registration_write_failures.py) |
+
+首次完整執行先建立基線，再以相同工具版本、檔案範圍與測試入口比較目標分支。已達目標的指標納入 CI 門檻。尚未達標的指標以首次完整基線為暫時下限，並把差距列入上述補測順序。每次變更核對受影響功能的成功、拒絕與必要副作用斷言，依 §2 驗證時間邊界。整體百分比達標後仍需完成 P0 與核心／Must 案例。
+
+在 `output/test-runs/<run_id>/coverage/` 或上述獨立量測目錄留下工具版本、提交、環境、執行指令、測試狀態、原始與產出報告、分母與排除範圍。摘要列出各指標的實測值、目標、較基線差值（百分點）、重要缺口與對應案例 ID。CI 判定同時核對測試結果、報告完整性與門檻。

@@ -310,7 +310,10 @@ def acceptance(run, case_id, port, *, channel=None, round_number=None, docker=No
     label = case_id if channel is None else f"{channel} {case_id} 第 {round_number} 輪"
     case = f"{label} {ACCEPTANCE_CASES[case_id]}"
     if docker is None:
-        built, _ = run.run("前端 build", [NPM, "run", "build"], FRONTEND)
+        build = [NPM, "run", "build"]
+        if run.env.get("JOINPAL_BROWSER_COVERAGE"):
+            build.extend(["--", "--mode", "coverage"])
+        built, _ = run.run("前端 build", build, FRONTEND)
         if not built:
             run.record(case, "BLOCKED", "前端 build 失敗")
             return

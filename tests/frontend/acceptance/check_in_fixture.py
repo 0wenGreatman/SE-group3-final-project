@@ -69,15 +69,17 @@ def main():
             print(json.dumps(check_ins(conn, args.event_id)))
         elif args.action == "open" and event["start_at"] > now + timedelta(minutes=30):
             start = now - timedelta(minutes=2)
+            # The public snapshot cache uses the event version to detect changes.
             conn.execute(text("""
                 UPDATE event SET start_at = :start, end_at = :end,
-                    registration_start_at = :reg_start, registration_end_at = :reg_end
+                    registration_start_at = :reg_start, registration_end_at = :reg_end,
+                    version = version + 1
                 WHERE event_id = :event_id
             """), {**binding, "start": start, "end": start + timedelta(hours=2),
                    "reg_start": start - timedelta(days=2), "reg_end": start - timedelta(hours=2)})
         elif args.action == "end" and event["start_at"] < now < event["end_at"]:
             # Let the database reach the new end normally, after all recorded check-ins.
-            conn.execute(text("UPDATE event SET end_at = :end WHERE event_id = :event_id"),
+            conn.execute(text("UPDATE event SET end_at = :end, version = version + 1 WHERE event_id = :event_id"),
                          {**binding, "end": now + timedelta(seconds=2)})
         else:
             raise RuntimeError(f"Cannot move the AT-04 event to {args.action} from its current phase")
