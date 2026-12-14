@@ -13,6 +13,11 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error("Invalid loopback port for Playwright acceptance.");
 }
 const baseURL = `http://127.0.0.1:${port}`;
+const instrumented = Boolean(process.env.JOINPAL_BROWSER_COVERAGE);
+const acceptanceDir = fileURLToPath(new URL("./acceptance", import.meta.url));
+const app = instrumented
+  ? `--app-dir "${acceptanceDir}" instrumented_app:make_app --factory`
+  : "app.main:app";
 const channel = process.env.JOINPAL_ACCEPTANCE_CHANNEL;
 if (channel && !["chrome", "msedge"].includes(channel)) {
   throw new Error("Unsupported acceptance browser channel.");
@@ -26,7 +31,7 @@ export default defineConfig({
   reporter: [["list", { printSteps: true }]],
   use: { baseURL, browserName: "chromium", channel, headless: true, trace: "on" },
   webServer: {
-    command: `"${python}" -m uvicorn app.main:app --host 127.0.0.1 --port ${port}`,
+    command: `"${python}" -m uvicorn ${app} --host 127.0.0.1 --port ${port}`,
     cwd: fileURLToPath(new URL("../../code/backend/", import.meta.url)),
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,

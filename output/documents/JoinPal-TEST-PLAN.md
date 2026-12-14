@@ -414,7 +414,7 @@ SYS-01 已有指定公開站的通過紀錄。若期末驗收要求隔離修訂�
 
 ### 基線與重跑方式
 
-2026-12-14 在 `d22aced` 用 Node.js 24.14.0 內建覆蓋率預跑，既有前端單元測試 73／73 通過。已載入的四個正式模組合計行 90.32%、分支 92.93%，其中 `repository.js` 的函式覆蓋率為 6.58%，可優先核對哪些方法已有瀏覽器案例、哪些仍缺單元斷言。這組數字只供定位，正式前端基線採下方 c8 的完整檔案分母。後端與瀏覽器覆蓋率尚待量測。 [Node.js 覆蓋率說明](https://nodejs.org/docs/latest-v24.x/api/test.html#collecting-code-coverage)
+2026-12-14 在 `d22aced` 用 Node.js 24.14.0 內建覆蓋率預跑，既有前端單元測試 73／73 通過。已載入的四個正式模組合計行 90.32%、分支 92.93%，其中 `repository.js` 的函式覆蓋率為 6.58%，可優先核對哪些方法已有瀏覽器案例、哪些仍缺單元斷言。這組數字只供定位，正式前端基線採下方 c8 的完整檔案分母。 [Node.js 覆蓋率說明](https://nodejs.org/docs/latest-v24.x/api/test.html#collecting-code-coverage) · [首輪覆蓋率報告](JoinPal-COVERAGE-coverage-20261214-184039.md)
 
 1. **前端單元。** 實作時把 c8 固定為前端開發依賴，沿用 `npm.cmd ci`。從 repo 根目錄執行下列範例，輸出逐檔文字、JSON 與 HTML。 [c8 的全檔量測與報告選項](https://github.com/bcoe/c8#checking-for-full-source-coverage-using---all)
 
@@ -457,7 +457,40 @@ SYS-01 已有指定公開站的通過紀錄。若期末驗收要求隔離修訂�
 
    記錄 `$joinPalTestExit`，並用 runner 的 Markdown 報告核對後端隔離和整合兩項狀態及其 `run_id`。只要其中一項失敗、阻塞或缺少量測資料，該輪百分比僅供診斷。後端 CI 由 JSON 的 `covered_lines / num_statements` 和 `covered_branches / num_branches` 各自判定門檻。
 
-3. **前端瀏覽器。** 在專用 Vite 模式插樁。先以模擬 API 套件驗證資料收集，再讓隔離 FastAPI 提供同一模式的測試 build（Istanbul 的 `forceBuildInstrument` 搭配 source map），執行 AT-01～10。Playwright 在頁面導覽、重新載入或關閉前保存當前文件的計數，每份文件只合併一次。按同一提交與套件彙整 JSON 與 HTML，用原始檔清單補入未載入的檔案。確認覆蓋率能指出一個已測分支與一個未測分支後才採用報告。 [Vite Istanbul 選項](https://github.com/ifaxity/vite-plugin-istanbul#parameters) · [Playwright 執行入口](../../tests/README.md#瀏覽器回歸與真實堆疊驗收)
+3. **前端瀏覽器。** Vite 將測試建置和零計數清單寫入 `code/frontend/dist-coverage`。先以模擬 API 套件驗證資料收集，再由隔離 FastAPI 供應相同模式的測試建置，執行 AT-01～10。Playwright 在頁面導覽、重新載入和關閉時保存計數，每份文件只合併一次。報告比對建置內的插樁雜湊，並使用同一份零計數清單補入未載入的檔案。確認覆蓋率能指出一個已測分支與一個未測分支後才採用報告。 [Vite Istanbul 選項](https://github.com/ifaxity/vite-plugin-istanbul#parameters) · [安裝與瀏覽器驗收前置步驟](../../tests/README.md#瀏覽器回歸與真實堆疊驗收)
+
+   從 repo 根目錄執行。每個驗收案例使用獨立的快照目錄，僅在所有案例通過後產生驗收覆蓋率。若需重跑單一案例，另建目錄保存新輪次，再選用每個案例的一份通過紀錄彙整。
+
+   ```powershell
+   $browserOut = Join-Path $PWD ("output/test-runs/browser-coverage-" + [guid]::NewGuid().ToString("N"))
+   $joinPalPython = ".\code\backend\.venv\Scripts\python.exe"
+   $previousBrowserCoverage = $env:JOINPAL_BROWSER_COVERAGE
+   try {
+       $env:JOINPAL_BROWSER_COVERAGE = "$browserOut/regression/raw"
+       Push-Location code/frontend
+       try {
+           npm.cmd run build -- --mode coverage
+           if ($LASTEXITCODE) { throw "Coverage build failed" }
+           npm.cmd run test:browser
+           if ($LASTEXITCODE) { throw "Browser regression failed" }
+       } finally {
+           Pop-Location
+       }
+       node code/frontend/scripts/browser-coverage.mjs "$browserOut/regression/raw" "$browserOut/regression/report"
+       if ($LASTEXITCODE) { throw "Browser regression coverage report failed" }
+
+       foreach ($case in 1..10) {
+           $caseId = "AT-{0:D2}" -f $case
+           $env:JOINPAL_BROWSER_COVERAGE = "$browserOut/acceptance/raw/$caseId"
+           & $joinPalPython tests/run_local.py --acceptance $caseId
+           if ($LASTEXITCODE) { throw "Acceptance failed: $caseId" }
+       }
+       node code/frontend/scripts/browser-coverage.mjs "$browserOut/acceptance/raw" "$browserOut/acceptance/report"
+       if ($LASTEXITCODE) { throw "Acceptance coverage report failed" }
+   } finally {
+       $env:JOINPAL_BROWSER_COVERAGE = $previousBrowserCoverage
+   }
+   ```
 
 ### 補測順序與驗收
 

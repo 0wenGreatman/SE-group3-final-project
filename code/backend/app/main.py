@@ -46,7 +46,7 @@ class StateResponse(JSONResponse):
                           default=jsonable_encoder).encode("utf-8")
 
 
-def create_app(settings=None):
+def create_app(settings=None, *, frontend_directory=None):
     settings = settings or Settings()
     settings.validate()
     db = Database(settings.database_url)
@@ -498,7 +498,7 @@ def create_app(settings=None):
         return {"ok": True}
 
     # Optional same-origin production serving after `npm run build`.
-    frontend = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    frontend = frontend_directory or Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if frontend.exists():
         app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
     return app
