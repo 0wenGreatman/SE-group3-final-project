@@ -27,6 +27,7 @@ await tree('code/frontend/public', ['.html', '.css', '.svg', '.jpg', '.png', '.w
 for (const file of ['package.json', 'package-lock.json', 'index.html', 'vite.config.js']) {
   await copy(`code/frontend/${file}`);
 }
+await copy('code/frontend/scripts/coverage-plugin.mjs');
 await copy('code/backend/requirements.lock.txt');
 await copy('code/database/schema.sql');
 await copy('deploy/app/Dockerfile', 'Dockerfile');
