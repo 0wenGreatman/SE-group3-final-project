@@ -1,3 +1,5 @@
+**[系統 Demo 影片（YouTube）](https://www.youtube.com/watch?v=UdpdOSkdh8w)**
+
 # JoinPal｜活動報名與社交揪團平台
 
 中央大學資訊管理所 115 學年度軟體工程第 3 組期末專案。JoinPal 整合活動探索、公開／私人房間／邀請制活動、報名審核與候補、共同主辦、時間調查、通知、簽到及分享討論等流程。
